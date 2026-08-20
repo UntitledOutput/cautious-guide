@@ -10,7 +10,7 @@ void main()
     if (a < 0.01) discard;
 
     float l = dot(vec3(vNormal), vec3(1,1,1));
-
+    l = min(max(l, 0.0), 1.0) * 0.5 + 0.5;
 
 
     FragColor = vec4(l*vColor.rgb, 1);
