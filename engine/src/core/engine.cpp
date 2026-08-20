@@ -51,7 +51,7 @@ int Engine::start(GameCtrl& game)
     var previousCtr = SDL_GetPerformanceCounter();
     dbl acc = 0.0;
     constexpr int gif_frames = 120;
-    constexpr bool capture_gif = false;
+    constexpr bool capture_gif = true;
 
 
     while (_running)
