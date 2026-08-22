@@ -178,7 +178,7 @@ namespace scene
                                 continue;
 
                             const bool fire = t.trigger.empty()
-                                ? t.type == PlayThenChange && finished
+                                ? finished
                                 : std::find(layer.queuedTriggers.begin(), layer.queuedTriggers.end(), t.trigger) !=
                                     layer.queuedTriggers.end();
                             if (!fire)

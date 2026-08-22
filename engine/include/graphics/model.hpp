@@ -133,6 +133,7 @@ namespace graphics
     {
         std::vector<math::vec3> positions;
         std::vector<u32> indices;
+        std::vector<math::vec2> uv1; 
     };
 
     std::shared_ptr<const CollisionGeometry> build_collision_geometry(const ModelData& data,

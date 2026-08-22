@@ -345,6 +345,10 @@ namespace graphics
                     geo->indices.push_back(mirrored ? c : b);
                     geo->indices.push_back(mirrored ? b : c);
                 }
+
+                const bool hasUv1 = mesh.uvs[1].size() == mesh.positions.size();
+                for (size_t i = 0; i < mesh.positions.size(); ++i)
+                    geo->uv1.push_back(hasUv1 ? mesh.uvs[1][i] : math::vec2{});
             }
         }
         return geo;

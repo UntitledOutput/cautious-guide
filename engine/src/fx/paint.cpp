@@ -22,6 +22,8 @@ namespace fx
 
         p.bakeTarget = renderer.create_render_target({size, size, {GL_RGBA32F, GL_RGBA16F}});
 
+        p.geometry = model.collision;
+
         const std::vector<byte> blank(size_t(size) * size * 2, 0);
         const graphics::TextureDescriptor paintDesc{size, size, blank, GL_RG, false, false, true, true};
         p.paintTexture = renderer.create_texture(paintDesc);
@@ -48,7 +50,42 @@ namespace fx
         });
     }
 
-    void PaintMgr::flush(ecs::World& world)
+    void PaintMgr::flush(ecs::World& world, const physics::PhysicsWorld& physics)
+    {
+        read_probe_results(world); // last frame's queries
+        flush_splats(world);
+        queue_probes(world, physics); // after splats so they see this frame's paint
+    }
+
+    void PaintMgr::ensure_buffer(graphics::BufferHandle& buffer, size_t bytes)
+    {
+        if (buffer == graphics::invalid_handle)
+            buffer = renderer.create_buffer({std::max<size_t>(bytes, 256), graphics::BufferUsage::Storage, {}});
+        else if (renderer.buffer_size(buffer) < bytes)
+            renderer.resize_buffer(buffer, bytes * 2);
+    }
+
+    void PaintMgr::read_probe_results(ecs::World& world)
+    {
+        if (pendingResults == 0)
+            return;
+
+        std::vector<math::vec2> results(pendingResults);
+        renderer.read_buffer(resultBuffer, 0,
+                             {reinterpret_cast<byte*>(results.data()), results.size() * sizeof(math::vec2)});
+
+        for (u32 i = 0; i < pendingResults; ++i)
+        {
+            PaintProbe* probe = world.try_get<PaintProbe>(queryOwners[i]);
+            if (!probe)
+                continue;
+            probe->result.coverage = results[i].x;
+            probe->result.team = results[i].x >= coverageThreshold ? int(results[i].y + 0.5f) : -1;
+        }
+        pendingResults = 0;
+    }
+
+    void PaintMgr::flush_splats(ecs::World& world)
     {
         struct Batch
         {
@@ -70,7 +107,8 @@ namespace fx
                 const u32 offset = u32(splatStaging.size());
                 for (const Splat& s : p.pending)
                 {
-                    const math::vec3 pos = math::transform_point(toLocal, {s.positionSize.x, s.positionSize.y, s.positionSize.z});
+                    const math::vec3 pos =
+                        math::transform_point(toLocal, {s.positionSize.x, s.positionSize.y, s.positionSize.z});
                     const math::vec3 n = math::normalize(
                         math::transform_dir(toLocal, {s.normalFalloff.x, s.normalFalloff.y, s.normalFalloff.z}));
 
@@ -90,7 +128,8 @@ namespace fx
 
         const size_t bytes = splatStaging.size() * sizeof(Splat);
         if (splatBuffer == graphics::invalid_handle)
-            splatBuffer = renderer.create_buffer({std::max(bytes, 64 * sizeof(Splat)), graphics::BufferUsage::Storage, {}});
+            splatBuffer =
+                renderer.create_buffer({std::max(bytes, 64 * sizeof(Splat)), graphics::BufferUsage::Storage, {}});
         else if (renderer.buffer_size(splatBuffer) < bytes)
             renderer.resize_buffer(splatBuffer, bytes * 2);
         renderer.update_buffer(splatBuffer, 0, {reinterpret_cast<const byte*>(splatStaging.data()), bytes});
@@ -122,5 +161,87 @@ namespace fx
             renderer.set_dispatch_param(extend, "extendRadius", extendRadius);
             renderer.submit_dispatch(std::move(extend));
         }
+    }
+
+    void PaintMgr::queue_probes(ecs::World& world, const physics::PhysicsWorld& physics)
+    {
+        struct Query
+        {
+            const PaintableObject* paintable;
+            math::vec2 uv;
+            ecs::Entity owner;
+        };
+        std::vector<Query> queries;
+
+        world.view<PaintProbe>().each(
+            [&](ecs::Entity e, PaintProbe& probe)
+            {
+                var miss = [&] { probe.result = {}; };
+
+                const auto* wt = world.try_get<scene::WorldTransform>(e);
+                const auto* t = world.try_get<scene::Transform>(e);
+                const math::mat4 m = wt ? wt->matrix : (t ? t->matrix() : math::mat4::identity());
+                const math::vec3 origin = math::transform_point(m, probe.offset);
+
+                const var hit = physics.raycast(world, origin, math::normalize(probe.direction), probe.distance,
+                                                {.mask = probe.mask, .ignore = e});
+                if (!hit || hit->triangle == UINT32_MAX || !resolvePaintable)
+                    return miss();
+
+                const PaintableObject* paintable = resolvePaintable(hit->entity);
+                const auto* collider = world.try_get<physics::Collider>(hit->entity);
+                const physics::TriangleMesh* mesh = collider ? physics.mesh(collider->mesh.id) : nullptr;
+                if (!paintable || !paintable->geometry || !mesh)
+                    return miss();
+
+                u32 a, b, c;
+                mesh->triangle_indices(hit->triangle, a, b, c);
+                const auto& uv = paintable->geometry->uv1;
+                if (std::max({a, b, c}) >= uv.size())
+                    return miss();
+
+                const math::vec3 w = hit->barycentric;
+                queries.push_back({paintable, uv[a] * w.x + uv[b] * w.y + uv[c] * w.z, e});
+                probe.result.hit = true;
+            });
+
+        if (queries.empty())
+            return;
+
+        // one dispatch per paintable
+        std::sort(queries.begin(), queries.end(),
+                  [](const Query& l, const Query& r) { return l.paintable < r.paintable; });
+
+        queryStaging.clear();
+        queryOwners.clear();
+        for (const Query& q : queries)
+        {
+            queryStaging.push_back(q.uv);
+            queryOwners.push_back(q.owner);
+        }
+
+        const size_t bytes = queryStaging.size() * sizeof(math::vec2);
+        ensure_buffer(queryBuffer, bytes);
+        ensure_buffer(resultBuffer, bytes);
+        renderer.update_buffer(queryBuffer, 0, {reinterpret_cast<const byte*>(queryStaging.data()), bytes});
+
+        for (size_t i = 0; i < queries.size();)
+        {
+            size_t j = i;
+            while (j < queries.size() && queries[j].paintable == queries[i].paintable)
+                ++j;
+
+            var d = renderer.make_dispatch(shaders.query);
+            d.groups = renderer.groups_for(shaders.query, u32(j - i), 1);
+            renderer.set_dispatch_buffer(d, "Queries", queryBuffer, graphics::Access::Read);
+            renderer.set_dispatch_buffer(d, "Results", resultBuffer, graphics::Access::Write);
+            renderer.set_dispatch_image(d, "displayTex", queries[i].paintable->displayTexture, graphics::Access::Read);
+            renderer.set_dispatch_param(d, "queryOffset", u32(i));
+            renderer.set_dispatch_param(d, "queryCount", u32(j - i));
+            renderer.submit_dispatch(std::move(d));
+            i = j;
+        }
+
+        pendingResults = u32(queries.size());
     }
 }

@@ -1,0 +1,44 @@
+#version 450 core
+layout(local_size_x = 64) in;
+
+layout(std430) readonly buffer Queries { vec2 uvs[]; };
+layout(std430) writeonly buffer Results { vec2 results[]; };
+
+layout(std140) uniform Params
+{
+    uint queryOffset;
+    uint queryCount;
+};
+
+layout(rg8) readonly uniform image2D displayTex;
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= queryCount)
+        return;
+    i += queryOffset;
+
+    ivec2 size = imageSize(displayTex);
+    vec2 p = uvs[i] * vec2(size) - 0.5;
+    ivec2 i0 = ivec2(floor(p));
+    vec2 f = fract(p);
+
+    float weights[4] = float[4]((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+
+    // same as paint_sample.glsl so gameplay matches what's drawn
+    float teamCoverage[4] = float[4](0.0, 0.0, 0.0, 0.0);
+    for (int k = 0; k < 4; ++k)
+    {
+        vec2 t = imageLoad(displayTex, clamp(i0 + offsets[k], ivec2(0), size - 1)).rg;
+        teamCoverage[int(t.g * 3.0 + 0.5)] += weights[k] * t.r;
+    }
+
+    int team = 0;
+    for (int k = 1; k < 4; ++k)
+        if (teamCoverage[k] > teamCoverage[team])
+            team = k;
+
+    results[i] = vec2(teamCoverage[team], float(team));
+}
