@@ -52,6 +52,7 @@ public:                                                                         
     n& operator=(const n&) = delete; \
 
 #define vcontains(s, v) (std::find(s.begin(), s.end(), v) != s.end())
+#define vremove(s, v) (s.erase(std::remove(s.begin(), s.end(), v), s.end()))
 
 namespace util {
 
