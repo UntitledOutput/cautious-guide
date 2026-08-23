@@ -178,6 +178,13 @@ namespace
             }
             else
                 glDisable(GL_BLEND);
+            if (s.decal)
+            {
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(-1.0f, -4.0f);
+            }
+            else
+                glDisable(GL_POLYGON_OFFSET_FILL);
         }
         if (force || s.cullBack != cur.cullBack)
             s.cullBack ? glEnable(GL_CULL_FACE) : glDisable(GL_CULL_FACE);
@@ -379,7 +386,7 @@ RenderMgr::RenderMgr(const RenderConfiguration& cfg)
 
     GLint align = 0;
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &align);
-    materialStride = std::max<u32>(256, u32(align));
+    materialStride = std::max<u32>(512, u32(align));
 
     cameraBuffer = make_buffer(sizeof(CameraData));
     glBindBufferBase(GL_UNIFORM_BUFFER, camera_binding, cameraBuffer);
@@ -837,9 +844,15 @@ void RenderMgr::flush()
               {
                   if (a.target != b.target)
                       return a.target < b.target; 
-                  const bool ta = materials[a.material].state.blend, tb = materials[b.material].state.blend;
-                  if (ta != tb)
-                      return !ta;
+                  const auto pass = [this](const DrawCall& d)
+                  {
+                      const RenderState& s = materials[d.material].state;
+                      return s.decal ? 1 : (s.blend ? 2 : 0);
+                  };
+                  if (const int pa = pass(a), pb = pass(b); pa != pb)
+                      return pa < pb;
+                  if (a.instanceBuffer != b.instanceBuffer)
+                      return a.instanceBuffer < b.instanceBuffer;
                   if (a.material != b.material)
                       return a.material < b.material;
                   return meshes[a.mesh].fmt < meshes[b.mesh].fmt;
