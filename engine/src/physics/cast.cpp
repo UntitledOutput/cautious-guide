@@ -21,7 +21,7 @@ namespace physics
             if (r <= 0.0f)
                 return h;
 
-            // the grown box has square edges, the real shape is rounded there. starting inside the grown
+            // the grown box Fhas square edges, the real shape is rounded there. starting inside the grown
             // box but out in an edge or corner region still counts as outside
             math::vec3 p;
             if (h)
