@@ -26,6 +26,12 @@ struct Pose
     std::vector<math::mat4> nodeWorld;
 };
 
+struct PoseFollower
+{
+    ecs::Entity source = ecs::null_entity;
+    std::vector<u32> sourceNode;
+};
+
 struct LayerMask
 {
     enum LayerMaskType

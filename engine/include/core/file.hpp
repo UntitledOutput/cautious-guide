@@ -87,6 +87,7 @@ namespace filesys
         void* process_file(byte* data, int dataSize, std::string ext);
         
     private:
+        std::string convert_path(std::string p);
         FilesystemConfiguration _cfg;
 
         FileOperator& get_file_operator(std::string ext);

@@ -208,6 +208,7 @@ namespace graphics
         TextureHandle white_texture() ret(whiteTexture);
         TextureHandle black_texture() ret(blackTexture);
         TextureHandle normal_texture() ret(normalTexture);
+        TextureHandle scene_color_texture() ret(sceneColorTexture);
 
         TextureHandle default_texture(std::string_view sampler) const;
 
@@ -245,6 +246,9 @@ namespace graphics
         std::vector<byte> computeParamsStaging;
         DispatchSize maxGroups{};
 
+        TextureHandle sceneColorTexture = 0;
+        int sceneColorW = 0, sceneColorH = 0;
+        void copy_scene_color(int x, int y, int w, int h);
 
         FormatPool& get_pool(VertexFormat fmt);
 

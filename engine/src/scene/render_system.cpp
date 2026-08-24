@@ -280,6 +280,56 @@ namespace scene
                 }
             });
     }
+
+        void bind_pose_follower(ecs::World& w, const graphics::ModelCache& models, ecs::Entity follower, ecs::Entity source)
+    {
+        const auto& mine = models.get(w.get<ModelRenderer>(follower).model).nodes;
+        const auto& theirs = models.get(w.get<ModelRenderer>(source).model).nodes;
+
+        std::unordered_map<std::string_view, u32> lookup;
+        for (u32 i = 0; i < theirs.size(); ++i)
+            lookup.emplace(theirs[i].name, i);
+
+        PoseFollower f{source};
+        f.sourceNode.resize(mine.size(), UINT32_MAX);
+        for (u32 i = 0; i < mine.size(); ++i)
+            if (auto it = lookup.find(mine[i].name); it != lookup.end())
+                f.sourceNode[i] = it->second;
+
+        w.add<PoseFollower>(follower, std::move(f));
+        if (!w.contains<Pose>(follower))
+            w.add<Pose>(follower);
+    }
+
+    // run after anything that edits the source pose (animators, aim)
+    void follow_poses(ecs::World& w, const graphics::ModelCache& models)
+    {
+        w.view<PoseFollower, Pose, ModelRenderer>().each(
+            [&](ecs::Entity, PoseFollower& f, Pose& pose, ModelRenderer& mr)
+            {
+                const Pose* src = w.try_get<Pose>(f.source);
+                if (!src || src->nodeWorld.empty() || mr.model == graphics::invalid_model)
+                    return;
+
+                // nodes are parent-first, so a parent is always done before its children
+                const auto& nodes = models.get(mr.model).nodes;
+                pose.nodeWorld.resize(nodes.size());
+                for (size_t i = 0; i < nodes.size(); ++i)
+                {
+                    const u32 s = f.sourceNode[i];
+                    if (s < src->nodeWorld.size())
+                    {
+                        pose.nodeWorld[i] = src->nodeWorld[s];
+                        continue;
+                    }
+                    const auto& n = nodes[i];
+                    const math::mat4 local =
+                        math::translate(n.translation) * math::to_mat4(n.rotation) * math::scale(n.scale);
+                    pose.nodeWorld[i] = n.parent < 0 ? local : pose.nodeWorld[size_t(n.parent)] * local;
+                }
+            });
+    }
+
 } // namespace scene
 
 

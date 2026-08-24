@@ -348,7 +348,7 @@ namespace graphics
 
                 const bool hasUv1 = mesh.uvs[1].size() == mesh.positions.size();
                 for (size_t i = 0; i < mesh.positions.size(); ++i)
-                    geo->uv1.push_back(hasUv1 ? mesh.uvs[1][i] : math::vec2{});
+                    geo->uv1.push_back(hasUv1 ? mesh.uvs[1][i] : math::vec2{-1.0f, -1.0f}); // no paint uv
             }
         }
         return geo;

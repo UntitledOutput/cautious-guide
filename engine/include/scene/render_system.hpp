@@ -9,4 +9,7 @@ namespace scene
     void render_models(ecs::World& world, const graphics::ModelCache& models, graphics::RenderMgr& r);
     ecs::Entity spawn_model(ecs::World& w, graphics::ModelHandle model, const scene::Transform& t = {});
     void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt);
+    void bind_pose_follower(ecs::World& w, const graphics::ModelCache& models, ecs::Entity follower,
+                            ecs::Entity source);
+    void follow_poses(ecs::World& w, const graphics::ModelCache& models);
 }

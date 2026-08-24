@@ -399,6 +399,7 @@ RenderMgr::RenderMgr(const RenderConfiguration& cfg)
     whiteTexture = solid(255, 255, 255); 
     blackTexture = solid(0, 0, 0);
     normalTexture = solid(128, 128, 255);
+    sceneColorTexture = create_texture({1, 1, {}, GL_RGBA, true, false, false});
     glEnable(GL_FRAMEBUFFER_SRGB);
 
     GLint g[3];
@@ -421,6 +422,21 @@ RenderMgr::~RenderMgr()
         glDeleteBuffers(1, &b.handle);
     glDeleteBuffers(1, &computeParamsBuffer);
 
+}
+
+void RenderMgr::copy_scene_color(int x, int y, int w, int h)
+{
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, textures[sceneColorTexture].handle);
+    if (w != sceneColorW || h != sceneColorH)
+    {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        sceneColorW = w;
+        sceneColorH = h;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, w, h);
 }
 
 u32 RenderMgr::push_joints(std::span<const math::mat4> joints)
@@ -847,7 +863,7 @@ void RenderMgr::flush()
                   const auto pass = [this](const DrawCall& d)
                   {
                       const RenderState& s = materials[d.material].state;
-                      return s.decal ? 1 : (s.blend ? 2 : 0);
+                      return s.decal ? 1 : (s.sceneColor ? 2 : (s.blend ? 3 : 0));
                   };
                   if (const int pa = pass(a), pb = pass(b); pa != pb)
                       return pa < pb;
@@ -899,6 +915,7 @@ void RenderMgr::flush()
     RenderState curState{};
     bool firstState = true;
     bool dispatched = false;
+    bool sceneCopied = false;
 
     for (u32 i = 0; i < count; ++i)
     {
@@ -936,6 +953,13 @@ void RenderMgr::flush()
 
             firstState = true;
             curTarget = dc.target;
+        }
+
+        if (dc.target == invalid_handle && !sceneCopied && materials[dc.material].state.sceneColor)
+        {
+            copy_scene_color(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
+            sceneCopied = true;
+            curMaterial = UINT32_MAX; // unit 0 got rebound, force the material textures back
         }
 
         Material& material = materials[dc.material];
