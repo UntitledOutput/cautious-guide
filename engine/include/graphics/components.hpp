@@ -29,7 +29,8 @@ struct Pose
 struct PoseFollower
 {
     ecs::Entity source = ecs::null_entity;
-    std::vector<u32> sourceNode;
+    std::vector<u32> sourceNode; // per node of this model, UINT32_MAX keeps the rest pose
+    std::vector<math::mat4> offset; // from the followed bone to this one at rest
 };
 
 struct LayerMask
