@@ -20,7 +20,7 @@ namespace graphics
     {
         float fov = 60.0f;
         float z_near = 0.01f;
-        float z_far = 1000.0f;
+        float z_far = 1000000.0f;
     };
 
     void update_camera(Engine& engine);
