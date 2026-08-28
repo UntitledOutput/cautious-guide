@@ -5,6 +5,9 @@
 #include "graphics/render.hpp"
 #include "physics/world.hpp"
 #include <functional>
+#include <span>
+#include <string>
+#include <unordered_map>
 
 #include <array>
 #include <vector>
@@ -16,6 +19,7 @@ namespace fx
         math::vec4 positionSize;
         math::vec4 normalFalloff;
         math::vec4 colorStrength; 
+        math::vec4 stamp;
     };
 
     struct PaintSample
@@ -58,7 +62,17 @@ namespace fx
         PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders);
 
         PaintableObject create_paintable(const graphics::ModelAsset& model);
-        void apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color, float size);
+
+        void set_stamps(std::span<const graphics::TextureData> stamps);
+        int stamp_index(std::string_view name) const;
+        void apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color, float size,
+                         int stamp = -1, math::vec3 direction = {}, float heightRange = 0.0f);
+
+        graphics::TextureHandle stampAtlas = graphics::invalid_handle;
+        int stampCellSize = 64;
+        int stampColumns = 8;
+        float floorCos = 0.7071f;
+        float wallCos = 0.0872f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 
@@ -96,5 +110,8 @@ namespace fx
         graphics::MaterialHandle bakeMaterial;
         graphics::BufferHandle splatBuffer = graphics::invalid_handle;
         std::vector<Splat> splatStaging;
+
+        std::vector<float> stampAspects;
+        std::unordered_map<std::string, int> stampNames;
     };
 }

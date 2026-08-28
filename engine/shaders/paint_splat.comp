@@ -6,6 +6,7 @@ struct Splat
     vec4 positionSize;
     vec4 normalFalloff;
     vec4 colorStrength;
+    vec4 stamp;
 };
 
 layout(std430) readonly buffer Splats
@@ -18,12 +19,32 @@ layout(std140) uniform Params
     uint splatOffset;
     uint splatCount;
     float noiseScale;
+    float floorCos;
+    float wallCos;
+    int stampCellSize;
+    int stampColumns;
 };
 
 layout(rg8) uniform image2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rgba16f) readonly uniform image2D normalTex;
 layout(rgba8) readonly uniform image2D noiseTex;
+layout(rgba8) readonly uniform image2D stampTex;
+
+float sample_stamp(int layer, vec2 st)
+{
+    ivec2 cell = ivec2(layer % stampColumns, layer / stampColumns) * stampCellSize;
+    vec2 p = st * float(stampCellSize) - 0.5;
+    ivec2 i0 = ivec2(floor(p));
+    vec2 f = fract(p);
+    ivec2 lo = ivec2(0);
+    ivec2 hi = ivec2(stampCellSize - 1);
+    float a = imageLoad(stampTex, cell + clamp(i0, lo, hi)).a;
+    float b = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 0), lo, hi)).a;
+    float c = imageLoad(stampTex, cell + clamp(i0 + ivec2(0, 1), lo, hi)).a;
+    float d = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 1), lo, hi)).a;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
 void main()
 {
@@ -39,6 +60,7 @@ void main()
     vec3 normal = imageLoad(normalTex, px).xyz;
     vec2 uv = (vec2(px) + 0.5) / vec2(size);
     float noise = imageLoad(noiseTex, ivec2(fract(uv * noiseScale) * vec2(imageSize(noiseTex)))).r;
+    float wallBlend = 1.0 - smoothstep(wallCos, floorCos, normal.y);
 
     vec2 paint = imageLoad(paintTex, px).rg;
     float coverage = paint.r;
@@ -48,13 +70,50 @@ void main()
     for (uint i = splatOffset; i < splatOffset + splatCount; ++i)
     {
         Splat s = splats[i];
-        float radius = s.positionSize.w;
-        float outer = max(radius * s.normalFalloff.w, radius + 0.0001);
-        float d = distance(pos.xyz, s.positionSize.xyz);
-        if (d >= outer)
-            continue;
+        vec3 rel = pos.xyz - s.positionSize.xyz;
+        float halfWidth = s.positionSize.w;
+        float f;
 
-        float f = 1.0 - smoothstep(radius, outer, d);
+        if (s.stamp.w < 0.0)
+        {
+            float outer = max(halfWidth * s.normalFalloff.w, halfWidth + 0.0001);
+            float d = length(rel);
+            if (d >= outer)
+                continue;
+            f = 1.0 - smoothstep(halfWidth, outer, d);
+        }
+        else
+        {
+            float halfLength = length(s.stamp.xyz);
+            vec3 dir = halfLength > 1e-5 ? s.stamp.xyz / halfLength : vec3(0.0);
+            if (halfLength <= 1e-5)
+                halfLength = halfWidth;
+
+            float reach = max(halfWidth, halfLength);
+            if (dot(rel, rel) >= reach * reach * 2.0)
+                continue;
+
+            vec3 axis = normalize(mix(normalize(s.normalFalloff.xyz), normal, wallBlend));
+            float h = dot(rel, axis);
+            float range = s.colorStrength.w;
+            if (range > 0.0 && abs(h) > range)
+                continue;
+
+            vec3 fwd = dir - axis * dot(dir, axis);
+            if (dot(fwd, fwd) < 1e-8)
+                fwd = abs(axis.y) < 0.99 ? cross(axis, vec3(0.0, 1.0, 0.0)) : cross(axis, vec3(1.0, 0.0, 0.0));
+            fwd = normalize(fwd);
+            vec3 side = cross(axis, fwd);
+
+            vec2 st = vec2(dot(rel, side) / halfWidth, dot(rel, fwd) / halfLength) * 0.5 + 0.5;
+            if (any(lessThan(st, vec2(0.0))) || any(greaterThan(st, vec2(1.0))))
+                continue;
+
+            f = sample_stamp(int(s.stamp.w + 0.5), st);
+            if (range > 0.0)
+                f *= 1.0 - smoothstep(range * 0.75, range, abs(h));
+        }
+
         f *= mix(1.0, noise, s.colorStrength.z);
         f *= smoothstep(-0.6, -0.2, dot(normal, s.normalFalloff.xyz));
         f *= s.colorStrength.y;

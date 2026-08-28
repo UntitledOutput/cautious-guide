@@ -13,6 +13,7 @@ namespace fx
         bakeMaterial = renderer.create_material(shaders.bake);
         renderer.set_material_render_params(bakeMaterial, {.blend = false, .depthWrite = false, .cullBack = false});
         noiseTexture = renderer.white_texture();
+        set_stamps({});
     }
 
     PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model)
@@ -41,12 +42,61 @@ namespace fx
         return p;
     }
 
-    void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color, float size)
+void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
     {
+        const int cell = stampCellSize;
+        const int rows = std::max(1, int((stamps.size() + stampColumns - 1) / stampColumns));
+        const int w = cell * stampColumns;
+        const int h = cell * rows;
+        std::vector<byte> atlas(size_t(w) * h * 4, 0);
+
+        stampAspects.clear();
+        stampNames.clear();
+        for (size_t i = 0; i < stamps.size(); ++i)
+        {
+            const auto& t = stamps[i];
+            stampNames[t.name] = int(i);
+            stampAspects.push_back(float(t.height) / float(t.width));
+            if (t.mips.empty())
+                continue;
+
+            const auto& src = t.mips[0];
+            const int ox = int(i % stampColumns) * cell;
+            const int oy = int(i / stampColumns) * cell;
+            for (int y = 0; y < cell; ++y)
+                for (int x = 0; x < cell; ++x)
+                {
+                    const int sx = std::min(int((x + 0.5f) * t.width / cell), int(t.width) - 1);
+                    const int sy = std::min(int((y + 0.5f) * t.height / cell), int(t.height) - 1);
+                    std::memcpy(&atlas[(size_t(oy + y) * w + ox + x) * 4], &src[(size_t(sy) * t.width + sx) * 4], 4);
+                }
+        }
+
+        stampAtlas = renderer.create_texture({w, h, atlas, GL_RGBA, false, false, true, true});
+    }
+
+    int PaintMgr::stamp_index(std::string_view name) const
+    {
+        const auto it = stampNames.find(std::string(name));
+        return it != stampNames.end() ? it->second : -1;
+    }
+
+    void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color,
+                               float size, int stamp, math::vec3 direction, float heightRange)
+    {
+        math::vec4 stampData{0, 0, 0, -1};
+        if (stamp >= 0 && stamp < int(stampAspects.size()))
+        {
+            const float len = math::length(direction);
+            const math::vec3 dir = len > 1e-5f ? direction * (size * stampAspects[stamp] / len) : math::vec3{};
+            stampData = {dir.x, dir.y, dir.z, float(stamp)};
+        }
+
         paintable.pending.push_back({
             {position.x, position.y, position.z, size},
             {normal.x, normal.y, normal.z, paintFalloff},
-            {float(color), 1.0f, noiseAmount, 0.0f},
+            {float(color), 1.0f, noiseAmount, heightRange},
+            stampData,
         });
     }
 
@@ -112,10 +162,12 @@ namespace fx
                     const math::vec3 n = math::normalize(
                         math::transform_dir(toLocal, {s.normalFalloff.x, s.normalFalloff.y, s.normalFalloff.z}));
 
+                    const math::vec3 sd = math::transform_dir(toLocal, {s.stamp.x, s.stamp.y, s.stamp.z});
                     splatStaging.push_back({
                         {pos.x, pos.y, pos.z, s.positionSize.w * scale},
                         {n.x, n.y, n.z, s.normalFalloff.w},
-                        s.colorStrength,
+                        {s.colorStrength.x, s.colorStrength.y, s.colorStrength.z, s.colorStrength.w * scale},
+                        {sd.x, sd.y, sd.z, s.stamp.w},
                     });
                 }
 
@@ -151,6 +203,11 @@ namespace fx
             renderer.set_dispatch_param(splat, "splatOffset", b.offset);
             renderer.set_dispatch_param(splat, "splatCount", b.count);
             renderer.set_dispatch_param(splat, "noiseScale", noiseScale);
+            renderer.set_dispatch_image(splat, "stampTex", stampAtlas, graphics::Access::Read);
+            renderer.set_dispatch_param(splat, "stampCellSize", stampCellSize);
+            renderer.set_dispatch_param(splat, "stampColumns", stampColumns);
+            renderer.set_dispatch_param(splat, "floorCos", floorCos);
+            renderer.set_dispatch_param(splat, "wallCos", wallCos);
             renderer.submit_dispatch(std::move(splat));
 
             var extend = renderer.make_dispatch(shaders.extend);
