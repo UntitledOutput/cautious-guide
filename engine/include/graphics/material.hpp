@@ -43,6 +43,7 @@ namespace graphics
         bool wireframe = false;
         bool decal = false;
         bool sceneColor = false;
+        bool background = false;
     };
 
     struct Material
