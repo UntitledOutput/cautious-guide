@@ -140,9 +140,9 @@ namespace scene
                     return;
 
                 const Pose* pose = world.try_get<Pose>(e);
-                graphics::submit_model(r, models.get(mr.model), wt.matrix, mr.overrides,
-                                       pose ? std::span<const math::mat4>(pose->nodeWorld)
-                                            : std::span<const math::mat4>{});
+                graphics::submit_model(
+                    r, models.get(mr.model), wt.matrix, mr.overrides,
+                    pose ? std::span<const math::mat4>(pose->nodeWorld) : std::span<const math::mat4>{}, mr.castShadow);
             });
     }
 

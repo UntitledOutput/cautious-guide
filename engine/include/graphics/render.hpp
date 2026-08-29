@@ -115,7 +115,7 @@ namespace graphics
 
         RenderTargetHandle target = invalid_handle; 
 
-        
+        bool castShadow = true;
     };
 
     struct SceneLighting
@@ -126,6 +126,16 @@ namespace graphics
         math::vec4 groundColor{0.28f, 0.26f, 0.24f, 0.0f};
         math::vec4 fogColor{0.62f, 0.7f, 1.0f, 0.6f};
         math::vec4 fogParams{300.0f, 2500.0f, 0.0f, 0.0f};
+        math::mat4 shadowViewProj = math::mat4::identity();
+        math::vec4 shadowParams{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 fog2Color{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 fog2Params{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 cloudParams{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 cloudScroll{0.0f, 0.0f, 1.0f, 1.0f};
+        math::vec4 blobShadow{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 blobParams{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 ccParams{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 ccTint{1.0f, 1.0f, 1.0f, 1.0f};
     };
 
     struct RenderConfiguration
@@ -170,6 +180,9 @@ namespace graphics
             m.state = state;
         }
         
+        void set_shadow_material(MaterialHandle h) { shadowMaterial = h; }
+        int material_int(MaterialHandle h, std::string_view name) const;
+
         void set_camera(const CameraData& cam) { camera_ = cam; }
 
         u32 push_joints(std::span<const math::mat4> joints);
@@ -183,6 +196,8 @@ namespace graphics
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
 
+        void render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
+                               const std::function<void()>& submit);
         RenderTargetHandle create_render_target(const RenderTargetDescriptor& descriptor);
         TextureHandle render_target_texture(RenderTargetHandle h, u32 attachment = 0) ret(targets[h].colors[attachment])
         TextureHandle render_target_depth(RenderTargetHandle h) ret(targets[h].depth)
@@ -269,6 +284,7 @@ namespace graphics
 
         SceneLighting lighting_{};
         uint sceneBuffer = 0;
+        MaterialHandle shadowMaterial = invalid_handle;
 
         TextureHandle sceneColorTexture = 0;
         int sceneColorW = 0, sceneColorH = 0;

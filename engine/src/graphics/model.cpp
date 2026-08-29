@@ -272,7 +272,7 @@ void graphics::compute_node_world(std::span<const NodeData> nodes, std::span<mat
 }
 
 void graphics::submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
-                            std::span<const MaterialHandle> overrides, std::span<const math::mat4> pose)
+                            std::span<const MaterialHandle> overrides, std::span<const math::mat4> pose, bool castShadow)
 {
     const std::span<const math::mat4> nodes = pose.empty() ? std::span<const math::mat4>(model.restWorld) : pose;
 
@@ -285,6 +285,7 @@ void graphics::submit_model(RenderMgr& r, const ModelAsset& model, const math::m
         DrawCall dc{};
         dc.mesh = part.mesh;
         dc.material = mat;
+        dc.castShadow = castShadow;
         if (part.skin >= 0)
         {
             const SkinData& skin = model.skins[size_t(part.skin)];

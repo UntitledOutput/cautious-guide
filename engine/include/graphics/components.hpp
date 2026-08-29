@@ -9,6 +9,7 @@ struct ModelRenderer
     graphics::ModelHandle model = graphics::invalid_model;
     std::vector<graphics::MaterialHandle> overrides; // per material slot, invalid_material keeps the default
     bool visible = true;
+    bool castShadow = true;
 };
 
 

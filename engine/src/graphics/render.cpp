@@ -856,6 +856,18 @@ void RenderMgr::screenshot(std::string filename)
     free(data);
 }
 
+int RenderMgr::material_int(MaterialHandle h, std::string_view name) const
+{
+    const Material& m = materials[h];
+    const auto& params = shaders[m.shader].layout.params;
+    const auto it = params.find(std::string(name));
+    if (it == params.end())
+        return 0;
+    int v = 0;
+    std::memcpy(&v, m.params.data() + it->second.offset, sizeof(int));
+    return v;
+}
+
 bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error)
 {
     GpuShader fresh(0);
@@ -1186,6 +1198,51 @@ void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle textu
         if (auto it = samplers.find(std::string(sampler)); it != samplers.end())
             m.textures[it->second] = texture;
     }
+}
+
+void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
+                                  const std::function<void()>& submit)
+{
+    std::vector<DrawCall> pendingDraws = std::move(drawCalls);
+    std::vector<math::mat4> pendingJoints = std::move(jointStaging);
+    std::vector<ComputeDispatch> pendingDispatches = std::move(dispatches);
+    drawCalls.clear();
+    jointStaging.clear();
+    dispatches.clear();
+
+    const auto bound = globalTextures.find("shadowMap");
+    const TextureHandle shadowTex = bound != globalTextures.end() ? bound->second : invalid_handle;
+    if (shadowTex != invalid_handle)
+        set_global_texture("shadowMap", whiteTexture);
+
+    const CameraData savedCamera = camera_;
+    const SceneLighting savedLighting = lighting_;
+    camera_ = lightView;
+    lighting_.shadowParams.x = 0.0f;
+
+    submit();
+    std::erase_if(drawCalls,
+                  [&](const DrawCall& dc)
+                  {
+                      const RenderState& s = materials[dc.material].state;
+                      return !dc.castShadow || s.background || s.blend || s.sceneColor || s.decal;
+                  });
+    if (shadowMaterial != invalid_handle)
+        for (auto& dc : drawCalls)
+            if (material_int(dc.material, "alpha_test") == 0)
+                dc.material = shadowMaterial;
+    for (auto& dc : drawCalls)
+        dc.target = target;
+    flush();
+
+    camera_ = savedCamera;
+    lighting_ = savedLighting;
+    if (shadowTex != invalid_handle)
+        set_global_texture("shadowMap", shadowTex);
+
+    drawCalls = std::move(pendingDraws);
+    jointStaging = std::move(pendingJoints);
+    dispatches = std::move(pendingDispatches);
 }
 
 TextureHandle RenderMgr::default_texture(std::string_view sampler) const
