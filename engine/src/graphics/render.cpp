@@ -1338,6 +1338,12 @@ void RenderMgr::flush()
         pendingScreenshot.clear();
     }
 
+    if (video.recording())
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        video.capture();
+    }
+
     drawCalls.clear();
     jointStaging.clear();
 }

@@ -24,6 +24,7 @@ namespace
     int captureAllIndex = -1;
     std::string captureAllDir;
     std::string lastScreenshot;
+    std::string lastVideo;
 
     const char* const viewNames[] = {"Final",          "Albedo",   "Normal",  "Roughness",        "Specular Color",
                                      "Reflection",     "Specular", "Diffuse", "Diffuse Lighting", "Emission",
@@ -223,6 +224,27 @@ void debug::updateDebugMenu(Engine& engine, float)
         std::filesystem::create_directories(captureAllDir);
         viewBeforeCapture = debugView;
         captureAllIndex = 0;
+    }
+
+    {
+        var& vr = engine.renderer().video_recorder();
+        if (!vr.recording())
+        {
+            if (ImGui::Button("Record Video"))
+            {
+                std::filesystem::create_directories("videos");
+                lastVideo = "videos/" + make_guid() + ".mp4";
+                const ImGuiIO& io = ImGui::GetIO();
+                const int fw = int(io.DisplaySize.x * io.DisplayFramebufferScale.x);
+                const int fh = int(io.DisplaySize.y * io.DisplayFramebufferScale.y);
+                if (!vr.start(lastVideo, fw, fh, 60))
+                    lastVideo = vr.error();
+            }
+        }
+        else if (ImGui::Button("Stop Recording"))
+            vr.stop();
+        if (!lastVideo.empty())
+            ImGui::TextDisabled("%s", lastVideo.c_str());
     }
 
     ImGui::SetNextItemWidth(160.0f);

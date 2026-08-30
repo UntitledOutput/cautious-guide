@@ -10,6 +10,7 @@
 #include "camera.hpp"
 #include "texture.hpp"
 #include "render_target.hpp"
+#include "video_recorder.hpp"
 
 namespace graphics
 {
@@ -218,7 +219,7 @@ namespace graphics
         }
         void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
         PostSettings& post_settings() { return post_; }
-
+        VideoRecorder& video_recorder() { return video; }
         void set_camera(const CameraData& cam) { camera_ = cam; }
 
         u32 push_joints(std::span<const math::mat4> joints);
@@ -392,6 +393,8 @@ namespace graphics
         uint objectBuffer = 0;
         u32 objectCap = 0;
         std::vector<byte> objectStaging;
+
+        VideoRecorder video;
     };
 
 } 
