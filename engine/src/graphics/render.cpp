@@ -146,7 +146,7 @@ namespace
             return tex;
         }
 
-        glTexImage2D(GL_TEXTURE_2D, 0, GLint(internal), d.width, d.height, 0, d.format, GL_UNSIGNED_BYTE,d.generate_mips ? d.data.data() : NULL);
+        glTexImage2D(GL_TEXTURE_2D, 0, GLint(internal), d.width, d.height, 0, d.format, GL_UNSIGNED_BYTE, (d.has_data && !d.data.empty()) ? d.data.data() : NULL);
         if (d.generate_mips) 
             glGenerateMipmap(GL_TEXTURE_2D);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, d.generate_mips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
@@ -518,6 +518,7 @@ void RenderMgr::run_post(const int* vp)
         glBindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
         glViewport(0, 0, rt.width, rt.height);
     };
+
     const auto blur = [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations)
     {
         const uint p = use(postBlur);
@@ -570,6 +571,9 @@ void RenderMgr::run_post(const int* vp)
     glUniform4f(glGetUniformLocation(p, "uPost"), doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f,
                 post_.dofStart, post_.dofEnd);
     glUniform1f(glGetUniformLocation(p, "uDofLevel"), post_.dofLevel);
+    const auto curve = globalTextures.find("ccCurve");
+    bind_tex(4, curve != globalTextures.end() ? curve->second : whiteTexture);
+    glUniform1i(glGetUniformLocation(p, "ccCurve"), 4);
     bind_tex(0, sceneTex);
     bind_tex(1, targets[bloomA].colors[0]);
     bind_tex(2, targets[dofB].colors[0]);
