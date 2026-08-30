@@ -1273,6 +1273,13 @@ void RenderMgr::flush()
     }
     if (!dispatched)
         run_dispatches();
+    if (!pendingScreenshot.empty())
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
+        screenshot(pendingScreenshot);
+        pendingScreenshot.clear();
+    }
 
     drawCalls.clear();
     jointStaging.clear();

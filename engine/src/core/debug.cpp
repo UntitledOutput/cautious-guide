@@ -1,20 +1,89 @@
 #include "core/debug.hpp"
 
 #include <SDL_scancode.h>
+#include <cstdio>
+#include <filesystem>
 #include <imgui.h>
+#include <random>
+#include <string>
 
+#include "core/components/hierarchy.hpp"
 #include "core/components/transform.hpp"
 #include "engine.hpp"
 #include "graphics/model.hpp"
 #include "graphics/primitive.hpp"
 #include "physics/world.hpp"
-#include "core/components/hierarchy.hpp"
 
 namespace
 {
     bool isDebugMenuOpen = true;
     bool showPhysicsDebug = false;
     graphics::MaterialHandle debugMaterial = UINT32_MAX;
+    int debugView = 0;
+    int viewBeforeCapture = 0;
+    int captureAllIndex = -1;
+    std::string captureAllDir;
+    std::string lastScreenshot;
+
+    const char* const viewNames[] = {"Final",          "Albedo",   "Normal",  "Roughness",        "Specular Color",
+                                     "Reflection",     "Specular", "Diffuse", "Diffuse Lighting", "Emission",
+                                     "Rim / Transmit", "Shadow",   "AO",      "Paint Mask",         "Baked Light"};
+
+    std::string make_guid()
+    {
+        static std::mt19937_64 rng{std::random_device{}()};
+        std::uniform_int_distribution<int> nibble(0, 15);
+        const char* hex = "0123456789abcdef";
+        std::string s;
+        for (int i = 0; i < 32; ++i)
+        {
+            if (i == 8 || i == 12 || i == 16 || i == 20)
+                s += '-';
+            int v = nibble(rng);
+            if (i == 12)
+                v = 4;
+            if (i == 16)
+                v = (v & 3) | 8;
+            s += hex[v];
+        }
+        return s;
+    }
+
+    void apply_view(Engine& engine)
+    {
+        var& r = engine.renderer();
+        if (r.scene_lighting().debugParams.x != float(debugView))
+        {
+            graphics::SceneLighting sl = r.scene_lighting();
+            sl.debugParams.x = float(debugView);
+            r.set_scene_lighting(sl);
+        }
+    }
+
+    void step_capture_all(Engine& engine)
+    {
+        if (captureAllIndex < 0)
+            return;
+
+        if (captureAllIndex >= int(IM_ARRAYSIZE(viewNames)))
+        {
+            debugView = viewBeforeCapture;
+            captureAllIndex = -1;
+            lastScreenshot = captureAllDir;
+            return;
+        }
+
+        std::string name = viewNames[captureAllIndex];
+        for (char& c : name)
+            if (c == ' ' || c == '/')
+                c = '_';
+        char prefix[8];
+        std::snprintf(prefix, sizeof(prefix), "%02d_", captureAllIndex);
+
+        debugView = captureAllIndex;
+        engine.renderer().request_screenshot(captureAllDir + "/" + prefix + name + ".png");
+        ++captureAllIndex;
+    }
 
     math::mat4 trs(math::vec3 p, math::vec3 s) { return math::translate(p) * math::scale(s); }
 
@@ -44,7 +113,7 @@ namespace
                         debug::draw(engine, PrimitiveType::Cube, trs(p, c.box.halfExtents));
                         break;
                     default:
-                        break; 
+                        break;
                 }
             });
     }
@@ -56,14 +125,15 @@ namespace
         const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
         const bool hasChildren = h && h->firstChild != ecs::null_entity;
 
-        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
+        ImGuiTreeNodeFlags flags =
+            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
         if (!hasChildren && !w.contains<scene::Transform>(e))
             flags |= ImGuiTreeNodeFlags_Leaf;
 
         ImGui::PushID(int(e.index));
-        const bool open = ImGui::TreeNodeEx("##node", flags, "%s  [%u:%u]%s",
-                                            name ? name->value.c_str() : "<unnamed>", e.index, e.generation,
-                                            (h && h->parentNode != UINT32_MAX) ? "  (bone)" : "");
+        const bool open =
+            ImGui::TreeNodeEx("##node", flags, "%s  [%u:%u]%s", name ? name->value.c_str() : "<unnamed>", e.index,
+                              e.generation, (h && h->parentNode != UINT32_MAX) ? "  (bone)" : "");
         if (open)
         {
             if (h && h->parentNode != UINT32_MAX)
@@ -76,8 +146,7 @@ namespace
             }
 
             if (h)
-                for (ecs::Entity c = h->firstChild; c != ecs::null_entity;
-                     c = w.get<scene::Hierarchy>(c).nextSibling)
+                for (ecs::Entity c = h->firstChild; c != ecs::null_entity; c = w.get<scene::Hierarchy>(c).nextSibling)
                     draw_entity_node(w, c);
 
             ImGui::TreePop();
@@ -93,28 +162,35 @@ namespace
             return !h || h->parent == ecs::null_entity;
         };
 
-        
-        
-        w.view<scene::Transform>().each([&](ecs::Entity e, scene::Transform&)
-        {
-            if (is_root(e)) draw_entity_node(w, e);
-        });
-        w.view<scene::Hierarchy>().each([&](ecs::Entity e, scene::Hierarchy&)
-        {
-            if (!w.contains<scene::Transform>(e) && is_root(e)) draw_entity_node(w, e);
-        });
-        w.view<ecs::Name>().each([&](ecs::Entity e, ecs::Name&)
-        {
-            if (!w.contains<scene::Transform>(e) && !w.contains<scene::Hierarchy>(e))
-                draw_entity_node(w, e);
-        });
+
+        w.view<scene::Transform>().each(
+            [&](ecs::Entity e, scene::Transform&)
+            {
+                if (is_root(e))
+                    draw_entity_node(w, e);
+            });
+        w.view<scene::Hierarchy>().each(
+            [&](ecs::Entity e, scene::Hierarchy&)
+            {
+                if (!w.contains<scene::Transform>(e) && is_root(e))
+                    draw_entity_node(w, e);
+            });
+        w.view<ecs::Name>().each(
+            [&](ecs::Entity e, ecs::Name&)
+            {
+                if (!w.contains<scene::Transform>(e) && !w.contains<scene::Hierarchy>(e))
+                    draw_entity_node(w, e);
+            });
     }
-} 
+} // namespace
 
 void debug::updateDebugMenu(Engine& engine, float)
 {
     if (showPhysicsDebug)
         draw_colliders(engine);
+
+    step_capture_all(engine);
+    apply_view(engine);
 
     if (engine.input().key_press(SDL_SCANCODE_APOSTROPHE))
         isDebugMenuOpen = !isDebugMenuOpen;
@@ -130,6 +206,30 @@ void debug::updateDebugMenu(Engine& engine, float)
     ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
     ImGui::Text("Draw Calls: %d", engine.renderer().draw_call_count());
     ImGui::Checkbox("Show Physics Debug", &showPhysicsDebug);
+
+    if (ImGui::Button("Screenshot"))
+    {
+        std::filesystem::create_directories("screenshots");
+        lastScreenshot = "screenshots/" + make_guid() + ".png";
+        engine.renderer().request_screenshot(lastScreenshot);
+    }
+    if (!lastScreenshot.empty())
+        ImGui::TextDisabled("%s", lastScreenshot.c_str());
+
+    ImGui::BeginDisabled(captureAllIndex >= 0);
+    if (ImGui::Button("Screenshot All Views"))
+    {
+        captureAllDir = "screenshots/" + make_guid();
+        std::filesystem::create_directories(captureAllDir);
+        viewBeforeCapture = debugView;
+        captureAllIndex = 0;
+    }
+
+    ImGui::SetNextItemWidth(160.0f);
+    ImGui::Combo("View", &debugView, viewNames, IM_ARRAYSIZE(viewNames));
+    ImGui::EndDisabled();
+    if (captureAllIndex >= 0)
+        ImGui::TextDisabled("capturing %d / %d", captureAllIndex, int(IM_ARRAYSIZE(viewNames)));
 
     if (ImGui::CollapsingHeader("Entities"))
         draw_entity_hierarchy(engine.world());
