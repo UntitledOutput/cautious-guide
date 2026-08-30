@@ -67,6 +67,11 @@ namespace filesys
 
         virtual void* onFileString(std::string data) { return nullptr; }
         virtual void* onFileBytes(byte* data, int dataSize) { return nullptr; }
+        virtual void* onFileBytes(const std::string& path, byte* data, int dataSize)
+        {
+            return onFileBytes(data, dataSize);
+        }
+        virtual void* cached(const std::string& path) { return nullptr; }
 
     };
 

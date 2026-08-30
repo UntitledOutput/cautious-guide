@@ -50,15 +50,19 @@ std::vector<byte> filesys::FilesystemOperator::read_file(std::string path) {
     return data;
 }
 
-void* filesys::FilesystemOperator::read_file_auto(std::string path) {
+void* filesys::FilesystemOperator::read_file_auto(std::string path)
+{
     path = convert_path(path);
     auto& _operator = get_file_operator(std::filesystem::path(path).extension().string());
+
+    if (void* hit = _operator.cached(path))
+        return hit;
 
     if (_operator.operationType == FileType::String)
         return _operator.onFileString(read_file_str(path));
 
     var bytes = read_file(path);
-    return _operator.onFileBytes(bytes.data(), int(bytes.size()));
+    return _operator.onFileBytes(path, bytes.data(), int(bytes.size()));
 }
 
 void* FilesystemOperator::process_file(byte* data, int dataSize, std::string ext)

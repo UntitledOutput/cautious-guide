@@ -6,15 +6,20 @@ ecs::Entity ecs::World::create()
     {
         var idx = freeList.back();
         freeList.pop_back();
-        return {idx, generations[idx]};
+        return {idx, generations[idx], serial};
     }
     const u32 idx = u32(generations.size());
     generations.push_back(0);
-    Entity e = {idx, 0};
+    Entity e = {idx, 0, serial};
 
     add<Name>(e, Name{"Entity " + std::to_string(idx)});
 
     return e;
+}
+
+bool ecs::World::alive(Entity e) const
+{
+    return e.world == serial && e.index < generations.size() && generations[e.index] == e.generation;
 }
 
 void ecs::World::destroy(Entity e)
@@ -29,6 +34,3 @@ void ecs::World::destroy(Entity e)
     ++generations[e.index];
     freeList.push_back(e.index);
 }
-
-bool ecs::World::alive(Entity e) const { return e.index < generations.size() && generations[e.index] == e.generation; }
-
