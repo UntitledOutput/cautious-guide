@@ -6,21 +6,19 @@ namespace
 {
     math::vec3 xyz(const math::vec4& v) { return {v.x, v.y, v.z}; }
     math::vec4 with_w(math::vec3 v, float w) { return {v.x, v.y, v.z, w}; }
-}
+} // namespace
 
 namespace fx
 {
 
 
-    
-    ParticleMgr::ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s)
-        : renderer(r), shaders(s)
+    ParticleMgr::ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s) : renderer(r), shaders(s)
     {
         const Vertex verts[] = {
             {.position = {-1, -1, 0}, .uv0 = {0, 0}},
-            {.position = { 1, -1, 0}, .uv0 = {1, 0}},
-            {.position = { 1,  1, 0}, .uv0 = {1, 1}},
-            {.position = {-1,  1, 0}, .uv0 = {0, 1}},
+            {.position = {1, -1, 0}, .uv0 = {1, 0}},
+            {.position = {1, 1, 0}, .uv0 = {1, 1}},
+            {.position = {-1, 1, 0}, .uv0 = {0, 1}},
         };
         const u32 idx[] = {0, 1, 2, 2, 3, 0};
         quad = renderer.create_mesh({VertexFormat::Position | VertexFormat::UV0, verts, idx});
@@ -31,11 +29,12 @@ namespace fx
         ParticleEmitter e;
         e.capacity = capacity;
 
-        
+
         const std::vector<Particle> dead(capacity, Particle{});
-        e.particleBuffer = renderer.create_buffer({
-            capacity * sizeof(Particle), graphics::BufferUsage::Storage,
-            {reinterpret_cast<const byte*>(dead.data()), dead.size() * sizeof(Particle)}});
+        e.particleBuffer =
+            renderer.create_buffer({capacity * sizeof(Particle),
+                                    graphics::BufferUsage::Storage,
+                                    {reinterpret_cast<const byte*>(dead.data()), dead.size() * sizeof(Particle)}});
 
         e.material = renderer.create_material(shaders.render);
         renderer.set_material_render_params(e.material, {.blend = true, .depthWrite = false, .cullBack = false});
@@ -50,63 +49,66 @@ namespace fx
         {
             const math::vec3 dir = math::normalize(math::vec3{u11(rng), u11(rng), u11(rng)} + math::vec3{1e-5f, 0, 0});
             const math::vec3 vel = xyz(r.velocitySpread) + dir * (r.velocitySpread.w * u01(rng));
-            const float life = e.lifetime * (0.75f + 0.25f * u01(rng));
+            const float life = e.lifetime * (1.0f - e.lifetimeJitter * u01(rng));
 
             e.cpu[e.head] = {with_w(xyz(r.positionCount), life), with_w(vel, e.size), r.color};
             e.cpuBounces[e.head] = 0;
+            e.cpuAge[e.head] = 0.0f;
             e.head = (e.head + 1) % e.capacity;
         }
     }
 
-void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt)
-{
-    const physics::CastFilter filter{e.collisionMask};
-    const float damp = std::exp(-e.drag * dt);
-    constexpr float skin = 0.001f;
-
-    for (u32 i = 0; i < e.capacity; ++i)
+    void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt)
     {
-        Particle& p = e.cpu[i];
-        float life = p.position.w;
-        if (life <= 0.0f)
-            continue;
-        life -= dt;
+        const physics::CastFilter filter{e.collisionMask};
+        const float damp = std::exp(-e.drag * dt);
+        constexpr float skin = 0.001f;
 
-        math::vec3 pos = xyz(p.position);
-        math::vec3 vel = (xyz(p.velocitySize) + xyz(e.gravity) * dt) * damp;
-
-        const math::vec3 step = vel * dt;
-        const float dist = math::length(step);
-        if (dist > 1e-6f)
+        for (u32 i = 0; i < e.capacity; ++i)
         {
-            const math::vec3 dir = step / dist;
-            const auto hit = e.collisionRadius > 0.0f
-                ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
-                : physics->raycast(w, pos, dir, dist, filter);
+            Particle& p = e.cpu[i];
+            float life = p.position.w;
+            if (life <= 0.0f)
+                continue;
+            life -= dt;
 
-            if (hit)
+            math::vec3 pos = xyz(p.position);
+            const bool falling = e.cpuAge[i] >= e.gravityDelay;
+            e.cpuAge[i] += dt;
+            math::vec3 vel = (xyz(p.velocitySize) + (falling ? xyz(e.gravity) * dt : math::vec3{0, 0, 0})) * damp;
+
+            const math::vec3 step = vel * dt;
+            const float dist = math::length(step);
+            if (dist > 1e-6f)
             {
-                pos += dir * hit->distance + hit->normal * skin;   
-                hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i]});
+                const math::vec3 dir = step / dist;
+                const auto hit = e.collisionRadius > 0.0f
+                    ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
+                    : physics->raycast(w, pos, dir, dist, filter);
 
-                if (++e.cpuBounces[i] > e.maxBounces)
-                    life = 0.0f;
+                if (hit)
+                {
+                    pos += dir * hit->distance + hit->normal * skin;
+                    hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i]});
+
+                    if (++e.cpuBounces[i] > e.maxBounces)
+                        life = 0.0f;
+                    else
+                        vel -= hit->normal * ((1.0f + e.bounce) * math::dot(vel, hit->normal));
+
+                    life -= e.lifetimeLoss * e.lifetime;
+                }
                 else
-                    vel -= hit->normal * ((1.0f + e.bounce) * math::dot(vel, hit->normal));
-
-                life -= e.lifetimeLoss * e.lifetime;
+                    pos += step;
             }
-            else
-                pos += step;
-        }
 
-        p.position = with_w(pos, life);
-        p.velocitySize = with_w(vel, p.velocitySize.w);
+            p.position = with_w(pos, life);
+            p.velocitySize = with_w(vel, p.velocitySize.w);
+        }
     }
 
-}
-
-    void ParticleMgr::emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color)
+    void ParticleMgr::emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count,
+                           math::vec4 color)
     {
         if (count == 0)
             return;
@@ -125,6 +127,7 @@ void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e
                 {
                     e.cpu.assign(e.capacity, Particle{});
                     e.cpuBounces.assign(e.capacity, 0);
+                    e.cpuAge.assign(e.capacity, 0.0f);
                 }
                 for (const EmitRequest& r : e.pending)
                     emit_cpu(e, r);
@@ -209,4 +212,4 @@ void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e
                                            .instanceBuffer = e.particleBuffer});
             });
     }
-}
+} // namespace fx
