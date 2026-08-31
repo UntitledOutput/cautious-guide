@@ -105,7 +105,8 @@ void RenderMgr::run_post(const int* vp)
         glViewport(0, 0, rt.width, rt.height);
     };
 
-    const auto blur = [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations)
+    const auto blur = [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations,
+                          float spread)
     {
         const u32 p = use(postBlur);
         glUniform1i(glGetUniformLocation(p, "uSource"), 0);
@@ -115,11 +116,11 @@ void RenderMgr::run_post(const int* vp)
         {
             draw_to(tmp);
             bind_tex(0, in);
-            glUniform2f(dir, 1.0f, 0.0f);
+            glUniform2f(dir, spread, 0.0f);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             draw_to(dst);
             bind_tex(0, targets[tmp].colors[0]);
-            glUniform2f(dir, 0.0f, 1.0f);
+            glUniform2f(dir, 0.0f, spread);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             in = targets[dst].colors[0];
         }
@@ -133,20 +134,6 @@ void RenderMgr::run_post(const int* vp)
 
     const TextureHandle sceneTex = targets[hdrTarget].colors[0];
     const bool doBloom = post_.bloom && post_.bloomIntensity > 0.0f;
-
-    if (doBloom)
-    {
-        draw_to(bloomA);
-        const u32 p = use(postBright);
-        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
-        glUniform1f(glGetUniformLocation(p, "uThreshold"), post_.bloomThreshold);
-        bind_tex(0, sceneTex);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations));
-    }
-    if (post_.dof)
-        blur(sceneTex, dofA, dofB, 2);
-
     TextureHandle exposureTex = whiteTexture;
     if (postLum != invalid_handle && postAdapt != invalid_handle)
     {
@@ -168,6 +155,8 @@ void RenderMgr::run_post(const int* vp)
             bind_tex(0, src);
             glUniform1i(firstLoc, first);
             glUniform2f(sizeLoc, float(targets[t].width), float(targets[t].height));
+            glUniform4f(glGetUniformLocation(lp, "uMeter"), post_.exposureMeterOffset.x, post_.exposureMeterOffset.y,
+                        post_.exposureMeterScale.x, post_.exposureMeterScale.y);
             glDrawArrays(GL_TRIANGLES, 0, 3);
             src = targets[t].colors[0];
             first = 0;
@@ -182,15 +171,32 @@ void RenderMgr::run_post(const int* vp)
         bind_tex(1, targets[prev].colors[0]);
         glUniform1i(glGetUniformLocation(ap, "uAvg"), 0);
         glUniform1i(glGetUniformLocation(ap, "uPrev"), 1);
-        const float blend = expReset ? 1.0f : 1.0f - std::exp(-dt * post_.exposureSpeed);
-        expReset = false;
-        glUniform4f(glGetUniformLocation(ap, "uParams"), post_.exposureRefLuminance, post_.exposureRefValue,
-                    post_.exposureStrength, blend);
+        glUniform4f(glGetUniformLocation(ap, "uParams"), post_.exposureMid, post_.exposureBlendUp,
+                    post_.exposureBlendDown, dt * 60.0f);
         glUniform2f(glGetUniformLocation(ap, "uRange"), post_.exposureMin, post_.exposureMax);
         glUniform1f(glGetUniformLocation(ap, "uFixed"), post_.autoExposure ? 0.0f : post_.exposure);
+        glUniform1f(glGetUniformLocation(ap, "uReset"), expReset ? 1.0f : 0.0f);
+        expReset = false;
         glDrawArrays(GL_TRIANGLES, 0, 3);
         exposureTex = targets[next].colors[0];
     }
+
+    if (doBloom)
+    {
+        draw_to(bloomA);
+        const u32 p = use(postBright);
+        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
+        glUniform1f(glGetUniformLocation(p, "uThreshold"), post_.bloomThreshold);
+        glUniform4f(glGetUniformLocation(p, "uBalance"), post_.bloomBalance.x, post_.bloomBalance.y,
+                    post_.bloomBalance.z, post_.bloomLuminance);
+        bind_tex(1, exposureTex);
+        glUniform1i(glGetUniformLocation(p, "uExposure"), 1);
+        bind_tex(0, sceneTex);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations), std::max(post_.bloomExpand, 0.01f));
+    }
+    if (post_.dof)
+        blur(sceneTex, dofA, dofB, 2, 1.0f);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(vp[0], vp[1], vp[2], vp[3]);
