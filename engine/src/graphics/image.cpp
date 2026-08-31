@@ -1,7 +1,11 @@
-// image.cpp
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "graphics/image.hpp"
+
+#include <stb_image_write.h>
+
+#include <span>
 
 bool graphics::decode_image(std::span<const byte> data, DecodedImage& out)
 {

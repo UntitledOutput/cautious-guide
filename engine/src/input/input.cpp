@@ -1,0 +1,159 @@
+#include "input/input.hpp"
+
+#include <imgui.h>
+#include <SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+using namespace input;
+
+namespace
+{
+    constexpr float stick_deadzone = 0.15f;
+}
+
+Input::~Input() { close_pad(); }
+
+void Input::begin_frame()
+{
+    mouseDelta = {};
+    gyroSum = {};
+    gyroSamples = 0;
+
+    keysPressed.fill(false);
+    keysReleased.fill(false);
+    mousePressed.fill(false);
+    mouseReleased.fill(false);
+}
+
+void Input::handle_event(const SDL_Event& e)
+{
+    switch (e.type)
+    {
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+        {
+            if (e.key.repeat)
+                break;
+
+            const auto sc = e.key.keysym.scancode;
+            if (sc >= keys.size())
+                break;
+
+            const bool down = e.type == SDL_KEYDOWN;
+            if (down && !keys[sc])
+                keysPressed[sc] = true;
+            if (!down && keys[sc])
+                keysReleased[sc] = true;
+            keys[sc] = down;
+            break;
+        }
+
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        {
+            const u8 b = e.button.button;
+            if (b >= mouseButtons.size())
+                break;
+
+            const bool down = e.type == SDL_MOUSEBUTTONDOWN;
+            if (down && !mouse_captured && ImGui::GetIO().WantCaptureMouse)
+                break;
+            if (down && !mouseButtons[b])
+                mousePressed[b] = true;
+            if (!down && mouseButtons[b])
+                mouseReleased[b] = true;
+            mouseButtons[b] = down;
+            break;
+        }
+
+        case SDL_MOUSEMOTION:
+            if (!mouse_captured && ImGui::GetIO().WantCaptureMouse)
+                break;
+            mouseDelta.x += float(e.motion.xrel);
+            mouseDelta.y += float(e.motion.yrel);
+            break;
+
+        case SDL_CONTROLLERDEVICEADDED:
+            if (!pad)
+                open_pad(e.cdevice.which);
+            break;
+
+        case SDL_CONTROLLERDEVICEREMOVED:
+            if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)))
+                close_pad();
+            break;
+
+        case SDL_CONTROLLERSENSORUPDATE:
+            if (e.csensor.sensor == SDL_SENSOR_GYRO)
+            {
+                gyroSum += math::vec3{e.csensor.data[0], e.csensor.data[1], e.csensor.data[2]};
+                gyroSamples++;
+                gyroRate = gyroSum / float(gyroSamples);
+            }
+            break;
+
+        case SDL_WINDOWEVENT:
+
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+            {
+                keys.fill(false);
+                mouseButtons.fill(false);
+            }
+            break;
+    }
+}
+
+bool Input::pad_down(u8 button) const
+{
+    return pad && SDL_GameControllerGetButton(pad, SDL_GameControllerButton(button));
+}
+
+float Input::pad_axis(u8 axis) const
+{
+    if (!pad)
+        return 0.0f;
+
+    float v = std::clamp(SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(axis)) / 32767.0f, -1.0f, 1.0f);
+    float mag = std::abs(v);
+    if (mag < stick_deadzone)
+        return 0.0f;
+
+    return std::copysign((mag - stick_deadzone) / (1.0f - stick_deadzone), v);
+}
+
+void Input::set_mouse_captured(bool captured)
+{
+    ImGuiIO& io = ImGui::GetIO();
+
+    SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
+
+    if (captured)
+    {
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    }
+    else
+    {
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    }
+    mouse_captured = captured;
+}
+
+void Input::toggle_mouse_captured() { set_mouse_captured(!mouse_captured); }
+
+void Input::open_pad(int deviceIndex)
+{
+    pad = SDL_GameControllerOpen(deviceIndex);
+    if (pad && SDL_GameControllerHasSensor(pad, SDL_SENSOR_GYRO))
+        SDL_GameControllerSetSensorEnabled(pad, SDL_SENSOR_GYRO, SDL_TRUE);
+}
+
+void Input::close_pad()
+{
+    if (pad)
+        SDL_GameControllerClose(pad);
+    pad = nullptr;
+    gyroRate = {};
+}

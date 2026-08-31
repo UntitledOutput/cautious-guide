@@ -1,12 +1,16 @@
 #include "physics/mesh.hpp"
 
+#include "graphics/model.hpp"
+#include "physics/geometry.hpp"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <memory>
 #include <numeric>
-
-#include "physics/geometry.hpp"
-#include "graphics/model.hpp"
+#include <optional>
+#include <span>
+#include <vector>
 
 namespace physics
 {
@@ -20,7 +24,9 @@ namespace physics
     }
 
     TriangleMesh::TriangleMesh(std::vector<math::vec3> vertices, std::vector<u32> indices, std::vector<u16> attributes)
-        : vertices_(std::move(vertices)), indices_(std::move(indices)), attributes_(std::move(attributes))
+        : vertices_(std::move(vertices))
+        , indices_(std::move(indices))
+        , attributes_(std::move(attributes))
     {
         indices_.resize(indices_.size() - indices_.size() % 3);
         tris_.resize(triangle_count());
@@ -79,7 +85,7 @@ namespace physics
         const u32 left = u32(nodes_.size());
         nodes_.emplace_back();
         nodes_.emplace_back();
-        nodes_[node].left = left; // re-index, emplace_back may have reallocated
+        nodes_[node].left = left;
         build_node(left, first, mid - first, depth + 1);
         build_node(left + 1, mid, first + count - mid, depth + 1);
     }
@@ -130,7 +136,7 @@ namespace physics
                   n = n / len;
 
                   if (math::dot(center - a, n) < 0.0f)
-                      return; // behind the face
+                      return;
 
                   const math::vec3 q = closest_on_triangle(center, a, b, c);
                   const math::vec3 d = q - center;
@@ -171,9 +177,8 @@ namespace physics
 
                   const float s0 = math::dot(p0 - a, n), s1 = math::dot(p1 - a, n);
                   if (s0 < 0.0f && s1 < 0.0f)
-                      return; // fully behind the face
+                      return;
 
-                  // segment passes through the triangle: push the buried end back out along the normal
                   if ((s0 < 0.0f) != (s1 < 0.0f))
                   {
                       const math::vec3 x = p0 + (p1 - p0) * (s0 / (s0 - s1));
@@ -185,7 +190,6 @@ namespace physics
                       }
                   }
 
-                  // otherwise the closest pair is an endpoint vs the face or a triangle edge vs the segment
                   math::vec3 bestSeg = p0, bestTri = closest_on_triangle(p0, a, b, c);
                   float bestD2 = math::dot(bestTri - bestSeg, bestTri - bestSeg);
 
@@ -240,7 +244,7 @@ namespace physics
             const float dn = math::dot(dir, n);
             const float s0 = math::dot(o - a, n);
             if (dn >= 0.0f || s0 < 0.0f)
-                return; // moving away, parallel, or behind the face
+                return;
 
             if (radius > 0.0f && s0 < radius)
             {
@@ -254,7 +258,6 @@ namespace physics
                 }
             }
 
-            // face: first touch is when the center is radius above the plane
             const float tf = (s0 - radius) / -dn;
             if (tf >= 0.0f && tf <= bestT)
             {
@@ -264,14 +267,13 @@ namespace physics
                 {
                     bestT = tf;
                     best = MeshCastHit{tf, contact, n, t, bc};
-                    return; // nothing on this triangle can be hit earlier
+                    return;
                 }
             }
 
             if (radius <= 0.0f)
                 return;
 
-            // edges and corners
             const Segment edges[3] = {{a, b}, {b, c}, {c, a}};
             for (const Segment& e : edges)
                 if (const auto h = ray_capsule(o, dir, bestT, e.p0, e.p1, radius))
@@ -325,7 +327,7 @@ namespace graphics
             const math::vec3 x{m[0].x, m[0].y, m[0].z}, y{m[1].x, m[1].y, m[1].z}, z{m[2].x, m[2].y, m[2].z};
             return math::dot(math::cross(x, y), z);
         }
-    } // namespace
+    }
 
     std::shared_ptr<const CollisionGeometry> build_collision_geometry(const ModelData& data,
                                                                       std::span<const math::mat4> nodeWorld)
@@ -336,10 +338,10 @@ namespace graphics
         {
             const NodeData& node = data.nodes[ni];
             if (node.skin >= 0)
-                continue; // skinned meshes deform, they don't belong in static collision
+                continue;
 
             const math::mat4& m = nodeWorld[ni];
-            const bool mirrored = det3(m) < 0.0f; // negative scale flips the winding
+            const bool mirrored = det3(m) < 0.0f;
 
             for (u32 mi : node.meshes)
             {
@@ -360,9 +362,9 @@ namespace graphics
 
                 const bool hasUv1 = mesh.uvs[1].size() == mesh.positions.size();
                 for (size_t i = 0; i < mesh.positions.size(); ++i)
-                    geo->uv1.push_back(hasUv1 ? mesh.uvs[1][i] : math::vec2{-1.0f, -1.0f}); // no paint uv
+                    geo->uv1.push_back(hasUv1 ? mesh.uvs[1][i] : math::vec2{-1.0f, -1.0f});
             }
         }
         return geo;
     }
-} // namespace graphics
+}

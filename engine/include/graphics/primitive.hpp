@@ -1,7 +1,7 @@
 #pragma once
-#include "model.hpp"
+#include "graphics/model.hpp"
 
-enum PrimitiveType
+enum PrimitiveType : int
 {
     Cube,
     Sphere,

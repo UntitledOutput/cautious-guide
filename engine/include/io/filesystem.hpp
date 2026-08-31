@@ -1,0 +1,47 @@
+#pragma once
+
+#include "io/file_operator.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace filesys
+{
+    struct FilesystemConfiguration
+    {
+        std::string localPath;
+        std::vector<std::string> overlayPaths;
+        std::vector<std::unique_ptr<FileOperator>> fileOperators;
+    };
+
+    class FilesystemOperator
+    {
+    public:
+        explicit FilesystemOperator(FilesystemConfiguration&& cfg);
+        ~FilesystemOperator() = default;
+        FilesystemOperator(const FilesystemOperator&) = delete;
+        FilesystemOperator& operator=(const FilesystemOperator&) = delete;
+
+        void set_local_path(std::string directory);
+        void register_file_operator(std::unique_ptr<FileOperator> operator_);
+
+        void add_overlay_path(std::string directory) { _cfg.overlayPaths.push_back(std::move(directory)); }
+
+        std::string read_file_str(std::string path);
+        std::vector<byte> read_file(std::string path);
+        void* read_file_auto(std::string path);
+        void* process_file(byte* data, int dataSize, std::string ext);
+
+        std::string resolve_path(std::string p) { return convert_path(std::move(p)); }
+
+    private:
+        std::string convert_path(std::string p);
+        FilesystemConfiguration _cfg;
+
+        FileOperator& get_file_operator(std::string ext);
+        bool has_file_operator(std::string ext);
+
+        std::vector<std::unique_ptr<FileOperator>> file_operators;
+    };
+}

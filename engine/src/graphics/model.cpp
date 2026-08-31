@@ -1,10 +1,16 @@
 #include "graphics/model.hpp"
+
+#include "io/filesystem.hpp"
+
+#include <glad/glad.h>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <glad/glad.h>
-
-#include "core/file.hpp"
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 using namespace graphics;
 
@@ -23,7 +29,7 @@ namespace
             case TextureFormat::RGBA8:
                 return GL_RGBA;
             default:
-                throw_error("compressed textures aren't supported yet");
+                throw std::runtime_error("compressed textures aren't supported yet");
         }
     }
 
@@ -34,7 +40,7 @@ namespace
             Vertex& a = verts[idx[i]];
             Vertex& b = verts[idx[i + 1]];
             Vertex& c = verts[idx[i + 2]];
-            math::vec3 n = cross(b.position - a.position, c.position - a.position); 
+            math::vec3 n = cross(b.position - a.position, c.position - a.position);
             a.normal += n;
             b.normal += n;
             c.normal += n;
@@ -48,7 +54,7 @@ namespace
         const size_t n = m.positions.size();
         for (u32 i : m.indices)
             if (i >= n)
-                throw_error("mesh '" + m.name + "' has an index past its vertex count");
+                throw std::runtime_error("mesh '" + m.name + "' has an index past its vertex count");
 
         std::vector<Vertex> verts(n);
         for (size_t i = 0; i < n; ++i)
@@ -91,7 +97,7 @@ namespace
 
         return r.create_mesh({fmt, verts, m.indices});
     }
-} 
+}
 
 ModelHandle ModelCache::load(const std::string& path)
 {
@@ -100,7 +106,7 @@ ModelHandle ModelCache::load(const std::string& path)
         return it->second;
 
     if (!resolver)
-        throw_error("set a material resolver before loading models");
+        throw std::runtime_error("set a material resolver before loading models");
 
     assets.push_back(upload(read(key)));
     const ModelHandle h = ModelHandle(assets.size() - 1);
@@ -109,10 +115,10 @@ ModelHandle ModelCache::load(const std::string& path)
     return h;
 }
 
-ModelHandle ModelCache::load(std::string key,std::span<const byte> data, std::string ext)
+ModelHandle ModelCache::load(std::string key, std::span<const byte> data, std::string ext)
 {
     if (!resolver)
-        throw_error("set a material resolver before loading models");
+        throw std::runtime_error("set a material resolver before loading models");
 
     if (auto it = byPath.find(key); it != byPath.end())
         return it->second;
@@ -124,10 +130,10 @@ ModelHandle ModelCache::load(std::string key,std::span<const byte> data, std::st
     return h;
 }
 
-ModelHandle ModelCache::generate(std::string key,const ModelData& data)
+ModelHandle ModelCache::generate(std::string key, const ModelData& data)
 {
     if (!resolver)
-        throw_error("set a material resolver before loading models");
+        throw std::runtime_error("set a material resolver before loading models");
 
     if (auto it = byPath.find(key); it != byPath.end())
         return it->second;
@@ -144,7 +150,7 @@ const ModelHandle ModelCache::find(std::string path)
     if (auto it = byPath.find(path); it != byPath.end())
         return it->second;
 
-    throw_error("no model with key " + path);
+    throw std::runtime_error("no model with key " + path);
 }
 
 ModelData ModelCache::read(const std::string& path)
@@ -162,7 +168,7 @@ ModelData ModelCache::read(const std::string& path)
         ctx.read = [this](const std::string& p) { return fs.read_file(p); };
         return loader->load(fs.read_file(path), ctx);
     }
-    throw_error("no model loader for " + path);
+    throw std::runtime_error("no model loader for " + path);
 }
 
 ModelData ModelCache::read(std::span<const byte> data, std::string ext)
@@ -178,7 +184,7 @@ ModelData ModelCache::read(std::span<const byte> data, std::string ext)
         ctx.read = [this](const std::string& p) { return fs.read_file(p); };
         return loader->load(data, ctx);
     }
-    throw_error("no model loader for " + ext);
+    throw std::runtime_error("no model loader for " + ext);
 }
 
 ModelAsset ModelCache::upload(const ModelData& data)
@@ -186,14 +192,14 @@ ModelAsset ModelCache::upload(const ModelData& data)
     for (size_t i = 0; i < data.nodes.size(); ++i)
     {
         if (data.nodes[i].parent >= int(i))
-            throw_error("model nodes aren't parent-first");
+            throw std::runtime_error("model nodes aren't parent-first");
         for (u32 mi : data.nodes[i].meshes)
             if (mi >= data.meshes.size())
-                throw_error("node references a missing mesh");
+                throw std::runtime_error("node references a missing mesh");
     }
     for (const MeshData& m : data.meshes)
         if (m.material >= data.materials.size())
-            throw_error("mesh references a missing material");
+            throw std::runtime_error("mesh references a missing material");
 
     std::vector<TextureHandle> textures;
     textures.reserve(data.textures.size());
@@ -232,23 +238,23 @@ ModelAsset ModelCache::upload(const ModelData& data)
 
     for (u32 ni = 0; ni < data.nodes.size(); ++ni)
         for (u32 mi : data.nodes[ni].meshes)
-            asset.parts.push_back({meshes[mi], data.meshes[mi].material, ni,data.nodes[ni].skin});
+            asset.parts.push_back({meshes[mi], data.meshes[mi].material, ni, data.nodes[ni].skin});
 
     for (const SkinData& s : data.skins)
     {
         if (s.inverseBind.size() != s.joints.size())
-            throw_error("skin has mismatched inverse bind count");
+            throw std::runtime_error("skin has mismatched inverse bind count");
         for (u32 j : s.joints)
             if (j >= data.nodes.size())
-                throw_error("skin references a missing joint node");
+                throw std::runtime_error("skin references a missing joint node");
     }
     for (const NodeData& n : data.nodes)
         if (n.skin >= int(data.skins.size()))
-            throw_error("node references a missing skin");
+            throw std::runtime_error("node references a missing skin");
     for (const auto& a : data.animations)
         for (const auto& c : a.channels)
             if (c.node >= data.nodes.size())
-                throw_error("animation targets a missing node");
+                throw std::runtime_error("animation targets a missing node");
 
     asset.nodes = data.nodes;
     asset.animations = data.animations;
@@ -272,7 +278,8 @@ void graphics::compute_node_world(std::span<const NodeData> nodes, std::span<mat
 }
 
 void graphics::submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
-                            std::span<const MaterialHandle> overrides, std::span<const math::mat4> pose, bool castShadow)
+                            std::span<const MaterialHandle> overrides, std::span<const math::mat4> pose,
+                            bool castShadow)
 {
     const std::span<const math::mat4> nodes = pose.empty() ? std::span<const math::mat4>(model.restWorld) : pose;
 

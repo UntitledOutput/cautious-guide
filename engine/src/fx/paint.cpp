@@ -1,14 +1,22 @@
 #include "fx/paint.hpp"
 
-#include <algorithm>
+#include "scene/transform.hpp"
+
 #include <glad/glad.h>
 
-#include "core/components/transform.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace fx
 {
     PaintMgr::PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders)
-        : renderer(_renderer), shaders(_shaders)
+        : renderer(_renderer)
+        , shaders(_shaders)
     {
         bakeMaterial = renderer.create_material(shaders.bake);
         renderer.set_material_render_params(bakeMaterial, {.blend = false, .depthWrite = false, .cullBack = false});
@@ -30,19 +38,20 @@ namespace fx
         p.paintTexture = renderer.create_texture(paintDesc);
         p.displayTexture = renderer.create_texture(paintDesc);
 
-        // draws next flush, before the splat dispatches
         for (const auto& part : model.parts)
         {
             if (part.skin >= 0)
                 continue;
-            renderer.submit_draw_call(
-                {.mesh = part.mesh, .material = bakeMaterial, .model = model.restWorld[part.node], .target = p.bakeTarget});
+            renderer.submit_draw_call({.mesh = part.mesh,
+                                       .material = bakeMaterial,
+                                       .model = model.restWorld[part.node],
+                                       .target = p.bakeTarget});
         }
 
         return p;
     }
 
-void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
+    void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
     {
         const int cell = stampCellSize;
         const int rows = std::max(1, int((stamps.size() + stampColumns - 1) / stampColumns));
@@ -103,9 +112,9 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
 
     void PaintMgr::flush(ecs::World& world, const physics::PhysicsWorld& physics)
     {
-        read_probe_results(world); // last frame's queries
+        read_probe_results(world);
         flush_splats(world);
-        queue_probes(world, physics); // after splats so they see this frame's paint
+        queue_probes(world, physics);
     }
 
     void PaintMgr::ensure_buffer(graphics::BufferHandle& buffer, size_t bytes)
@@ -143,6 +152,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
             const PaintableObject* paintable;
             u32 offset, count;
         };
+
         std::vector<Batch> batches;
         splatStaging.clear();
 
@@ -194,7 +204,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
             const graphics::TextureHandle position = renderer.render_target_texture(p.bakeTarget, 0);
             const graphics::TextureHandle normal = renderer.render_target_texture(p.bakeTarget, 1);
 
-            var splat = renderer.make_dispatch(shaders.splat);
+            auto splat = renderer.make_dispatch(shaders.splat);
             splat.groups = renderer.groups_for(shaders.splat, size, size);
             renderer.set_dispatch_buffer(splat, "Splats", splatBuffer, graphics::Access::Read);
             renderer.set_dispatch_image(splat, "paintTex", p.paintTexture, graphics::Access::ReadWrite);
@@ -211,7 +221,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
             renderer.set_dispatch_param(splat, "wallCos", wallCos);
             renderer.submit_dispatch(std::move(splat));
 
-            var extend = renderer.make_dispatch(shaders.extend);
+            auto extend = renderer.make_dispatch(shaders.extend);
             extend.groups = renderer.groups_for(shaders.extend, size, size);
             renderer.set_dispatch_image(extend, "paintTex", p.paintTexture, graphics::Access::Read);
             renderer.set_dispatch_image(extend, "positionTex", position, graphics::Access::Read);
@@ -229,20 +239,21 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
             math::vec2 uv;
             ecs::Entity owner;
         };
+
         std::vector<Query> queries;
 
         world.view<PaintProbe>().each(
             [&](ecs::Entity e, PaintProbe& probe)
             {
-                var miss = [&] { probe.result = {}; };
+                auto miss = [&] { probe.result = {}; };
 
                 const auto* wt = world.try_get<scene::WorldTransform>(e);
                 const auto* t = world.try_get<scene::Transform>(e);
                 const math::mat4 m = wt ? wt->matrix : (t ? t->matrix() : math::mat4::identity());
                 const math::vec3 origin = math::transform_point(m, probe.offset);
 
-                const var hit = physics.raycast(world, origin, math::normalize(probe.direction), probe.distance,
-                                                {.mask = probe.mask, .ignore = e});
+                const auto hit = physics.raycast(world, origin, math::normalize(probe.direction), probe.distance,
+                                                 {.mask = probe.mask, .ignore = e});
                 if (!hit || hit->triangle == UINT32_MAX || !resolvePaintable)
                     return miss();
 
@@ -260,7 +271,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
 
                 const math::vec3 w = hit->barycentric;
                 const math::vec2 at = uv[a] * w.x + uv[b] * w.y + uv[c] * w.z;
-                if (at.x < 0.0f) // grates, glass: nothing to read
+                if (at.x < 0.0f)
                     return miss();
                 queries.push_back({paintable, at, e});
                 probe.result.hit = true;
@@ -269,7 +280,6 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
         if (queries.empty())
             return;
 
-        // one dispatch per paintable
         std::sort(queries.begin(), queries.end(),
                   [](const Query& l, const Query& r) { return l.paintable < r.paintable; });
 
@@ -292,7 +302,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
             while (j < queries.size() && queries[j].paintable == queries[i].paintable)
                 ++j;
 
-            var d = renderer.make_dispatch(shaders.query);
+            auto d = renderer.make_dispatch(shaders.query);
             d.groups = renderer.groups_for(shaders.query, u32(j - i), 1);
             renderer.set_dispatch_buffer(d, "Queries", queryBuffer, graphics::Access::Read);
             renderer.set_dispatch_buffer(d, "Results", resultBuffer, graphics::Access::Write);

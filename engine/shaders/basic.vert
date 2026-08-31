@@ -17,7 +17,7 @@ layout(std140) uniform Camera
 layout(std140) uniform Object
 {
     mat4 model;
-    uvec4 skin; // x = first joint, y = joint count
+    uvec4 skin;
 };
 
 layout(std430, binding = 3) readonly buffer Joints

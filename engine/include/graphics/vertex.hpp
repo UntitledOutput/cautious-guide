@@ -1,13 +1,13 @@
 #pragma once
 
-#include "core/util.hpp"
+#include "core/types.hpp"
 #include "math/vector.hpp"
-#include <cstdint>
+
 #include <type_traits>
 
 enum class VertexFormat : uint8_t
 {
-    None = 0, 
+    None = 0,
     Position = 1 << 0,
     Normal = 1 << 1,
     UV0 = 1 << 2,
@@ -35,7 +35,6 @@ inline VertexFormat& operator|=(VertexFormat& lhs, VertexFormat rhs)
     return lhs;
 };
 
-
 struct Vertex
 {
     math::vec3 position;
@@ -44,4 +43,4 @@ struct Vertex
     math::vec2 uv1;
     u16 joints[4];
     math::vec4 weights;
-};
+};

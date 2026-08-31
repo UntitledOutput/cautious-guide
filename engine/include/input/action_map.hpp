@@ -1,0 +1,72 @@
+#pragma once
+
+#include "core/types.hpp"
+#include "math/vector.hpp"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace input
+{
+    class Input;
+
+    using ActionId = u16;
+
+    constexpr ActionId invalid_action = 0xFFFF;
+
+    enum class ActionKind : u8
+    {
+        Button,
+        Axis,
+        Axis2D
+    };
+
+    struct Binding
+    {
+        enum class Source : u8
+        {
+            Key,
+            MouseButton,
+            PadButton,
+            PadAxis
+        } source;
+        u16 code;
+        float scale = 1.0f;
+        u8 component = 0;
+    };
+
+    class ActionMap
+    {
+    public:
+        ActionId add(std::string name, ActionKind kind);
+        ActionId find(std::string_view name) const;
+        void bind(ActionId id, Binding b);
+        void clear_bindings(ActionId id);
+
+        void update(const Input& in);
+        void consume_tick();
+
+        bool down(ActionId id) const { return actions[id].down; }
+
+        bool pressed(ActionId id) const { return actions[id].latched; }
+
+        float axis(ActionId id) const { return actions[id].value.x; }
+
+        math::vec2 axis2(ActionId id) const { return actions[id].value; }
+
+        u16 count() const { return u16(actions.size()); }
+
+    private:
+        struct Entry
+        {
+            std::string name;
+            ActionKind kind;
+            std::vector<Binding> bindings;
+            math::vec2 value{};
+            bool down = false, latched = false;
+        };
+
+        std::vector<Entry> actions;
+    };
+}

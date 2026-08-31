@@ -1,6 +1,10 @@
 #pragma once
-#include "core/util.hpp"
+#include "core/types.hpp"
 #include "unordered_map"
+
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace graphics
 {
@@ -15,17 +19,21 @@ namespace graphics
 
     struct ShaderLayout
     {
-        std::unordered_map<std::string, ShaderParamInfo> params; // name -> parameter
-        std::unordered_map<std::string, u32> samplers; // name -> texture unit
-        std::unordered_map<std::string, u32> images; // name -> image unit
-        std::unordered_map<std::string, u32> storageBlocks; // name -> block index
+        std::unordered_map<std::string, ShaderParamInfo> params;
+        std::unordered_map<std::string, u32> samplers;
+        std::unordered_map<std::string, u32> images;
+        std::unordered_map<std::string, u32> storageBlocks;
         u32 blockSize = 0;
-        u32 localSize[3] = {1, 1, 1}; // compute shaders only
+        u32 localSize[3] = {1, 1, 1};
     };
 
     class GpuShader
     {
-        class_def_no_destructor(GpuShader, u32 handle)
+    public:
+        explicit GpuShader(u32 handle);
+        ~GpuShader();
+        GpuShader(const GpuShader&) = delete;
+        GpuShader& operator=(const GpuShader&) = delete;
 
         GpuShader(GpuShader&& o) noexcept;
         GpuShader& operator=(GpuShader&& o) noexcept;
@@ -52,7 +60,7 @@ namespace graphics
         RenderState state;
         std::vector<byte> params;
         std::vector<u32> textures;
-        u32 gpuOffset; // offset in the material buffer;
+        u32 gpuOffset;
         bool dirty = true;
     };
 }

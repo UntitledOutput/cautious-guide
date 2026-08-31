@@ -37,12 +37,11 @@ void main()
     vec3 dir = speed > 1e-4 ? vel / speed : vec3(0, 0, 1);
     mat3 R = basisFromDir(dir);
 
-    
     float size = p.velocitySize.w * clamp(life * 4.0, 0.0, 1.0);
     vec3 scale = vec3(size, size, size * (1.0 + speed * kStretch));
 
     vec3 world = p.positionLife.xyz + R * (aPos * scale);
     vWorldPos = world;
-    vNormal = normalize(R * (aNormal / scale)); 
+    vNormal = normalize(R * (aNormal / scale));
     gl_Position = viewProj * vec4(world, 1.0);
 }
