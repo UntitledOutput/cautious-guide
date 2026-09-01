@@ -158,6 +158,10 @@ namespace graphics
         bool reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
                                    std::string* error = nullptr);
 
+        void set_ui_shader(ShaderHandle s) { uiShader = s; }
+        void set_ui_canvas(math::vec2 size) { uiCanvas = size; }
+        void submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDrawState& state);
+
         TextureHandle white_texture() const { return whiteTexture; }
 
         TextureHandle black_texture() const { return blackTexture; }
@@ -201,6 +205,19 @@ namespace graphics
             size_t size = 0;
             BufferUsage usage = BufferUsage::None;
         };
+
+        struct UiBatch
+        {
+            UiDrawState state;
+            u32 first = 0, count = 0;
+        };
+        std::vector<UiVertex> uiVertices;
+        std::vector<UiBatch> uiBatches;
+        ShaderHandle uiShader = invalid_handle;
+        math::vec2 uiCanvas{1280, 720};
+        u32 uiVao = 0, uiVbo = 0;
+        size_t uiVboCap = 0;
+        void render_ui(const int* vp);
 
         void run_dispatches();
 
