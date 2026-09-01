@@ -8,6 +8,23 @@
 #include <string_view>
 #include <vector>
 
+void MaterialAnimator::play(std::string clip, bool loop, float speed)
+{
+    stop(clip);
+    tracks.push_back({std::move(clip), 0.0f, speed, loop, false});
+}
+
+void MaterialAnimator::hold_frame(std::string clip, float frame)
+{
+    stop(clip);
+    tracks.push_back({std::move(clip), frame / 60.0f, 0.0f, false, true});
+}
+
+void MaterialAnimator::stop(std::string_view clip)
+{
+    std::erase_if(tracks, [&](const MaterialAnimTrack& t) { return t.clip == clip; });
+}
+
 void LayerMask::set_mask(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> boneNames)
 {
     const auto& model = engine.models().get(handle);

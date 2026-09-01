@@ -92,6 +92,7 @@ namespace graphics
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
         TextureHandle create_texture(const TextureDescriptor& descriptor);
         TextureHandle create_cubemap(int size);
+        TextureHandle create_cubemap(int size, std::span<const std::vector<byte>> faceLevels);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);

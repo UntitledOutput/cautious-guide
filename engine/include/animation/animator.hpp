@@ -10,6 +10,26 @@
 
 class Engine;
 
+struct MaterialAnimTrack
+{
+    std::string clip;
+    float time = 0.0f;
+    float speed = 1.0f;
+    bool loop = false;
+    bool hold = false;
+};
+
+struct MaterialAnimator
+{
+    int followLayer = 0;
+    std::vector<MaterialAnimTrack> tracks;
+    std::vector<int> applied;
+
+    void play(std::string clip, bool loop = false, float speed = 1.0f);
+    void hold_frame(std::string clip, float frame);
+    void stop(std::string_view clip);
+};
+
 struct LayerMask
 {
     enum LayerMaskType

@@ -25,6 +25,7 @@ namespace graphics
             u32 materialSlot;
             u32 node;
             int skin = -1;
+            int visNode = -1;
         };
 
         std::vector<Part> parts;
@@ -34,6 +35,10 @@ namespace graphics
         std::vector<AnimationData> animations;
         std::vector<SkinData> skins;
         std::shared_ptr<const CollisionGeometry> collision;
+        std::vector<MaterialData> materialData;
+        std::vector<MaterialAnimData> materialAnims;
+        std::vector<VisibilityAnimData> visibilityAnims;
+        std::unordered_map<std::string, TextureHandle> textureByName;
     };
 
     using MaterialResolver = std::function<MaterialHandle(const MaterialData&, std::span<const TextureHandle>)>;
@@ -82,5 +87,5 @@ namespace graphics
 
     void submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
                       std::span<const MaterialHandle> overrides = {}, std::span<const math::mat4> pose = {},
-                      bool castShadow = true);
+                      bool castShadow = true, std::span<const u8> nodeVisible = {});
 }
