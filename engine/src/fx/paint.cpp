@@ -63,6 +63,32 @@ namespace fx
         p.geometry.reset();
     }
 
+    PaintCoverage PaintMgr::count_coverage(const PaintableObject& p)
+    {
+        PaintCoverage out;
+        if (p.bakeTarget == graphics::invalid_handle || p.displayTexture == graphics::invalid_handle)
+            return out;
+
+        const size_t texels = size_t(globalPaintTextureSize) * size_t(globalPaintTextureSize);
+        std::vector<byte> paint(texels * 2);
+        std::vector<float> positions(texels * 4);
+        renderer.read_texture(p.displayTexture, GL_RG, GL_UNSIGNED_BYTE, paint);
+        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 0), GL_RGBA, GL_FLOAT,
+                              {reinterpret_cast<byte*>(positions.data()), positions.size() * sizeof(float)});
+
+        for (size_t i = 0; i < texels; ++i)
+        {
+            if (positions[i * 4 + 3] <= 0.0f)
+                continue;
+            ++out.paintable;
+            if (paint[i * 2] < 128)
+                continue;
+            const int team = std::clamp(int(paint[i * 2 + 1] * 3.0f / 255.0f + 0.5f), 0, 3);
+            ++out.teams[size_t(team)];
+        }
+        return out;
+    }
+
     void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
     {
         const int cell = stampCellSize;

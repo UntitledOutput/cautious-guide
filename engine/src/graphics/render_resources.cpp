@@ -529,3 +529,13 @@ void RenderMgr::release_range(std::vector<PoolRange>& ranges, u32& end, u32 firs
         }
     }
 }
+
+void RenderMgr::read_texture(TextureHandle h, u32 format, u32 type, std::span<byte> out)
+{
+    if (!texture_alive(h))
+        return;
+    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glBindTexture(textures[h].target, textures[h].handle);
+    glGetTexImage(textures[h].target, 0, format, type, out.data());
+}

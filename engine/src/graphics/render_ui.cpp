@@ -3,6 +3,7 @@
 
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cstddef>
 
 using namespace graphics;
@@ -138,9 +139,21 @@ void RenderMgr::render_ui(const int* vp)
         glUniform1i(shadeLoc, int(s.shade));
         glBlendEquation(gl_op(s.op));
         glBlendFunc(gl_factor(s.src), gl_factor(s.dst));
+        if (s.clipped)
+        {
+            const float sx = float(vp[2]) / uiCanvas.x, sy = float(vp[3]) / uiCanvas.y;
+            const float x0 = (s.clip.x + uiCanvas.x * 0.5f) * sx, x1 = (s.clip.z + uiCanvas.x * 0.5f) * sx;
+            const float y0 = (s.clip.y + uiCanvas.y * 0.5f) * sy, y1 = (s.clip.w + uiCanvas.y * 0.5f) * sy;
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(vp[0] + GLint(x0), vp[1] + GLint(y0), GLsizei(std::max(0.0f, x1 - x0)),
+                      GLsizei(std::max(0.0f, y1 - y0)));
+        }
+        else
+            glDisable(GL_SCISSOR_TEST);
         glDrawArrays(GL_TRIANGLES, GLint(b.first), GLsizei(b.count));
     }
 
+    glDisable(GL_SCISSOR_TEST);
     glActiveTexture(GL_TEXTURE0);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
