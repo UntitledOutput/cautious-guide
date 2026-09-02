@@ -51,6 +51,18 @@ namespace fx
         return p;
     }
 
+    void release_paintable(graphics::RenderMgr& renderer, PaintableObject& p)
+    {
+        renderer.destroy_render_target(p.bakeTarget);
+        renderer.destroy_texture(p.paintTexture);
+        renderer.destroy_texture(p.displayTexture);
+        p.bakeTarget = graphics::invalid_handle;
+        p.paintTexture = graphics::invalid_handle;
+        p.displayTexture = graphics::invalid_handle;
+        p.pending.clear();
+        p.geometry.reset();
+    }
+
     void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
     {
         const int cell = stampCellSize;

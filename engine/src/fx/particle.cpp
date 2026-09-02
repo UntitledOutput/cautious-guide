@@ -42,6 +42,14 @@ namespace fx
         return e;
     }
 
+    void release_emitter(graphics::RenderMgr& renderer, ParticleEmitter& e)
+    {
+        renderer.destroy_buffer(e.particleBuffer);
+        renderer.destroy_material(e.material);
+        e.particleBuffer = graphics::invalid_handle;
+        e.material = graphics::invalid_handle;
+    }
+
     void ParticleMgr::emit_cpu(ParticleEmitter& e, const EmitRequest& r)
     {
         std::uniform_real_distribution<float> u01(0.0f, 1.0f), u11(-1.0f, 1.0f);

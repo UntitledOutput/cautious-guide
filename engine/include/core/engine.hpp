@@ -1,6 +1,7 @@
 #pragma once
 #include "capture/gif_recorder.hpp"
 #include "core/game_ctrl.hpp"
+#include "core/systems.hpp"
 #include "core/types.hpp"
 #include "ecs/world.hpp"
 #include "graphics/model.hpp"
@@ -11,6 +12,7 @@
 #include "physics/world.hpp"
 #include "platform/window.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -61,6 +63,15 @@ public:
 
     physics::MeshId collision_mesh(graphics::ModelHandle model, math::vec3 scale = {1, 1, 1});
 
+    void release_model(graphics::ModelHandle model);
+    void release_collision_mesh(physics::MeshId id);
+
+    void add_world_hook(std::function<void(ecs::World&)> hook);
+
+    core::SystemRegistry& systems() { return _systems; }
+
+    float tick_alpha() const { return _tick_alpha; }
+
 private:
     void setup_file_operators();
 
@@ -87,6 +98,10 @@ private:
     std::unique_ptr<physics::PhysicsWorld> _physics = std::make_unique<physics::PhysicsWorld>();
     std::shared_ptr<physics::MeshCache> _physicsMeshes = std::make_shared<physics::MeshCache>();
     std::map<std::tuple<graphics::ModelHandle, float, float, float>, physics::MeshId> _modelColliders;
+
+    std::vector<std::function<void(ecs::World&)>> _worldHooks;
+    core::SystemRegistry _systems;
+    float _tick_alpha = 1.0f;
 
     int _frame_count = 0;
     float _frame_time = 0;

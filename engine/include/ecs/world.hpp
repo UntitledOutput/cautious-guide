@@ -4,6 +4,7 @@
 #include "ecs/pool.hpp"
 #include "ecs/view.hpp"
 
+#include <functional>
 #include <memory>
 #include <type_traits>
 #include <vector>
@@ -13,6 +14,11 @@ namespace ecs
     class World
     {
     public:
+        World() = default;
+        ~World();
+        World(const World&) = delete;
+        World& operator=(const World&) = delete;
+
         Entity create();
 
         void destroy(Entity e);
@@ -46,6 +52,12 @@ namespace ecs
         T* try_get(Entity e)
         {
             return pool<T>().try_get(e);
+        }
+
+        template <typename T>
+        void on_remove(std::function<void(Entity, T&)> fn)
+        {
+            pool<T>().onRemove = std::move(fn);
         }
 
         template <typename... Ts>

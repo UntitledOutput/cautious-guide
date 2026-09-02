@@ -135,6 +135,10 @@ void RenderMgr::submit_draw_call(const DrawCall& drawCall)
         throw std::runtime_error("draw call references an instance buffer that doesn't exist");
     if (drawCall.instanceCount == 0)
         return;
+    if (!meshes[drawCall.mesh].alive || !materials[drawCall.material].alive)
+        return;
+    if (drawCall.instanceBuffer != invalid_handle && buffers[drawCall.instanceBuffer].handle == 0)
+        return;
 
     drawCalls.push_back(drawCall);
 }

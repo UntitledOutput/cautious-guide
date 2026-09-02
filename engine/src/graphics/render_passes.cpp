@@ -15,6 +15,7 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     const int size = textures[cube].size;
     if (cubeCaptureTarget == invalid_handle || cubeCaptureSize != size)
     {
+        destroy_render_target(cubeCaptureTarget);
         cubeCaptureTarget = create_render_target({size, size, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0, 0, 0, 1}});
         cubeCaptureSize = size;
     }

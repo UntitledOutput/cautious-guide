@@ -80,6 +80,8 @@ namespace fx
         bool cpuDirty = false;
     };
 
+    void release_emitter(graphics::RenderMgr& renderer, ParticleEmitter& emitter);
+
     class ParticleMgr
     {
     public:

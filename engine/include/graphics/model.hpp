@@ -39,6 +39,9 @@ namespace graphics
         std::vector<MaterialAnimData> materialAnims;
         std::vector<VisibilityAnimData> visibilityAnims;
         std::unordered_map<std::string, TextureHandle> textureByName;
+        std::vector<MeshHandle> meshHandles;
+        std::vector<TextureHandle> ownedTextures;
+        bool released = false;
     };
 
     using MaterialResolver = std::function<MaterialHandle(const MaterialData&, std::span<const TextureHandle>)>;
@@ -63,6 +66,10 @@ namespace graphics
 
         const ModelAsset& get(ModelHandle h) const { return assets[h]; }
 
+        void release(ModelHandle h);
+
+        bool alive(ModelHandle h) const { return h < assets.size() && !assets[h].released; }
+
         const ModelHandle find(std::string path);
 
         void SetSettings(ModelCacheSettings& _settings) { this->settings = _settings; }
@@ -79,6 +86,8 @@ namespace graphics
         std::vector<ModelAsset> assets;
         std::unordered_map<std::string, ModelHandle> byPath;
         std::unordered_map<std::string, TextureHandle> textureCache;
+        std::unordered_map<TextureHandle, u32> textureRefs;
+        std::unordered_map<TextureHandle, std::string> textureKeys;
 
         ModelCacheSettings settings;
     };
