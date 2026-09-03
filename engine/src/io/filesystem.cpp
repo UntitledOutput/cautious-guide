@@ -6,6 +6,7 @@
 #include <iostream>
 #include <istream>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ void FilesystemOperator::set_local_path(std::string directory) { _cfg.localPath 
 
 void FilesystemOperator::register_file_operator(std::unique_ptr<FileOperator> operator_)
 {
+    std::lock_guard lock(cacheMutex);
     file_operators.push_back(std::move(operator_));
 }
 
@@ -59,6 +61,7 @@ std::vector<byte> filesys::FilesystemOperator::read_file(std::string path)
 
 void* filesys::FilesystemOperator::read_file_auto(std::string path)
 {
+    std::lock_guard lock(cacheMutex);
     path = convert_path(path);
     auto& _operator = get_file_operator(std::filesystem::path(path).extension().string());
 
@@ -74,6 +77,7 @@ void* filesys::FilesystemOperator::read_file_auto(std::string path)
 
 void* FilesystemOperator::process_file(byte* data, int dataSize, std::string ext)
 {
+    std::lock_guard lock(cacheMutex);
     if (!has_file_operator(ext))
         return nullptr;
 
@@ -85,6 +89,7 @@ void* FilesystemOperator::process_file(byte* data, int dataSize, std::string ext
 
 void FilesystemOperator::release_cached(std::string path)
 {
+    std::lock_guard lock(cacheMutex);
     path = convert_path(path);
     const std::string ext = std::filesystem::path(path).extension().string();
     if (has_file_operator(ext))

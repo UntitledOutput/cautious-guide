@@ -1,5 +1,7 @@
 #include "core/engine.hpp"
 
+#include "core/profiler.hpp"
+
 #include "fx/paint.hpp"
 #include "fx/particle.hpp"
 #include "graphics/gltf_loader.hpp"
@@ -15,7 +17,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 static void APIENTRY gl_debug_callback(GLenum, GLenum, GLuint, GLenum severity, GLsizei, const GLchar* msg, const void*)
@@ -89,8 +93,19 @@ int Engine::start(GameCtrl& game)
     constexpr int gif_frames = 120;
     constexpr bool capture_gif = false;
 
+    prof::Profiler& profiler = prof::Profiler::get();
+    profiler.note("renderer", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    std::printf("GPU: %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    profiler.note("tick_rate", std::to_string(_cfg.tick_rate));
+#ifdef NDEBUG
+    profiler.note("build", "release");
+#else
+    profiler.note("build", "debug");
+#endif
+
     while (_running)
     {
+        profiler.begin_frame();
         auto nowCtr = SDL_GetPerformanceCounter();
         const bool gifRecording = capture_gif && _frame_count < gif_frames;
         const bool videoRecording = _renderMgr->video_recorder().recording();
@@ -102,30 +117,52 @@ int Engine::start(GameCtrl& game)
 
         previousCtr = nowCtr;
         acc += std::min(frame, 0.25);
+        std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
         _window->poll_events(*_input);
         _actions->update(*_input);
+        if (_input->key_press(SDL_SCANCODE_F9))
+        {
+            profiler.note("resolution", std::to_string(_window->framebuffer_width()) + "x" +
+                                            std::to_string(_window->framebuffer_height()));
+            profiler.note("entities", std::to_string(_world->alive_count()));
+            const std::string written = profiler.dump("profiles");
+            std::printf("profile written to %s\n", written.c_str());
+        }
         if (_window->should_close())
             _running = false;
         if (_window->was_resized())
             glViewport(0, 0, _window->framebuffer_width(), _window->framebuffer_height());
+        stage.emplace("fixed_update");
+        int ticks = 0;
         while (acc >= tick_step)
         {
+            ++ticks;
             scene::store_previous_transforms(*_world);
             game.on_fixed_update(*this, tick_step);
             _systems.run(core::Phase::FixedUpdate, *this, float(tick_step));
             _actions->consume_tick();
             acc -= tick_step;
         }
+        profiler.count("fixed_ticks", double(ticks));
         _tick_alpha = float(acc / tick_step);
         _physics->flush_events();
 
+        stage.emplace("update");
         game.on_update(*this, frame);
         _systems.run(core::Phase::Update, *this, float(frame));
+        stage.emplace("render");
+        std::optional<prof::GpuScope> gpuFrame(std::in_place, "frame");
         game.on_render(*this, _tick_alpha);
         _systems.run(core::Phase::Render, *this, float(frame));
+        stage.emplace("flush");
         _renderMgr->flush();
-        _window->render_ui();
+        stage.emplace("imgui");
+        {
+            prof::GpuScope imguiGpu("imgui");
+            _window->render_ui();
+        }
+        gpuFrame.reset();
 
         if (capture_gif)
         {
@@ -138,7 +175,10 @@ int Engine::start(GameCtrl& game)
             }
         }
 
+        stage.emplace("present");
         _window->present();
+        stage.reset();
+        profiler.end_frame();
         _frame_count++;
         _frame_time += float(frame);
     }

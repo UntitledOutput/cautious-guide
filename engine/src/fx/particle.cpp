@@ -1,5 +1,7 @@
 #include "fx/particle.hpp"
 
+#include "core/profiler.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -60,10 +62,17 @@ namespace fx
             const math::vec3 vel = xyz(r.velocitySpread) + dir * (r.velocitySpread.w * u01(rng));
             const float life = e.lifetime * (1.0f - e.lifetimeJitter * u01(rng));
 
-            e.cpu[e.head] = {with_w(xyz(r.positionCount), life), with_w(vel, e.size), r.color};
-            e.cpuBounces[e.head] = 0;
-            e.cpuAge[e.head] = 0.0f;
-            e.head = (e.head + 1) % e.capacity;
+            u32 slot = e.live;
+            if (e.live < e.capacity)
+                ++e.live;
+            else
+            {
+                slot = e.head;
+                e.head = (e.head + 1) % e.capacity;
+            }
+            e.cpu[slot] = {with_w(xyz(r.positionCount), life), with_w(vel, e.size), r.color};
+            e.cpuBounces[slot] = 0;
+            e.cpuAge[slot] = 0.0f;
         }
     }
 
@@ -73,12 +82,25 @@ namespace fx
         const float damp = std::exp(-e.drag * dt);
         constexpr float skin = 0.001f;
 
-        for (u32 i = 0; i < e.capacity; ++i)
+        const auto kill = [&](u32 i)
+        {
+            const u32 last = e.live - 1;
+            e.cpu[i] = e.cpu[last];
+            e.cpuBounces[i] = e.cpuBounces[last];
+            e.cpuAge[i] = e.cpuAge[last];
+            e.cpu[last].position.w = 0.0f;
+            --e.live;
+        };
+
+        for (u32 i = 0; i < e.live;)
         {
             Particle& p = e.cpu[i];
             float life = p.position.w;
             if (life <= 0.0f)
+            {
+                kill(i);
                 continue;
+            }
             life -= dt;
 
             math::vec3 pos = xyz(p.position);
@@ -113,7 +135,15 @@ namespace fx
 
             p.position = with_w(pos, life);
             p.velocitySize = with_w(vel, p.velocitySize.w);
+            if (life <= 0.0f)
+            {
+                kill(i);
+                continue;
+            }
+            ++i;
         }
+        if (e.head >= std::max(e.live, 1u))
+            e.head = 0;
     }
 
     void ParticleMgr::emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count,
@@ -137,6 +167,8 @@ namespace fx
                     e.cpu.assign(e.capacity, Particle{});
                     e.cpuBounces.assign(e.capacity, 0);
                     e.cpuAge.assign(e.capacity, 0.0f);
+                    e.live = 0;
+                    e.head = 0;
                 }
                 for (const EmitRequest& r : e.pending)
                     emit_cpu(e, r);
@@ -170,6 +202,7 @@ namespace fx
                 if (e.capacity == 0 || e.collide || e.pending.empty())
                     return;
 
+                e.idleTime = 0.0f;
                 const u32 offset = u32(emitStaging.size());
                 u32 total = 0;
                 for (EmitRequest r : e.pending)
@@ -187,24 +220,33 @@ namespace fx
         {
         }
 
+        double emitters = 0.0, drawn = 0.0;
         world.view<ParticleEmitter>().each(
             [&](ecs::Entity, ParticleEmitter& e)
             {
                 if (e.capacity == 0)
                     return;
+                emitters += 1.0;
 
+                u32 instances = e.capacity;
                 if (e.collide)
                 {
-                    if (e.cpuDirty && !e.cpu.empty())
+                    instances = std::min(e.live, e.capacity);
+                    if (e.cpuDirty && instances > 0)
                     {
                         renderer.update_buffer(
                             e.particleBuffer, 0,
-                            {reinterpret_cast<const byte*>(e.cpu.data()), e.cpu.size() * sizeof(Particle)});
-                        e.cpuDirty = false;
+                            {reinterpret_cast<const byte*>(e.cpu.data()), size_t(instances) * sizeof(Particle)});
                     }
+                    e.cpuDirty = false;
+                    if (instances == 0)
+                        return;
                 }
                 else
                 {
+                    e.idleTime += dt;
+                    if (e.idleTime > e.lifetime * 1.5f + 0.5f)
+                        return;
                     auto d = renderer.make_dispatch(shaders.update);
                     d.groups = renderer.groups_for(shaders.update, e.capacity);
                     renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::ReadWrite);
@@ -215,11 +257,14 @@ namespace fx
                     renderer.submit_dispatch(std::move(d));
                 }
 
+                drawn += double(instances);
                 renderer.submit_draw_call({.mesh = e.renderType == Billboard ? quad : e.mesh,
                                            .material = e.material,
                                            .model = math::mat4::identity(),
-                                           .instanceCount = e.capacity,
+                                           .instanceCount = instances,
                                            .instanceBuffer = e.particleBuffer});
             });
+        prof::Profiler::get().count("particle_emitters", emitters);
+        prof::Profiler::get().count("particles_drawn", drawn);
     }
 }

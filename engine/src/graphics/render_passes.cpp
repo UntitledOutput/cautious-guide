@@ -1,3 +1,4 @@
+#include "core/profiler.hpp"
 #include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
 
@@ -53,7 +54,11 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
         submit();
         for (auto& dc : drawCalls)
             dc.target = cubeCaptureTarget;
+        prof::Scope cubeScope("cube_face");
+        prof::GpuScope cubeGpu("cube_face");
+        ++offscreenDepth;
         flush();
+        --offscreenDepth;
 
         glCopyImageSubData(src, GL_TEXTURE_2D, 0, 0, 0, 0, textures[cube].handle, GL_TEXTURE_CUBE_MAP, 0, 0, 0, f, size,
                            size, 1);
@@ -116,7 +121,11 @@ void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& l
                 dc.material = shadowMaterial;
     for (auto& dc : drawCalls)
         dc.target = target;
+    prof::Scope shadowScope("shadow_map");
+    prof::GpuScope shadowGpu("shadow_map");
+    ++offscreenDepth;
     flush();
+    --offscreenDepth;
 
     cullOffscreen = false;
     cullPlaneCount = 6;

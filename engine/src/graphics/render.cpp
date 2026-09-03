@@ -1,5 +1,6 @@
 #include "graphics/render.hpp"
 
+#include "core/profiler.hpp"
 #include "graphics/gl_internal.hpp"
 
 #include <glad/glad.h>
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -218,6 +220,11 @@ void RenderMgr::cull_draw_calls()
 
 void RenderMgr::flush()
 {
+    prof::Scope flushScope(offscreenDepth > 0 ? "offscreen_flush" : "flush");
+    const std::string counterPrefix = offscreenDepth > 0 ? "offscreen." : "main.";
+    prof::Profiler& profiler = prof::Profiler::get();
+    std::optional<prof::Scope> prepareScope;
+    prepareScope.emplace("prepare");
     lighting_.postParams.x = (post_.enabled && postComposite != invalid_handle) ? 1.0f : 0.0f;
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
@@ -281,6 +288,24 @@ void RenderMgr::flush()
     GLint windowViewport[4];
     glGetIntegerv(GL_VIEWPORT, windowViewport);
 
+    profiler.count(counterPrefix + "draw_calls", double(count));
+    profiler.count(counterPrefix + "joint_matrices", double(jointStaging.size()));
+    {
+        double triangles = 0.0, instances = 0.0;
+        for (const DrawCall& dc : drawCalls)
+        {
+            triangles += double(meshes[dc.mesh].idx / 3) * double(dc.instanceCount);
+            instances += double(dc.instanceCount);
+        }
+        profiler.count(counterPrefix + "triangles", triangles);
+        profiler.count(counterPrefix + "instances", instances);
+    }
+    prepareScope.reset();
+    std::optional<prof::Scope> drawScope;
+    std::optional<prof::GpuScope> drawGpuScope;
+    drawScope.emplace("draws");
+    drawGpuScope.emplace(offscreenDepth > 0 ? "offscreen_draws" : "scene_draws");
+
     postActive = post_.enabled && postComposite != invalid_handle && windowViewport[2] > 0 && windowViewport[3] > 0;
     if (postActive)
         ensure_post_targets(windowViewport[2], windowViewport[3]);
@@ -302,7 +327,12 @@ void RenderMgr::flush()
 
         if (dc.target == invalid_handle && !dispatched)
         {
-            run_dispatches();
+            drawGpuScope.reset();
+            {
+                prof::GpuScope dispatchGpu("dispatches");
+                run_dispatches();
+            }
+            drawGpuScope.emplace("scene_draws");
             dispatched = true;
             curProgram = 0;
             bind_main_target(windowViewport);
@@ -388,19 +418,41 @@ void RenderMgr::flush()
     }
 
     glBindVertexArray(0);
+    drawGpuScope.reset();
+    drawScope.reset();
 
     if (mainBound && postActive)
+    {
+        prof::Scope postScope("post");
+        prof::GpuScope postGpu("post");
         run_post(windowViewport);
+    }
     else if (curTarget != invalid_handle)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
     }
 
-    render_ui(windowViewport);
+    if (offscreenDepth == 0)
+    {
+        prof::Scope uiScope("ui");
+        prof::GpuScope uiGpu("ui");
+        profiler.count("main.ui_batches", double(uiBatches.size()));
+        render_ui(windowViewport);
+    }
 
     if (!dispatched)
+    {
+        prof::Scope dispatchScope("dispatches");
+        prof::GpuScope dispatchGpu("dispatches");
         run_dispatches();
+    }
+    if (offscreenDepth > 0)
+    {
+        drawCalls.clear();
+        jointStaging.clear();
+        return;
+    }
     if (!pendingScreenshot.empty())
     {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -415,8 +467,34 @@ void RenderMgr::flush()
         video.capture();
     }
 
+    frameFences.emplace_back(frameSerial, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
+    ++frameSerial;
+    while (frameFences.size() > 8)
+    {
+        glDeleteSync(static_cast<GLsync>(frameFences.front().second));
+        frameFences.erase(frameFences.begin());
+    }
+
     drawCalls.clear();
     jointStaging.clear();
+}
+
+bool RenderMgr::frame_complete(std::uint64_t serial)
+{
+    if (serial >= frameSerial)
+        return false;
+    while (!frameFences.empty() && frameFences.front().first <= serial)
+    {
+        auto [s, sync] = frameFences.front();
+        const GLenum state = glClientWaitSync(static_cast<GLsync>(sync), 0, 0);
+        if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED)
+            return false;
+        glDeleteSync(static_cast<GLsync>(sync));
+        frameFences.erase(frameFences.begin());
+        if (s == serial)
+            return true;
+    }
+    return true;
 }
 
 TextureHandle RenderMgr::default_texture(std::string_view sampler) const
@@ -475,11 +553,14 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
 
 void RenderMgr::upload_materials()
 {
+    double uploaded = 0.0;
     for (Material& m : materials)
     {
         if (!m.dirty || m.params.empty())
             continue;
         upload(materialBuffer, m.gpuOffset, GLsizeiptr(m.params.size()), m.params.data());
         m.dirty = false;
+        uploaded += 1.0;
     }
+    prof::Profiler::get().count("materials_uploaded", uploaded);
 }

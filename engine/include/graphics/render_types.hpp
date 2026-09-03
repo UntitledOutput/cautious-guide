@@ -201,6 +201,8 @@ namespace graphics
         UiShade shade = UiShade::Texture;
         bool clipped = false;
         math::vec4 clip{0, 0, 0, 0};
+        u8 alphaFunc = 7;
+        float alphaRef = 0.0f;
         bool operator==(const UiDrawState&) const = default;
     };
 }

@@ -113,11 +113,20 @@ namespace fx
         void queue_probes(ecs::World& world, const physics::PhysicsWorld& physics);
         void ensure_buffer(graphics::BufferHandle& buffer, size_t bytes);
 
-        graphics::BufferHandle queryBuffer = graphics::invalid_handle;
-        graphics::BufferHandle resultBuffer = graphics::invalid_handle;
+        struct ProbeSlot
+        {
+            graphics::BufferHandle queryBuffer = graphics::invalid_handle;
+            graphics::BufferHandle resultBuffer = graphics::invalid_handle;
+            std::vector<ecs::Entity> owners;
+            u32 count = 0;
+            std::uint64_t serial = 0;
+        };
+
+        void consume_probe_slot(ecs::World& world, ProbeSlot& slot);
+
+        std::array<ProbeSlot, 3> probeSlots;
+        u32 nextProbeSlot = 0;
         std::vector<math::vec2> queryStaging;
-        std::vector<ecs::Entity> queryOwners;
-        u32 pendingResults = 0;
         graphics::RenderMgr& renderer;
         PaintShaders shaders;
         graphics::MaterialHandle bakeMaterial;
