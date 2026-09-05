@@ -172,13 +172,41 @@ void RenderMgr::replace_texture(TextureHandle h, const rhi::TextureDesc& desc, c
     t.mips = desc.mipLevels;
 }
 
+rhi::SamplerId RenderMgr::named_sampler(const std::string& name)
+{
+    if (name == "sClamp")
+        return sampler(linear_clamp_sampler(false));
+    if (name == "sCube")
+        return sampler(linear_clamp_sampler(true));
+    if (name == "sShadow")
+        return sampler(attachment_sampler());
+    return sampler(texture_sampler(true));
+}
+
+void RenderMgr::bind_texture_index(const ShaderLayout& layout, u32 index, TextureHandle t, rhi::SamplerId override)
+{
+    const GpuTexture& tex = textures[t];
+    rhi::CommandBuffer& cmd = device->commands();
+    for (const TextureBinding& b : layout.textureBindings)
+    {
+        if (b.texture != index)
+            continue;
+        const rhi::SamplerId s = !b.sampler.empty() ? named_sampler(b.sampler) : override ? override : tex.sampler;
+        cmd.bind_texture(b.slot, tex.id, s, b.samplerSlot);
+    }
+}
+
+void RenderMgr::bind_named_samplers(const ShaderLayout& layout)
+{
+    for (const auto& [name, slot] : layout.samplerBindings)
+        device->commands().bind_sampler(slot, named_sampler(name));
+}
+
 void RenderMgr::bind_named_texture(const ShaderLayout& layout, std::string_view name, TextureHandle t)
 {
     const auto it = layout.samplers.find(std::string(name));
-    if (it == layout.samplers.end())
-        return;
-    const GpuTexture& tex = textures[t];
-    device->commands().bind_texture(layout.textureSlots[it->second], tex.id, tex.sampler);
+    if (it != layout.samplers.end())
+        bind_texture_index(layout, it->second, t, {});
 }
 
 void RenderMgr::bind_params(const ShaderLayout& layout, std::span<const byte> params)
@@ -227,8 +255,13 @@ ShaderLayout RenderMgr::make_layout(const rhi::ShaderReflection& reflection, boo
                     l.instanceSlot = b.slot;
                 break;
             case rhi::BindingKind::Texture:
-                l.samplers[b.name] = u32(l.textureSlots.size());
-                l.textureSlots.push_back(b.slot);
+            {
+                const auto [it, added] = l.samplers.try_emplace(b.name, u32(l.samplers.size()));
+                l.textureBindings.push_back({it->second, b.slot, b.samplerSlot, b.sampler});
+                break;
+            }
+            case rhi::BindingKind::Sampler:
+                l.samplerBindings.emplace_back(b.name, b.slot);
                 break;
             case rhi::BindingKind::StorageImage:
                 l.images[b.name] = b.slot;
@@ -238,38 +271,6 @@ ShaderLayout RenderMgr::make_layout(const rhi::ShaderReflection& reflection, boo
     for (int i = 0; i < 3; ++i)
         l.localSize[i] = reflection.localSize[i];
     return l;
-}
-
-rhi::ShaderDesc RenderMgr::shader_desc(const ShaderDescriptor& d) const
-{
-    rhi::ShaderDesc desc;
-    desc.kind = rhi::ShaderCodeKind::GlslSource;
-    desc.stages.push_back({rhi::ShaderStage::Vertex, d.vertexSource});
-    desc.stages.push_back({rhi::ShaderStage::Fragment, d.fragmentSource});
-    return desc;
-}
-
-rhi::ShaderDesc RenderMgr::shader_desc(const ComputeShaderDescriptor& d) const
-{
-    rhi::ShaderDesc desc;
-    desc.kind = rhi::ShaderCodeKind::GlslSource;
-    desc.stages.push_back({rhi::ShaderStage::Compute, d.computeSource});
-    return desc;
-}
-
-ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
-{
-    rhi::ShaderReflection reflection;
-    GpuShader shader;
-    shader.id = device->create_shader(shader_desc(descriptor), reflection);
-    shader.layout = make_layout(reflection, false);
-    if (shader.layout.blockSize > materialStride)
-    {
-        device->destroy(shader.id);
-        throw std::runtime_error("material block is bigger than the material stride");
-    }
-    shaders.push_back(std::move(shader));
-    return ShaderHandle(shaders.size() - 1);
 }
 
 MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
@@ -547,57 +548,6 @@ void RenderMgr::read_buffer(BufferHandle h, size_t offset, std::span<byte> out)
     if (offset + out.size() > b.size)
         throw std::runtime_error("buffer read out of range");
     device->read_buffer(b.id, offset, out);
-}
-
-bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error)
-{
-    GpuShader fresh;
-    try
-    {
-        rhi::ShaderReflection reflection;
-        fresh.id = device->create_shader(shader_desc(descriptor), reflection);
-        fresh.layout = make_layout(reflection, false);
-        if (fresh.layout.blockSize > materialStride)
-        {
-            device->destroy(fresh.id);
-            throw std::runtime_error("material block is bigger than the material stride");
-        }
-    }
-    catch (const std::exception& e)
-    {
-        if (error)
-            *error = e.what();
-        return false;
-    }
-
-    const ShaderLayout& old = shaders[h].layout;
-    for (Material& m : materials)
-    {
-        if (!m.alive || m.shader != h)
-            continue;
-
-        std::vector<byte> params(fresh.layout.blockSize, 0);
-        for (const auto& [name, info] : fresh.layout.params)
-            if (auto it = old.params.find(name); it != old.params.end() && it->second.type == info.type)
-                std::memcpy(params.data() + info.offset, m.params.data() + it->second.offset, info.size);
-
-        std::vector<u32> textures(fresh.layout.samplers.size(), 0);
-        for (const auto& [name, unit] : fresh.layout.samplers)
-        {
-            auto it = old.samplers.find(name);
-            textures[unit] = it != old.samplers.end() ? m.textures[it->second] : default_texture(name);
-        }
-
-        m.params = std::move(params);
-        m.textures = std::move(textures);
-        m.dirty = true;
-    }
-
-    destroy_pipelines(h);
-    if (shaders[h].id)
-        device->destroy(shaders[h].id);
-    shaders[h] = std::move(fresh);
-    return true;
 }
 
 TextureHandle RenderMgr::create_cubemap(int size)

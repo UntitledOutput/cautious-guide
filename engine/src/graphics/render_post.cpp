@@ -112,6 +112,7 @@ void RenderMgr::run_post(const FrameData& fd)
             cmd.set_pipeline(pso);
             bind_frame(s.layout, fd);
             bind_params(s.layout, params.bytes());
+            bind_named_samplers(s.layout);
             bindTextures(s.layout);
             cmd.draw(3, 1, 0);
         }

@@ -18,6 +18,9 @@ if (NOT ENGINE_RHI_GL AND NOT ENGINE_RHI_METAL)
     message(FATAL_ERROR "enable at least one renderer backend (ENGINE_RHI_GL or ENGINE_RHI_METAL)")
 endif()
 
+option(ENGINE_SHADER_HOT_RELOAD "Link the shader compiler into non-Release builds for hot reload" ON)
+set(ENGINE_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders" CACHE INTERNAL "")
+
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
 find_package(unofficial-enet CONFIG REQUIRED)
@@ -49,7 +52,16 @@ target_link_libraries(engine
         formats
     PRIVATE
         unofficial::enet::enet
+        engine_shader_format
 )
+
+target_compile_definitions(engine PRIVATE
+    $<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_OUTPUT_DIR="${ENGINE_SHADER_OUTPUT_DIR}">
+)
+if (ENGINE_SHADER_HOT_RELOAD)
+    target_link_libraries(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:engine_shaderc>)
+    target_compile_definitions(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_HOT_RELOAD=1>)
+endif()
 
 if (ENGINE_RHI_GL)
     find_package(OpenGL REQUIRED)

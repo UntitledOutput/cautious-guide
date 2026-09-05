@@ -17,24 +17,6 @@ namespace
     bool builtin_storage(const std::string& name) { return name == "Joints" || name == "Instances"; }
 }
 
-ComputeShaderHandle RenderMgr::create_compute_shader(const ComputeShaderDescriptor& descriptor)
-{
-    rhi::ShaderReflection reflection;
-    GpuShader shader;
-    shader.id = device->create_shader(shader_desc(descriptor), reflection);
-    shader.layout = make_layout(reflection, true);
-    if (shader.layout.blockSize > materialStride)
-    {
-        device->destroy(shader.id);
-        throw std::runtime_error("compute Params block is bigger than the material stride");
-    }
-    if (shader.id)
-        shader.compute = device->create_pipeline(rhi::ComputePipelineDesc{shader.id});
-
-    compute_shaders.push_back(std::move(shader));
-    return ComputeShaderHandle(compute_shaders.size() - 1);
-}
-
 ComputeDispatch RenderMgr::make_dispatch(ComputeShaderHandle shader) const
 {
     if (shader >= compute_shaders.size())
@@ -134,50 +116,27 @@ void RenderMgr::run_dispatches()
         cmd.set_compute_pipeline(shader.compute);
         bind_params(shader.layout, d.params);
 
+        rhi::Barrier after = rhi::Barrier::None;
         for (const ComputeBinding& b : d.bindings)
         {
+            const bool writes = b.access != Access::Read;
             if (b.kind == ComputeBinding::Kind::Buffer)
+            {
                 cmd.bind_storage_buffer(b.slot, buffers[b.resource].id, 0, 0);
+                if (writes)
+                    after = after | rhi::Barrier::StorageBuffer | rhi::Barrier::Vertex | rhi::Barrier::Indirect;
+            }
             else
+            {
                 cmd.bind_storage_image(b.slot, textures[b.resource].id, b.access);
+                if (writes)
+                    after = after | rhi::Barrier::StorageImage | rhi::Barrier::Sampled;
+            }
         }
 
         cmd.dispatch(d.groups.x, d.groups.y, d.groups.z);
-        cmd.barrier(rhi::Barrier::All);
+        cmd.barrier(after);
     }
     cmd.end_compute_pass();
     dispatches.clear();
-}
-
-bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
-                                      std::string* error)
-{
-    GpuShader fresh;
-    try
-    {
-        rhi::ShaderReflection reflection;
-        fresh.id = device->create_shader(shader_desc(descriptor), reflection);
-        fresh.layout = make_layout(reflection, true);
-        if (fresh.layout.blockSize > materialStride)
-        {
-            device->destroy(fresh.id);
-            throw std::runtime_error("compute Params block is bigger than the material stride");
-        }
-        if (fresh.id)
-            fresh.compute = device->create_pipeline(rhi::ComputePipelineDesc{fresh.id});
-    }
-    catch (const std::exception& e)
-    {
-        if (error)
-            *error = e.what();
-        return false;
-    }
-
-    GpuShader& old = compute_shaders[h];
-    if (old.compute)
-        device->destroy(old.compute);
-    if (old.id)
-        device->destroy(old.id);
-    compute_shaders[h] = std::move(fresh);
-    return true;
 }

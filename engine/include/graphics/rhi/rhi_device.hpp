@@ -26,7 +26,8 @@ namespace graphics::rhi
 
         virtual void bind_uniform_buffer(u32 slot, BufferId buffer, std::uint64_t offset, std::uint64_t size) = 0;
         virtual void bind_storage_buffer(u32 slot, BufferId buffer, std::uint64_t offset, std::uint64_t size) = 0;
-        virtual void bind_texture(u32 slot, TextureId texture, SamplerId sampler) = 0;
+        virtual void bind_texture(u32 slot, TextureId texture, SamplerId sampler, u32 samplerSlot) = 0;
+        virtual void bind_sampler(u32 slot, SamplerId sampler) = 0;
         virtual void bind_storage_image(u32 slot, TextureId texture, Access access) = 0;
 
         virtual void set_vertex_buffer(BufferId buffer, std::uint64_t offset) = 0;

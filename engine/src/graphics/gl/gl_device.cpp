@@ -381,7 +381,8 @@ namespace graphics::gl
         s.program = compile_program(desc, s.compute);
         try
         {
-            reflection = reflect_program(s.program, s.compute);
+            if (desc.kind == rhi::ShaderCodeKind::GlslSource)
+                reflection = reflect_program(s.program, s.compute);
         }
         catch (...)
         {

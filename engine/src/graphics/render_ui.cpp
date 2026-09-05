@@ -96,7 +96,7 @@ void RenderMgr::render_ui(const FrameData& fd)
             }
             const auto it = layout.samplers.find("uTexture" + std::to_string(t));
             if (it != layout.samplers.end())
-                cmd.bind_texture(layout.textureSlots[it->second], tex.id, samp);
+                bind_texture_index(layout, it->second, valid ? s.textures[t] : whiteTexture, samp);
         }
 
         std::fill(params.begin(), params.end(), byte(0));

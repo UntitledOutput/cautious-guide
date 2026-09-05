@@ -37,8 +37,21 @@ namespace graphics::mtl
         compute = nullptr;
         blit = nullptr;
         inComputePass = false;
-        pipelineBound = false;
-        computeBound = false;
+        pipeline = nullptr;
+        computePipeline = nullptr;
+        reset_bindings();
+    }
+
+    void MtlCommandBuffer::reset_bindings()
+    {
+        bufferSlots.fill({});
+        textureSlots.fill(nullptr);
+        samplerSlots.fill(nullptr);
+        vertexBuffer = nullptr;
+        vertexOffset = 0;
+        indexBuffer = nullptr;
+        renderStateDirty = true;
+        computeStateDirty = true;
     }
 
     void MtlCommandBuffer::end_encoders()
@@ -129,7 +142,11 @@ namespace graphics::mtl
         render = commandBuffer->renderCommandEncoder(pass);
         if (desc.label)
             render->setLabel(NS::String::string(desc.label, NS::UTF8StringEncoding));
-        pipelineBound = false;
+        render->setFrontFacingWinding(MTL::WindingClockwise);
+        pipeline = nullptr;
+        vertexBuffer = nullptr;
+        vertexOffset = 0;
+        renderStateDirty = true;
     }
 
     void MtlCommandBuffer::end_render_pass()
@@ -139,13 +156,13 @@ namespace graphics::mtl
             render->endEncoding();
             render = nullptr;
         }
-        pipelineBound = false;
+        pipeline = nullptr;
     }
 
     void MtlCommandBuffer::begin_compute_pass(const char*)
     {
         inComputePass = true;
-        computeBound = false;
+        computePipeline = nullptr;
     }
 
     void MtlCommandBuffer::end_compute_pass()
@@ -156,31 +173,92 @@ namespace graphics::mtl
             compute = nullptr;
         }
         inComputePass = false;
-        computeBound = false;
+        computePipeline = nullptr;
     }
 
-    void MtlCommandBuffer::set_pipeline(rhi::PipelineId pipeline) { pipelineBound = bool(pipeline) && render; }
-
-    void MtlCommandBuffer::set_compute_pipeline(rhi::ComputePipelineId pipeline)
+    void MtlCommandBuffer::set_pipeline(rhi::PipelineId id)
     {
-        computeBound = bool(pipeline) && inComputePass;
+        pipeline = render ? dev.pipeline(id) : nullptr;
+        if (!pipeline)
+            return;
+        render->setRenderPipelineState(pipeline->state);
+        render->setDepthStencilState(pipeline->depth);
+        render->setCullMode(pipeline->cull);
+        render->setTriangleFillMode(pipeline->fill);
+        if (pipeline->depthBias)
+            render->setDepthBias(pipeline->biasConstant, pipeline->biasSlope, 0.0f);
+        else
+            render->setDepthBias(0.0f, 0.0f, 0.0f);
+        if (pipeline->defaultAttributes)
+            render->setVertexBuffer(dev.empty_buffer(), 0, default_attribute_slot);
+        renderStateDirty = true;
     }
 
-    void MtlCommandBuffer::bind_uniform_buffer(u32, rhi::BufferId, std::uint64_t, std::uint64_t) {}
-
-    void MtlCommandBuffer::bind_storage_buffer(u32, rhi::BufferId buffer, std::uint64_t, std::uint64_t)
+    void MtlCommandBuffer::set_compute_pipeline(rhi::ComputePipelineId id)
     {
-        if (MtlBuffer* b = &dev.buffer(buffer))
-            b->lastUse = dev.frame_serial();
+        computePipeline = inComputePass ? dev.compute_pipeline(id) : nullptr;
+        computeStateDirty = true;
     }
 
-    void MtlCommandBuffer::bind_texture(u32, rhi::TextureId, rhi::SamplerId) {}
+    void MtlCommandBuffer::bind_uniform_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t)
+    {
+        if (slot >= max_buffer_slots)
+            return;
+        MtlBuffer& b = dev.buffer(buffer);
+        b.lastUse = dev.frame_serial();
+        bufferSlots[slot] = {b.buffer, offset};
+        renderStateDirty = computeStateDirty = true;
+    }
 
-    void MtlCommandBuffer::bind_storage_image(u32, rhi::TextureId, Access) {}
+    void MtlCommandBuffer::bind_storage_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size)
+    {
+        bind_uniform_buffer(slot, buffer, offset, size);
+    }
 
-    void MtlCommandBuffer::set_vertex_buffer(rhi::BufferId, std::uint64_t) {}
+    void MtlCommandBuffer::bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler, u32 samplerSlot)
+    {
+        if (slot < max_texture_slots)
+            textureSlots[slot] = dev.texture(texture).texture;
+        if (samplerSlot < max_sampler_slots)
+            if (const MtlSampler* s = dev.sampler(sampler))
+                samplerSlots[samplerSlot] = s->state;
+        renderStateDirty = computeStateDirty = true;
+    }
 
-    void MtlCommandBuffer::set_index_buffer(rhi::BufferId, rhi::IndexType) {}
+    void MtlCommandBuffer::bind_sampler(u32 slot, rhi::SamplerId sampler)
+    {
+        if (slot >= max_sampler_slots)
+            return;
+        const MtlSampler* s = dev.sampler(sampler);
+        samplerSlots[slot] = s ? s->state : nullptr;
+        renderStateDirty = computeStateDirty = true;
+    }
+
+    void MtlCommandBuffer::bind_storage_image(u32 slot, rhi::TextureId texture, Access)
+    {
+        if (slot < max_texture_slots)
+            textureSlots[slot] = dev.texture(texture).texture;
+        computeStateDirty = renderStateDirty = true;
+    }
+
+    void MtlCommandBuffer::set_vertex_buffer(rhi::BufferId buffer, std::uint64_t offset)
+    {
+        MtlBuffer& b = dev.buffer(buffer);
+        b.lastUse = dev.frame_serial();
+        if (render && (vertexBuffer != b.buffer || vertexOffset != offset))
+            render->setVertexBuffer(b.buffer, NS::UInteger(offset), vertex_buffer_slot);
+        vertexBuffer = b.buffer;
+        vertexOffset = offset;
+    }
+
+    void MtlCommandBuffer::set_index_buffer(rhi::BufferId buffer, rhi::IndexType type)
+    {
+        MtlBuffer& b = dev.buffer(buffer);
+        b.lastUse = dev.frame_serial();
+        indexBuffer = b.buffer;
+        indexType = type == rhi::IndexType::U16 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32;
+        indexSize = type == rhi::IndexType::U16 ? 2 : 4;
+    }
 
     void MtlCommandBuffer::set_viewport(int x, int y, int width, int height)
     {
@@ -203,11 +281,144 @@ namespace graphics::mtl
             MTL::ScissorRect{NS::UInteger(x0), NS::UInteger(y0), NS::UInteger(x1 - x0), NS::UInteger(y1 - y0)});
     }
 
-    void MtlCommandBuffer::draw(u32, u32, u32) {}
+    MTL::Buffer* MtlCommandBuffer::slot_buffer(u32 slot, std::uint64_t& offset) const
+    {
+        offset = 0;
+        if (slot >= max_buffer_slots || !bufferSlots[slot].buffer)
+            return dev.empty_buffer();
+        offset = bufferSlots[slot].offset;
+        return bufferSlots[slot].buffer;
+    }
 
-    void MtlCommandBuffer::draw_indexed(u32, u32, u32, int) {}
+    MTL::Texture* MtlCommandBuffer::slot_texture(const rhi::ShaderBinding& b) const
+    {
+        MTL::Texture* t = b.slot < max_texture_slots ? textureSlots[b.slot] : nullptr;
+        if (t)
+        {
+            const bool cube = t->textureType() == MTL::TextureTypeCube;
+            if (cube == (b.textureType == rhi::TextureType::Cube))
+                return t;
+        }
+        return b.kind == rhi::BindingKind::StorageImage ? nullptr : dev.empty_texture(b.textureType);
+    }
 
-    void MtlCommandBuffer::dispatch(u32, u32, u32) {}
+    MTL::SamplerState* MtlCommandBuffer::slot_sampler(u32 slot) const
+    {
+        MTL::SamplerState* s = slot < max_sampler_slots ? samplerSlots[slot] : nullptr;
+        return s ? s : dev.empty_sampler();
+    }
+
+    void MtlCommandBuffer::apply_render_bindings()
+    {
+        if (!renderStateDirty)
+            return;
+        renderStateDirty = false;
+        for (const rhi::ShaderBinding& b : pipeline->bindings)
+        {
+            switch (b.kind)
+            {
+                case rhi::BindingKind::UniformBuffer:
+                case rhi::BindingKind::StorageBuffer:
+                {
+                    std::uint64_t offset = 0;
+                    MTL::Buffer* buf = slot_buffer(b.slot, offset);
+                    render->setVertexBuffer(buf, NS::UInteger(offset), b.slot);
+                    render->setFragmentBuffer(buf, NS::UInteger(offset), b.slot);
+                    break;
+                }
+                case rhi::BindingKind::Texture:
+                case rhi::BindingKind::StorageImage:
+                {
+                    MTL::Texture* t = slot_texture(b);
+                    render->setVertexTexture(t, b.slot);
+                    render->setFragmentTexture(t, b.slot);
+                    if (b.combined && b.samplerSlot < max_sampler_slots)
+                    {
+                        MTL::SamplerState* s = slot_sampler(b.samplerSlot);
+                        render->setVertexSamplerState(s, b.samplerSlot);
+                        render->setFragmentSamplerState(s, b.samplerSlot);
+                    }
+                    break;
+                }
+                case rhi::BindingKind::Sampler:
+                {
+                    MTL::SamplerState* s = slot_sampler(b.slot);
+                    render->setVertexSamplerState(s, b.slot);
+                    render->setFragmentSamplerState(s, b.slot);
+                    break;
+                }
+            }
+        }
+    }
+
+    void MtlCommandBuffer::apply_compute_bindings()
+    {
+        if (!computeStateDirty)
+            return;
+        computeStateDirty = false;
+        compute->setComputePipelineState(computePipeline->state);
+        for (const rhi::ShaderBinding& b : computePipeline->bindings)
+        {
+            switch (b.kind)
+            {
+                case rhi::BindingKind::UniformBuffer:
+                case rhi::BindingKind::StorageBuffer:
+                {
+                    std::uint64_t offset = 0;
+                    MTL::Buffer* buf = slot_buffer(b.slot, offset);
+                    compute->setBuffer(buf, NS::UInteger(offset), b.slot);
+                    break;
+                }
+                case rhi::BindingKind::Texture:
+                case rhi::BindingKind::StorageImage:
+                    compute->setTexture(slot_texture(b), b.slot);
+                    if (b.combined && b.samplerSlot < max_sampler_slots)
+                        compute->setSamplerState(slot_sampler(b.samplerSlot), b.samplerSlot);
+                    break;
+                case rhi::BindingKind::Sampler:
+                    compute->setSamplerState(slot_sampler(b.slot), b.slot);
+                    break;
+            }
+        }
+    }
+
+    void MtlCommandBuffer::draw(u32 vertexCount, u32 instanceCount, u32 firstVertex)
+    {
+        if (!render || !pipeline || vertexCount == 0 || instanceCount == 0)
+            return;
+        if (pipeline->vertexBuffer && !vertexBuffer)
+            return;
+        apply_render_bindings();
+        render->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(firstVertex), NS::UInteger(vertexCount),
+                               NS::UInteger(instanceCount));
+    }
+
+    void MtlCommandBuffer::draw_indexed(u32 indexCount, u32 instanceCount, u32 firstIndex, int baseVertex)
+    {
+        if (!render || !pipeline || !indexBuffer || indexCount == 0 || instanceCount == 0)
+            return;
+        if (pipeline->vertexBuffer && !vertexBuffer)
+            return;
+        apply_render_bindings();
+        render->drawIndexedPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(indexCount), indexType, indexBuffer,
+                                      NS::UInteger(firstIndex) * indexSize, NS::UInteger(instanceCount),
+                                      NS::Integer(baseVertex), 0);
+    }
+
+    void MtlCommandBuffer::dispatch(u32 x, u32 y, u32 z)
+    {
+        if (!inComputePass || !computePipeline || x == 0 || y == 0 || z == 0)
+            return;
+        if (!compute)
+        {
+            end_encoders();
+            compute = commandBuffer->computeCommandEncoder();
+            computeStateDirty = true;
+        }
+        apply_compute_bindings();
+        const u32* ls = computePipeline->localSize;
+        compute->dispatchThreadgroups(MTL::Size(x, y, z), MTL::Size(ls[0], ls[1], ls[2]));
+    }
 
     void MtlCommandBuffer::barrier(rhi::Barrier scopes)
     {
@@ -327,7 +538,18 @@ namespace graphics::mtl
         }
     }
 
-    void MtlCommandBuffer::write_timestamp(u32) {}
+    void MtlCommandBuffer::write_timestamp(u32 query)
+    {
+        MTL::CounterSampleBuffer* buffer = dev.timestamp_buffer();
+        if (!buffer || query == 0 || !commandBuffer)
+            return;
+        if (render)
+            render->sampleCountersInBuffer(buffer, query, true);
+        else if (compute)
+            compute->sampleCountersInBuffer(buffer, query, true);
+        else
+            blit_encoder()->sampleCountersInBuffer(buffer, query, true);
+    }
 
     void MtlCommandBuffer::push_debug_group(const char* label)
     {

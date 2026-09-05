@@ -200,6 +200,7 @@ namespace graphics::rhi
         UniformBuffer,
         StorageBuffer,
         Texture,
+        Sampler,
         StorageImage
     };
 
@@ -208,6 +209,9 @@ namespace graphics::rhi
         std::string name;
         BindingKind kind = BindingKind::UniformBuffer;
         u32 slot = 0;
+        u32 samplerSlot = UINT32_MAX;
+        std::string sampler;
+        bool combined = true;
         u32 size = 0;
         PixelFormat format = PixelFormat::None;
         TextureType textureType = TextureType::Tex2D;

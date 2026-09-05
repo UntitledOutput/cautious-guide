@@ -25,7 +25,7 @@ mat3 basisFromDir(vec3 f)
 
 void main()
 {
-    Particle p = particles[gl_InstanceID];
+    Particle p = particles[gl_InstanceIndex];
     vUV = aUV;
     vColor = p.color;
 
