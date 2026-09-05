@@ -5,6 +5,7 @@
 #include "graphics/material.hpp"
 #include "graphics/render_target.hpp"
 #include "graphics/render_types.hpp"
+#include "graphics/rhi/rhi_device.hpp"
 #include "graphics/scene_lighting.hpp"
 #include "graphics/texture.hpp"
 #include "graphics/vertex.hpp"
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -20,18 +22,24 @@
 #include <unordered_map>
 #include <vector>
 
+class Window;
+
 namespace graphics
 {
     struct RenderConfiguration
     {
         u32 maxDrawCalls = UINT32_MAX;
         u32 maxMaterials = UINT32_MAX;
+        rhi::Backend backend = rhi::Backend::Auto;
+        int gpuPreference = 0;
+        u32 framesInFlight = 3;
+        bool vsync = true;
     };
 
     class RenderMgr
     {
     public:
-        explicit RenderMgr(const RenderConfiguration& cfg);
+        RenderMgr(const RenderConfiguration& cfg, Window& window);
         ~RenderMgr();
         RenderMgr(const RenderMgr&) = delete;
         RenderMgr& operator=(const RenderMgr&) = delete;
@@ -107,20 +115,25 @@ namespace graphics
         void destroy_material(MaterialHandle h);
         void destroy_mesh(MeshHandle h);
 
-        void read_texture(TextureHandle h, u32 format, u32 type, std::span<byte> out);
+        void read_texture(TextureHandle h, std::span<byte> out);
+        bool read_backbuffer_scaled(int width, int height, std::span<byte> rgba);
 
-        std::uint64_t frame_serial() const { return frameSerial; }
+        std::uint64_t frame_serial() const { return device->frame_serial(); }
+
         bool frame_complete(std::uint64_t serial);
 
-        bool texture_alive(TextureHandle h) const { return h < textures.size() && textures[h].handle != 0; }
+        bool texture_alive(TextureHandle h) const { return h < textures.size() && bool(textures[h].id); }
 
         u32 texture_count() const { return u32(textures.size()); }
 
-        u32 native_texture(TextureHandle h) const
-        {
-            constexpr u32 gl_texture_2d = 0x0DE1;
-            return h < textures.size() && textures[h].target == gl_texture_2d ? textures[h].handle : 0;
-        }
+        std::uint64_t imgui_texture(TextureHandle h) const;
+
+        void render_imgui();
+        void present();
+
+        const std::string& device_name() const { return device->caps().name; }
+
+        rhi::Backend backend() const { return device->backend(); }
 
         void render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
                                const std::function<void()>& submit);
@@ -176,7 +189,9 @@ namespace graphics
                                    std::string* error = nullptr);
 
         void set_ui_shader(ShaderHandle s) { uiShader = s; }
+
         void set_ui_canvas(math::vec2 size) { uiCanvas = size; }
+
         void submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDrawState& state);
 
         TextureHandle white_texture() const { return whiteTexture; }
@@ -209,7 +224,7 @@ namespace graphics
 
         struct FormatPool
         {
-            u32 vao = 0, vbo = 0, ibo = 0;
+            rhi::BufferId vbo, ibo;
             u32 vertexCt = 0, indexCt = 0;
             u32 vertexCap = 0, indexCap = 0;
             std::vector<PoolRange> freeVertices, freeIndices;
@@ -224,27 +239,53 @@ namespace graphics
             bool alive = true;
         };
 
-        static bool acquire_range(std::vector<PoolRange>& ranges, u32 count, u32& first);
-        static void release_range(std::vector<PoolRange>& ranges, u32& end, u32 first, u32 count);
-
-        TextureHandle store_texture(GpuTexture&& texture);
-        bool builtin_texture(TextureHandle h) const;
-
-        int offscreenDepth = 0;
-        std::uint64_t frameSerial = 1;
-        std::vector<std::pair<std::uint64_t, void*>> frameFences;
-
-        std::vector<TextureHandle> freeTextures;
-        std::vector<RenderTargetHandle> freeTargets;
-        std::vector<BufferHandle> freeBuffers;
-        std::vector<MaterialHandle> freeMaterials;
-        std::vector<MeshHandle> freeMeshes;
-
         struct GpuBuffer
         {
-            u32 handle = 0;
+            rhi::BufferId id;
             size_t size = 0;
             BufferUsage usage = BufferUsage::None;
+        };
+
+        enum class LayoutKind : u8
+        {
+            Mesh,
+            Ui,
+            Empty
+        };
+
+        struct PipelineKey
+        {
+            u32 shader = invalid_handle;
+            LayoutKind layout = LayoutKind::Empty;
+            VertexFormat format = VertexFormat::None;
+            RenderState state{};
+            bool depthTest = true;
+            BlendFactor src = BlendFactor::SrcAlpha, dst = BlendFactor::InvSrcAlpha;
+            BlendOp op = BlendOp::Add;
+            std::array<PixelFormat, rhi::max_color_attachments> colors{};
+            u8 colorCount = 0;
+            PixelFormat depth = PixelFormat::None;
+
+            bool operator==(const PipelineKey& o) const;
+        };
+
+        struct PipelineKeyHash
+        {
+            size_t operator()(const PipelineKey& k) const;
+        };
+
+        struct PassFormats
+        {
+            std::array<PixelFormat, rhi::max_color_attachments> colors{};
+            u8 colorCount = 0;
+            PixelFormat depth = PixelFormat::None;
+        };
+
+        struct FrameData
+        {
+            rhi::TransientAlloc camera, scene, objects, joints;
+            std::uint64_t jointBytes = 0;
+            u32 objectStride = 0;
         };
 
         struct UiBatch
@@ -252,13 +293,57 @@ namespace graphics
             UiDrawState state;
             u32 first = 0, count = 0;
         };
+
+        struct VideoSlot
+        {
+            rhi::BufferId buffer;
+            bool used = false;
+        };
+
+        class GpuTimerAdapter;
+        class VideoReadback;
+
+        static bool acquire_range(std::vector<PoolRange>& ranges, u32 count, u32& first);
+        static void release_range(std::vector<PoolRange>& ranges, u32& end, u32 first, u32 count);
+
+        TextureHandle store_texture(GpuTexture&& texture);
+        bool builtin_texture(TextureHandle h) const;
+        rhi::SamplerId sampler(const rhi::SamplerDesc& desc);
+        TextureHandle make_texture(const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc);
+        void replace_texture(TextureHandle h, const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc);
+        ShaderLayout make_layout(const rhi::ShaderReflection& reflection, bool compute) const;
+        rhi::ShaderDesc shader_desc(const ShaderDescriptor& d) const;
+        rhi::ShaderDesc shader_desc(const ComputeShaderDescriptor& d) const;
+        void destroy_pipelines(ShaderHandle h);
+        rhi::PipelineId pipeline(const PipelineKey& key);
+        PipelineKey key_for(ShaderHandle shader, LayoutKind layout, VertexFormat fmt, const RenderState& state,
+                            bool depthTest) const;
+        void begin_pass(RenderTargetHandle target, rhi::LoadOp load);
+        void end_pass();
+        void bind_frame(const ShaderLayout& layout, const FrameData& fd);
+        void bind_named_texture(const ShaderLayout& layout, std::string_view name, TextureHandle t);
+        void bind_params(const ShaderLayout& layout, std::span<const byte> params);
+        void ensure_backbuffer(int w, int h);
+        void capture_video();
+
+        std::unique_ptr<rhi::Device> device;
+        Window& window;
+        std::unique_ptr<GpuTimerAdapter> gpuTimer;
+        std::unique_ptr<VideoReadback> videoReadback;
+
+        int offscreenDepth = 0;
+
+        std::vector<TextureHandle> freeTextures;
+        std::vector<RenderTargetHandle> freeTargets;
+        std::vector<BufferHandle> freeBuffers;
+        std::vector<MaterialHandle> freeMaterials;
+        std::vector<MeshHandle> freeMeshes;
+
         std::vector<UiVertex> uiVertices;
         std::vector<UiBatch> uiBatches;
         ShaderHandle uiShader = invalid_handle;
         math::vec2 uiCanvas{1280, 720};
-        u32 uiVao = 0, uiVbo = 0;
-        size_t uiVboCap = 0;
-        void render_ui(const int* vp);
+        void render_ui(const FrameData& fd);
 
         void run_dispatches();
 
@@ -268,13 +353,9 @@ namespace graphics
         std::vector<GpuShader> compute_shaders;
         std::vector<ComputeDispatch> dispatches;
 
-        u32 computeParamsBuffer = 0;
-        u32 computeParamsCap = 0;
-        std::vector<byte> computeParamsStaging;
         DispatchSize maxGroups{};
 
         SceneLighting lighting_{};
-        u32 sceneBuffer = 0;
         MaterialHandle shadowMaterial = invalid_handle;
 
         TextureHandle sceneColorTexture = 0;
@@ -290,17 +371,23 @@ namespace graphics
         bool expFlip = false;
         bool expReset = true;
         std::chrono::steady_clock::time_point lastPostTime{};
-        u32 postVao = 0;
         RenderTargetHandle hdrTarget = invalid_handle;
         RenderTargetHandle bloomA = invalid_handle, bloomB = invalid_handle;
         RenderTargetHandle dofA = invalid_handle, dofB = invalid_handle;
         int postW = 0, postH = 0;
         bool postActive = false;
-        u32 sceneColorFormat = 0;
+        PixelFormat sceneColorFormat = PixelFormat::None;
         void ensure_post_targets(int w, int h);
-        void bind_main_target(const int* vp);
-        void run_post(const int* vp);
-        void copy_scene_color(int x, int y, int w, int h, u32 internalFormat);
+        void run_post(const FrameData& fd);
+        void copy_scene_color(RenderTargetHandle source);
+
+        RenderTargetHandle backbuffer = invalid_handle;
+        RenderTargetHandle scaledCapture = invalid_handle;
+        int backbufferW = 0, backbufferH = 0;
+
+        RenderTargetHandle passTarget = invalid_handle;
+        bool passOpen = false;
+        PassFormats passFormats;
 
         FormatPool& get_pool(VertexFormat fmt);
 
@@ -316,12 +403,10 @@ namespace graphics
 
         RenderConfiguration cfg;
 
-        u32 materialBuffer = 0;
+        rhi::BufferId materialBuffer;
         u32 materialStride = 256;
         u32 materialCap = 0;
 
-        u32 jointBuffer = 0;
-        u32 jointCap = 0;
         std::vector<math::mat4> jointStaging;
 
         std::vector<DrawCall> drawCalls;
@@ -338,13 +423,13 @@ namespace graphics
         TextureHandle whiteTexture = 0, blackTexture = 0, normalTexture = 0;
 
         std::unordered_map<VertexFormat, FormatPool> pools;
+        std::unordered_map<PipelineKey, rhi::PipelineId, PipelineKeyHash> pipelines;
+        std::vector<std::pair<rhi::SamplerDesc, rhi::SamplerId>> samplers;
 
         CameraData camera_{};
-        u32 cameraBuffer = 0;
-        u32 objectBuffer = 0;
-        u32 objectCap = 0;
-        std::vector<byte> objectStaging;
 
         VideoRecorder video;
+        std::array<VideoSlot, 3> videoSlots{};
+        int videoW = 0, videoH = 0;
     };
 }

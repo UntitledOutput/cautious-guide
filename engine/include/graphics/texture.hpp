@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/types.hpp"
+#include "graphics/pixel_format.hpp"
+#include "graphics/rhi/rhi_types.hpp"
 
 namespace graphics
 {
@@ -9,7 +11,7 @@ namespace graphics
     class GpuTexture
     {
     public:
-        explicit GpuTexture(u32 _handle);
+        GpuTexture() = default;
         ~GpuTexture() = default;
         GpuTexture(const GpuTexture&) = delete;
         GpuTexture& operator=(const GpuTexture&) = delete;
@@ -19,10 +21,12 @@ namespace graphics
 
     private:
         friend RenderMgr;
-        u32 handle;
-        u32 format = 0;
-
-        u32 target = 0x0DE1;
+        rhi::TextureId id;
+        rhi::SamplerId sampler;
+        PixelFormat format = PixelFormat::None;
+        rhi::TextureType type = rhi::TextureType::Tex2D;
+        int width = 0, height = 0;
+        u32 mips = 1;
         int size = 0;
     };
 }

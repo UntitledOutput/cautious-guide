@@ -1,30 +1,64 @@
-#include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
-
-#include <glad/glad.h>
+#include "graphics/render_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using namespace graphics;
-using namespace graphics::gl;
+using namespace graphics::detail;
 
-void RenderMgr::copy_scene_color(int x, int y, int w, int h, u32 internalFormat)
+namespace
 {
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, textures[sceneColorTexture].handle);
-    if (w != sceneColorW || h != sceneColorH || internalFormat != sceneColorFormat)
+    class ParamBlock
     {
-        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, w, h, 0, GL_RGBA,
-                     internalFormat == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        sceneColorW = w;
-        sceneColorH = h;
-        sceneColorFormat = internalFormat;
+    public:
+        explicit ParamBlock(const ShaderLayout& l) : layout(l), data(l.blockSize, 0) {}
+
+        template <typename T>
+        void set(std::string_view name, const T& value)
+        {
+            const auto it = layout.params.find(std::string(name));
+            if (it == layout.params.end() || sizeof(T) > it->second.size)
+                return;
+            std::memcpy(data.data() + it->second.offset, &value, sizeof(T));
+        }
+
+        std::span<const byte> bytes() const { return data; }
+
+    private:
+        const ShaderLayout& layout;
+        std::vector<byte> data;
+    };
+
+    constexpr RenderState post_state{.blend = false, .depthWrite = false, .cullBack = false};
+}
+
+void RenderMgr::copy_scene_color(RenderTargetHandle source)
+{
+    end_pass();
+    const GpuTexture& src = textures[targets[source].colors[0]];
+    if (src.width != sceneColorW || src.height != sceneColorH || src.format != sceneColorFormat)
+    {
+        rhi::TextureDesc d;
+        d.format = src.format;
+        d.width = u32(src.width);
+        d.height = u32(src.height);
+        d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+        replace_texture(sceneColorTexture, d, linear_clamp_sampler(false));
+        sceneColorW = src.width;
+        sceneColorH = src.height;
+        sceneColorFormat = src.format;
     }
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, w, h);
+    rhi::TextureRegion from, to;
+    from.texture = src.id;
+    to.texture = textures[sceneColorTexture].id;
+    device->commands().copy_texture(from, to);
 }
 
 void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite)
@@ -32,8 +66,6 @@ void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderH
     postBright = bright;
     postBlur = blur;
     postComposite = composite;
-    if (!postVao)
-        glGenVertexArrays(1, &postVao);
 }
 
 void RenderMgr::ensure_post_targets(int w, int h)
@@ -43,96 +75,66 @@ void RenderMgr::ensure_post_targets(int w, int h)
     const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
     for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
         destroy_render_target(t);
-    hdrTarget = create_render_target({w, h, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0.1f, 0.1f, 0.12f, 1.0f}});
-    bloomA = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-    bloomB = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-    dofA = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-    dofB = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+    hdrTarget = create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::Depth32F, {0.1f, 0.1f, 0.12f, 1.0f}});
+    bloomA = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    bloomB = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    dofA = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    dofB = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    const rhi::SamplerId linear = sampler(linear_clamp_sampler(false));
     for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
-    {
-        glBindTexture(GL_TEXTURE_2D, textures[targets[t].colors[0]].handle);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    }
+        textures[targets[t].colors[0]].sampler = linear;
     if (lum64 == invalid_handle)
     {
-        lum64 = create_render_target({64, 64, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-        lum16 = create_render_target({16, 16, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-        lum4 = create_render_target({4, 4, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-        lum1 = create_render_target({1, 1, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
-        expA = create_render_target({1, 1, {GL_RGBA32F}, 0, {0, 0, 0, 0}});
-        expB = create_render_target({1, 1, {GL_RGBA32F}, 0, {0, 0, 0, 0}});
+        lum64 = create_render_target({64, 64, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        lum16 = create_render_target({16, 16, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        lum4 = create_render_target({4, 4, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        lum1 = create_render_target({1, 1, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        expA = create_render_target({1, 1, {PixelFormat::RGBA32F}, PixelFormat::None, {0, 0, 0, 0}});
+        expB = create_render_target({1, 1, {PixelFormat::RGBA32F}, PixelFormat::None, {0, 0, 0, 0}});
         expReset = true;
     }
     postW = w;
     postH = h;
 }
 
-void RenderMgr::bind_main_target(const int* vp)
+void RenderMgr::run_post(const FrameData& fd)
 {
-    if (postActive)
-    {
-        const GpuRenderTarget& t = targets[hdrTarget];
-        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-        glViewport(0, 0, t.width, t.height);
-        glDepthMask(GL_TRUE);
-        glClearBufferfv(GL_COLOR, 0, &t.clearColor.x);
-        const float one = 1.0f;
-        glClearBufferfv(GL_DEPTH, 0, &one);
-    }
-    else
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(vp[0], vp[1], vp[2], vp[3]);
-    }
-}
+    rhi::CommandBuffer& cmd = device->commands();
 
-void RenderMgr::run_post(const int* vp)
-{
-    const auto use = [&](ShaderHandle h)
+    const auto draw =
+        [&](RenderTargetHandle target, ShaderHandle shader, const ParamBlock& params, const auto& bindTextures)
     {
-        const u32 p = shaders[h].handle;
-        glUseProgram(p);
-        return p;
-    };
-    const auto bind_tex = [&](u32 unit, TextureHandle t)
-    {
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(GL_TEXTURE_2D, textures[t].handle);
-    };
-    const auto draw_to = [&](RenderTargetHandle t)
-    {
-        const GpuRenderTarget& rt = targets[t];
-        glBindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
-        glViewport(0, 0, rt.width, rt.height);
+        begin_pass(target, rhi::LoadOp::DontCare);
+        const GpuShader& s = shaders[shader];
+        const rhi::PipelineId pso = pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, post_state, false));
+        if (pso)
+        {
+            cmd.set_pipeline(pso);
+            bind_frame(s.layout, fd);
+            bind_params(s.layout, params.bytes());
+            bindTextures(s.layout);
+            cmd.draw(3, 1, 0);
+        }
+        end_pass();
     };
 
-    const auto blur = [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations,
-                          float spread)
+    const auto blur =
+        [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations, float spread)
     {
-        const u32 p = use(postBlur);
-        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
-        const GLint dir = glGetUniformLocation(p, "uDirection");
+        const ShaderLayout& layout = shaders[postBlur].layout;
         TextureHandle in = src;
         for (int i = 0; i < iterations; ++i)
         {
-            draw_to(tmp);
-            bind_tex(0, in);
-            glUniform2f(dir, spread, 0.0f);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            draw_to(dst);
-            bind_tex(0, targets[tmp].colors[0]);
-            glUniform2f(dir, 0.0f, spread);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            ParamBlock horizontal(layout);
+            horizontal.set("uDirection", math::vec2{spread, 0.0f});
+            draw(tmp, postBlur, horizontal, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", in); });
+            ParamBlock vertical(layout);
+            vertical.set("uDirection", math::vec2{0.0f, spread});
+            const TextureHandle mid = targets[tmp].colors[0];
+            draw(dst, postBlur, vertical, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", mid); });
             in = targets[dst].colors[0];
         }
     };
-
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glBindVertexArray(postVao);
 
     const TextureHandle sceneTex = targets[hdrTarget].colors[0];
     const bool doBloom = post_.bloom && post_.bloomIntensity > 0.0f;
@@ -145,21 +147,16 @@ void RenderMgr::run_post(const int* vp)
         lastPostTime = now;
         dt = std::clamp(dt, 0.0f, 0.25f);
 
-        const u32 lp = use(postLum);
-        glUniform1i(glGetUniformLocation(lp, "uSource"), 0);
-        const GLint firstLoc = glGetUniformLocation(lp, "uFirst");
-        const GLint sizeLoc = glGetUniformLocation(lp, "uDstSize");
         TextureHandle src = sceneTex;
         int first = 1;
         for (RenderTargetHandle t : {lum64, lum16, lum4, lum1})
         {
-            draw_to(t);
-            bind_tex(0, src);
-            glUniform1i(firstLoc, first);
-            glUniform2f(sizeLoc, float(targets[t].width), float(targets[t].height));
-            glUniform4f(glGetUniformLocation(lp, "uMeter"), post_.exposureMeterOffset.x, post_.exposureMeterOffset.y,
-                        post_.exposureMeterScale.x, post_.exposureMeterScale.y);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            ParamBlock p(shaders[postLum].layout);
+            p.set("uFirst", first);
+            p.set("uDstSize", math::vec2{float(targets[t].width), float(targets[t].height)});
+            p.set("uMeter", math::vec4{post_.exposureMeterOffset.x, post_.exposureMeterOffset.y,
+                                       post_.exposureMeterScale.x, post_.exposureMeterScale.y});
+            draw(t, postLum, p, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", src); });
             src = targets[t].colors[0];
             first = 0;
         }
@@ -167,61 +164,53 @@ void RenderMgr::run_post(const int* vp)
         const RenderTargetHandle prev = expFlip ? expB : expA;
         const RenderTargetHandle next = expFlip ? expA : expB;
         expFlip = !expFlip;
-        const u32 ap = use(postAdapt);
-        draw_to(next);
-        bind_tex(0, targets[lum1].colors[0]);
-        bind_tex(1, targets[prev].colors[0]);
-        glUniform1i(glGetUniformLocation(ap, "uAvg"), 0);
-        glUniform1i(glGetUniformLocation(ap, "uPrev"), 1);
-        glUniform4f(glGetUniformLocation(ap, "uParams"), post_.exposureMid, post_.exposureBlendUp,
-                    post_.exposureBlendDown, dt * 60.0f);
-        glUniform2f(glGetUniformLocation(ap, "uRange"), post_.exposureMin, post_.exposureMax);
-        glUniform1f(glGetUniformLocation(ap, "uFixed"), post_.autoExposure ? 0.0f : post_.exposure);
-        glUniform1f(glGetUniformLocation(ap, "uReset"), expReset ? 1.0f : 0.0f);
+        ParamBlock p(shaders[postAdapt].layout);
+        p.set("uParams", math::vec4{post_.exposureMid, post_.exposureBlendUp, post_.exposureBlendDown, dt * 60.0f});
+        p.set("uRange", math::vec2{post_.exposureMin, post_.exposureMax});
+        p.set("uFixed", post_.autoExposure ? 0.0f : post_.exposure);
+        p.set("uReset", expReset ? 1.0f : 0.0f);
         expReset = false;
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        draw(next, postAdapt, p,
+             [&](const ShaderLayout& l)
+             {
+                 bind_named_texture(l, "uAvg", targets[lum1].colors[0]);
+                 bind_named_texture(l, "uPrev", targets[prev].colors[0]);
+             });
         exposureTex = targets[next].colors[0];
     }
 
     if (doBloom)
     {
-        draw_to(bloomA);
-        const u32 p = use(postBright);
-        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
-        glUniform1f(glGetUniformLocation(p, "uThreshold"), post_.bloomThreshold);
-        glUniform4f(glGetUniformLocation(p, "uBalance"), post_.bloomBalance.x, post_.bloomBalance.y,
-                    post_.bloomBalance.z, post_.bloomLuminance);
-        bind_tex(1, exposureTex);
-        glUniform1i(glGetUniformLocation(p, "uExposure"), 1);
-        bind_tex(0, sceneTex);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations), std::max(post_.bloomExpand, 0.01f));
+        ParamBlock p(shaders[postBright].layout);
+        p.set("uThreshold", post_.bloomThreshold);
+        p.set("uBalance",
+              math::vec4{post_.bloomBalance.x, post_.bloomBalance.y, post_.bloomBalance.z, post_.bloomLuminance});
+        draw(bloomA, postBright, p,
+             [&](const ShaderLayout& l)
+             {
+                 bind_named_texture(l, "uSource", sceneTex);
+                 bind_named_texture(l, "uExposure", exposureTex);
+             });
+        blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations),
+             std::max(post_.bloomExpand, 0.01f));
     }
     if (post_.dof)
         blur(sceneTex, dofA, dofB, 2, 1.0f);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(vp[0], vp[1], vp[2], vp[3]);
-    const u32 p = use(postComposite);
-    glUniform1i(glGetUniformLocation(p, "uScene"), 0);
-    glUniform1i(glGetUniformLocation(p, "uBloom"), 1);
-    glUniform1i(glGetUniformLocation(p, "uDof"), 2);
-    glUniform1i(glGetUniformLocation(p, "uDepth"), 3);
-    glUniform4f(glGetUniformLocation(p, "uPost"), doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f,
-                post_.dofStart, post_.dofEnd);
-    glUniform1f(glGetUniformLocation(p, "uDofLevel"), post_.dofLevel);
+    ParamBlock p(shaders[postComposite].layout);
+    p.set("uPost",
+          math::vec4{doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f, post_.dofStart, post_.dofEnd});
+    p.set("uDofLevel", post_.dofLevel);
     const auto curve = globalTextures.find("ccCurve");
-    bind_tex(4, curve != globalTextures.end() ? curve->second : whiteTexture);
-    glUniform1i(glGetUniformLocation(p, "ccCurve"), 4);
-    bind_tex(5, exposureTex);
-    glUniform1i(glGetUniformLocation(p, "uExposure"), 5);
-    bind_tex(0, sceneTex);
-    bind_tex(1, targets[bloomA].colors[0]);
-    bind_tex(2, targets[dofB].colors[0]);
-    bind_tex(3, targets[hdrTarget].depth);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-
-    glBindVertexArray(0);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
+    const TextureHandle curveTex = curve != globalTextures.end() ? curve->second : whiteTexture;
+    draw(backbuffer, postComposite, p,
+         [&](const ShaderLayout& l)
+         {
+             bind_named_texture(l, "uScene", sceneTex);
+             bind_named_texture(l, "uBloom", targets[bloomA].colors[0]);
+             bind_named_texture(l, "uDof", targets[dofB].colors[0]);
+             bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
+             bind_named_texture(l, "ccCurve", curveTex);
+             bind_named_texture(l, "uExposure", exposureTex);
+         });
 }

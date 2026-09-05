@@ -1,8 +1,6 @@
 #include "core/profiler.hpp"
-#include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
-
-#include <glad/glad.h>
+#include "graphics/render_internal.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -12,19 +10,26 @@
 #include <string_view>
 
 using namespace graphics;
-using namespace graphics::gl;
+using namespace graphics::detail;
+
+namespace
+{
+    bool builtin_storage(const std::string& name) { return name == "Joints" || name == "Instances"; }
+}
 
 ComputeShaderHandle RenderMgr::create_compute_shader(const ComputeShaderDescriptor& descriptor)
 {
-    GpuShader shader(make_compute_shader(descriptor));
-    shader.layout = reflect(shader.handle, "Params", params_binding);
+    rhi::ShaderReflection reflection;
+    GpuShader shader;
+    shader.id = device->create_shader(shader_desc(descriptor), reflection);
+    shader.layout = make_layout(reflection, true);
     if (shader.layout.blockSize > materialStride)
+    {
+        device->destroy(shader.id);
         throw std::runtime_error("compute Params block is bigger than the material stride");
-
-    GLint size[3];
-    glGetProgramiv(shader.handle, GL_COMPUTE_WORK_GROUP_SIZE, size);
-    for (int i = 0; i < 3; ++i)
-        shader.layout.localSize[i] = u32(size[i]);
+    }
+    if (shader.id)
+        shader.compute = device->create_pipeline(rhi::ComputePipelineDesc{shader.id});
 
     compute_shaders.push_back(std::move(shader));
     return ComputeShaderHandle(compute_shaders.size() - 1);
@@ -89,7 +94,7 @@ void RenderMgr::submit_dispatch(ComputeDispatch d)
                            [&](const ComputeBinding& b) { return b.kind == kind && b.slot == slot; });
     };
     for (const auto& [name, slot] : layout.storageBlocks)
-        if (slot >= first_user_ssbo_binding && !bound(ComputeBinding::Kind::Buffer, slot))
+        if (!builtin_storage(name) && !bound(ComputeBinding::Kind::Buffer, slot))
             throw std::runtime_error(std::format("compute dispatch never bound buffer '{}'", name));
     for (const auto& [name, unit] : layout.images)
         if (!bound(ComputeBinding::Kind::Image, unit))
@@ -114,76 +119,52 @@ void RenderMgr::run_dispatches()
         prof::Profiler::get().count("compute_dispatches", double(n));
         prof::Profiler::get().count("compute_groups", invocations);
     }
-    if (n > computeParamsCap)
-    {
-        if (computeParamsBuffer)
-            glDeleteBuffers(1, &computeParamsBuffer);
-        computeParamsCap = grow_cap(std::max(computeParamsCap, 64u), n);
-        computeParamsBuffer = make_buffer(GLsizeiptr(computeParamsCap) * materialStride);
-    }
 
-    computeParamsStaging.assign(size_t(n) * materialStride, 0);
-    for (u32 i = 0; i < n; ++i)
-    {
-        const auto& p = dispatches[i].params;
-        if (!p.empty())
-            std::memcpy(computeParamsStaging.data() + size_t(i) * materialStride, p.data(), p.size());
-    }
-    upload(computeParamsBuffer, 0, GLsizeiptr(computeParamsStaging.size()), computeParamsStaging.data());
-
-    u32 curProgram = 0;
+    rhi::CommandBuffer& cmd = device->commands();
+    cmd.begin_compute_pass("dispatches");
     for (u32 i = 0; i < n; ++i)
     {
         const ComputeDispatch& d = dispatches[i];
         if (d.groups.x == 0 || d.groups.y == 0 || d.groups.z == 0)
             continue;
+        const GpuShader& shader = compute_shaders[d.shader];
+        if (!shader.compute)
+            continue;
 
-        const u32 program = compute_shaders[d.shader].handle;
-        if (program != curProgram)
-        {
-            glUseProgram(program);
-            curProgram = program;
-        }
-
-        if (!d.params.empty())
-            glBindBufferRange(GL_UNIFORM_BUFFER, params_binding, computeParamsBuffer, GLintptr(i) * materialStride,
-                              GLsizeiptr(d.params.size()));
+        cmd.set_compute_pipeline(shader.compute);
+        bind_params(shader.layout, d.params);
 
         for (const ComputeBinding& b : d.bindings)
         {
             if (b.kind == ComputeBinding::Kind::Buffer)
-            {
-                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, b.slot, buffers[b.resource].handle);
-            }
+                cmd.bind_storage_buffer(b.slot, buffers[b.resource].id, 0, 0);
             else
-            {
-                const GLenum access = b.access == Access::Read    ? GL_READ_ONLY
-                                      : b.access == Access::Write ? GL_WRITE_ONLY
-                                                                  : GL_READ_WRITE;
-                const GpuTexture& t = textures[b.resource];
-                glBindImageTexture(b.slot, t.handle, 0, GL_FALSE, 0, access, t.format);
-            }
+                cmd.bind_storage_image(b.slot, textures[b.resource].id, b.access);
         }
 
-        glDispatchCompute(d.groups.x, d.groups.y, d.groups.z);
-
-        glMemoryBarrier(GL_ALL_BARRIER_BITS);
+        cmd.dispatch(d.groups.x, d.groups.y, d.groups.z);
+        cmd.barrier(rhi::Barrier::All);
     }
-
-    glUseProgram(0);
+    cmd.end_compute_pass();
     dispatches.clear();
 }
 
 bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
                                       std::string* error)
 {
-    GpuShader fresh(0);
+    GpuShader fresh;
     try
     {
-        fresh = GpuShader(make_compute_shader(descriptor));
-        fresh.layout = reflect(fresh.handle, "Params", params_binding);
+        rhi::ShaderReflection reflection;
+        fresh.id = device->create_shader(shader_desc(descriptor), reflection);
+        fresh.layout = make_layout(reflection, true);
         if (fresh.layout.blockSize > materialStride)
+        {
+            device->destroy(fresh.id);
             throw std::runtime_error("compute Params block is bigger than the material stride");
+        }
+        if (fresh.id)
+            fresh.compute = device->create_pipeline(rhi::ComputePipelineDesc{fresh.id});
     }
     catch (const std::exception& e)
     {
@@ -192,11 +173,11 @@ bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShader
         return false;
     }
 
-    GLint size[3];
-    glGetProgramiv(fresh.handle, GL_COMPUTE_WORK_GROUP_SIZE, size);
-    for (int i = 0; i < 3; ++i)
-        fresh.layout.localSize[i] = u32(size[i]);
-
+    GpuShader& old = compute_shaders[h];
+    if (old.compute)
+        device->destroy(old.compute);
+    if (old.id)
+        device->destroy(old.id);
     compute_shaders[h] = std::move(fresh);
     return true;
 }

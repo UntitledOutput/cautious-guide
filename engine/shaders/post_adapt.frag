@@ -5,10 +5,13 @@ out vec4 FragColor;
 
 uniform sampler2D uAvg;
 uniform sampler2D uPrev;
-uniform vec4 uParams;
-uniform vec2 uRange;
-uniform float uFixed;
-uniform float uReset;
+layout(std140) uniform Params
+{
+    vec4 uParams;
+    vec2 uRange;
+    float uFixed;
+    float uReset;
+};
 
 void main()
 {

@@ -5,8 +5,11 @@ out vec4 FragColor;
 
 uniform sampler2D uSource;
 uniform sampler2D uExposure;
-uniform float uThreshold;
-uniform vec4 uBalance;
+layout(std140) uniform Params
+{
+    vec4 uBalance;
+    float uThreshold;
+};
 
 const vec3 BRIGHT_WEIGHTS = vec3(0.0299, 0.0587, 0.0114);
 const float BRIGHT_OFFSET = 0.8;
