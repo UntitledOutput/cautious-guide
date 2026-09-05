@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -36,6 +38,12 @@ namespace graphics
         size_t head = 0, count = 0;
         std::vector<std::uint8_t> scratch;
 
-        std::vector<std::jthread> jobs;
+        struct Job
+        {
+            std::thread thread;
+            std::shared_ptr<std::atomic<bool>> done;
+        };
+
+        std::vector<Job> jobs;
     };
 }

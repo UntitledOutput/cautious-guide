@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/types.hpp"
+#include "graphics/render_state.hpp"
 #include "graphics/render_target.hpp"
 #include "graphics/vertex.hpp"
 #include "math/matrix.hpp"
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -13,15 +15,6 @@
 namespace graphics
 {
     struct MeshData;
-
-    using MeshHandle = u32;
-    using MaterialHandle = u32;
-    using ShaderHandle = u32;
-    using TextureHandle = u32;
-    using ComputeShaderHandle = u32;
-    using BufferHandle = u32;
-
-    constexpr u32 invalid_handle = UINT32_MAX;
 
     enum class BufferUsage : u32
     {

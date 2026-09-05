@@ -1,6 +1,6 @@
 #pragma once
 #include "core/types.hpp"
-#include "unordered_map"
+#include "graphics/render_state.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -43,15 +43,6 @@ namespace graphics
     private:
         friend RenderMgr;
         u32 handle;
-    };
-
-    struct RenderState
-    {
-        bool blend = false, depthWrite = true, cullBack = true;
-        bool wireframe = false;
-        bool decal = false;
-        bool sceneColor = false;
-        bool background = false;
     };
 
     struct Material
