@@ -1,50 +1,29 @@
-#include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
-
-#include <glad/glad.h>
+#include "graphics/render_internal.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using namespace graphics;
-using namespace graphics::gl;
+using namespace graphics::detail;
 
 namespace
 {
-    GLenum gl_factor(BlendFactor f)
+    rhi::Wrap ui_wrap(UiWrap w)
     {
-        switch (f)
-        {
-            case BlendFactor::Zero: return GL_ZERO;
-            case BlendFactor::One: return GL_ONE;
-            case BlendFactor::DstColor: return GL_DST_COLOR;
-            case BlendFactor::InvDstColor: return GL_ONE_MINUS_DST_COLOR;
-            case BlendFactor::SrcAlpha: return GL_SRC_ALPHA;
-            case BlendFactor::InvSrcAlpha: return GL_ONE_MINUS_SRC_ALPHA;
-            case BlendFactor::DstAlpha: return GL_DST_ALPHA;
-            case BlendFactor::InvDstAlpha: return GL_ONE_MINUS_DST_ALPHA;
-            case BlendFactor::SrcColor: return GL_SRC_COLOR;
-            case BlendFactor::InvSrcColor: return GL_ONE_MINUS_SRC_COLOR;
-        }
-        return GL_ONE;
+        return w == UiWrap::Repeat ? rhi::Wrap::Repeat : w == UiWrap::Mirror ? rhi::Wrap::Mirror : rhi::Wrap::Clamp;
     }
 
-    GLenum gl_op(BlendOp o)
+    struct IVec2
     {
-        switch (o)
-        {
-            case BlendOp::Subtract: return GL_FUNC_SUBTRACT;
-            case BlendOp::ReverseSubtract: return GL_FUNC_REVERSE_SUBTRACT;
-            case BlendOp::Min: return GL_MIN;
-            case BlendOp::Max: return GL_MAX;
-            default: return GL_FUNC_ADD;
-        }
-    }
+        int x, y;
+    };
 
-    GLint gl_wrap(UiWrap w)
-    {
-        return w == UiWrap::Repeat ? GL_REPEAT : w == UiWrap::Mirror ? GL_MIRRORED_REPEAT : GL_CLAMP_TO_EDGE;
-    }
+    constexpr RenderState ui_state{.blend = true, .depthWrite = false, .cullBack = false};
 }
 
 void RenderMgr::submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDrawState& state)
@@ -56,7 +35,7 @@ void RenderMgr::submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDraw
     uiBatches.back().count += 6;
 }
 
-void RenderMgr::render_ui(const int* vp)
+void RenderMgr::render_ui(const FrameData& fd)
 {
     if (uiBatches.empty() || uiShader == invalid_handle)
     {
@@ -65,104 +44,85 @@ void RenderMgr::render_ui(const int* vp)
         return;
     }
 
-    if (!uiVao)
-    {
-        glGenVertexArrays(1, &uiVao);
-        glGenBuffers(1, &uiVbo);
-        glBindVertexArray(uiVao);
-        glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
-                              reinterpret_cast<const void*>(offsetof(UiVertex, position)));
-        for (int t = 0; t < ui_max_textures; ++t)
-        {
-            glEnableVertexAttribArray(GLuint(1 + t));
-            glVertexAttribPointer(GLuint(1 + t), 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
-                                  reinterpret_cast<const void*>(offsetof(UiVertex, uv) + sizeof(math::vec2) * t));
-        }
-        glEnableVertexAttribArray(GLuint(1 + ui_max_textures));
-        glVertexAttribPointer(GLuint(1 + ui_max_textures), 4, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
-                              reinterpret_cast<const void*>(offsetof(UiVertex, color)));
-    }
-
-    glBindVertexArray(uiVao);
-    glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
+    rhi::CommandBuffer& cmd = device->commands();
     const size_t bytes = uiVertices.size() * sizeof(UiVertex);
-    if (bytes > uiVboCap)
+    const rhi::TransientAlloc vertices = device->allocate_transient(bytes, rhi::BufferUsage::Vertex);
+    std::memcpy(vertices.cpu, uiVertices.data(), bytes);
+
+    begin_pass(backbuffer, rhi::LoadOp::Load);
+    const GpuShader& shader = shaders[uiShader];
+    const ShaderLayout& layout = shader.layout;
+    const int vw = backbufferW, vh = backbufferH;
+    std::vector<byte> params(layout.blockSize, 0);
+    const auto set = [&](std::string_view name, const auto& value)
     {
-        uiVboCap = bytes * 2;
-        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(uiVboCap), nullptr, GL_STREAM_DRAW);
-    }
-    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(bytes), uiVertices.data());
+        const auto it = layout.params.find(std::string(name));
+        if (it != layout.params.end() && sizeof(value) <= it->second.size)
+            std::memcpy(params.data() + it->second.offset, &value, sizeof(value));
+    };
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(vp[0], vp[1], vp[2], vp[3]);
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glEnable(GL_BLEND);
-
-    const u32 p = shaders[uiShader].handle;
-    glUseProgram(p);
-    glUniform2f(glGetUniformLocation(p, "uHalfCanvas"), uiCanvas.x * 0.5f, uiCanvas.y * 0.5f);
-    glUniform1i(glGetUniformLocation(p, "uTexture0"), 0);
-    glUniform1i(glGetUniformLocation(p, "uTexture1"), 1);
-    glUniform1i(glGetUniformLocation(p, "uTexture2"), 2);
-    const GLint blackLoc = glGetUniformLocation(p, "uBlack");
-    const GLint whiteLoc = glGetUniformLocation(p, "uWhite");
-    const GLint countLoc = glGetUniformLocation(p, "uTextureCount");
-    const GLint colorLoc = glGetUniformLocation(p, "uColorCombine");
-    const GLint alphaLoc = glGetUniformLocation(p, "uAlphaCombine");
-    const GLint shadeLoc = glGetUniformLocation(p, "uShade");
-    const GLint alphaTestLoc = glGetUniformLocation(p, "uAlphaTest");
-
+    rhi::PipelineId curPipeline;
     for (const UiBatch& b : uiBatches)
     {
         const UiDrawState& s = b.state;
+        PipelineKey key = key_for(uiShader, LayoutKind::Ui, VertexFormat::None, ui_state, false);
+        key.src = s.src;
+        key.dst = s.dst;
+        key.op = s.op;
+        const rhi::PipelineId pso = pipeline(key);
+        if (!pso)
+            continue;
+        if (pso != curPipeline)
+        {
+            cmd.set_pipeline(pso);
+            if (!curPipeline)
+                bind_frame(layout, fd);
+            curPipeline = pso;
+        }
+        cmd.set_vertex_buffer(vertices.buffer, vertices.offset);
+
         for (int t = 0; t < ui_max_textures; ++t)
         {
-            const bool valid = t < s.textureCount && s.textures[t] != invalid_handle && s.textures[t] < textures.size();
-            glActiveTexture(GL_TEXTURE0 + t);
-            glBindTexture(GL_TEXTURE_2D, textures[valid ? s.textures[t] : whiteTexture].handle);
+            const bool valid = t < s.textureCount && s.textures[t] != invalid_handle &&
+                               s.textures[t] < textures.size() && texture_alive(s.textures[t]);
+            const GpuTexture& tex = textures[valid ? s.textures[t] : whiteTexture];
+            rhi::SamplerId samp = tex.sampler;
             if (valid)
             {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gl_wrap(s.wrapS[t]));
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gl_wrap(s.wrapT[t]));
+                rhi::SamplerDesc d = texture_sampler(tex.mips > 1);
+                d.u = ui_wrap(s.wrapS[t]);
+                d.v = ui_wrap(s.wrapT[t]);
+                samp = sampler(d);
             }
+            const auto it = layout.samplers.find("uTexture" + std::to_string(t));
+            if (it != layout.samplers.end())
+                bind_texture_index(layout, it->second, valid ? s.textures[t] : whiteTexture, samp);
         }
-        glUniform4f(blackLoc, s.black.x, s.black.y, s.black.z, s.black.w);
-        glUniform4f(whiteLoc, s.white.x, s.white.y, s.white.z, s.white.w);
-        glUniform1i(countLoc, s.textureCount);
-        glUniform2i(colorLoc, int(s.colorCombine[0]), int(s.colorCombine[1]));
-        glUniform2i(alphaLoc, int(s.alphaCombine[0]), int(s.alphaCombine[1]));
-        glUniform1i(shadeLoc, int(s.shade));
-        glUniform2f(alphaTestLoc, float(s.alphaFunc), s.alphaRef);
-        glBlendEquation(gl_op(s.op));
-        glBlendFunc(gl_factor(s.src), gl_factor(s.dst));
+
+        std::fill(params.begin(), params.end(), byte(0));
+        set("uHalfCanvas", math::vec2{uiCanvas.x * 0.5f, uiCanvas.y * 0.5f});
+        set("uBlack", s.black);
+        set("uWhite", s.white);
+        set("uTextureCount", int(s.textureCount));
+        set("uColorCombine", IVec2{int(s.colorCombine[0]), int(s.colorCombine[1])});
+        set("uAlphaCombine", IVec2{int(s.alphaCombine[0]), int(s.alphaCombine[1])});
+        set("uShade", int(s.shade));
+        set("uAlphaTest", math::vec2{float(s.alphaFunc), s.alphaRef});
+        bind_params(layout, params);
+
         if (s.clipped)
         {
-            const float sx = float(vp[2]) / uiCanvas.x, sy = float(vp[3]) / uiCanvas.y;
+            const float sx = float(vw) / uiCanvas.x, sy = float(vh) / uiCanvas.y;
             const float x0 = (s.clip.x + uiCanvas.x * 0.5f) * sx, x1 = (s.clip.z + uiCanvas.x * 0.5f) * sx;
             const float y0 = (s.clip.y + uiCanvas.y * 0.5f) * sy, y1 = (s.clip.w + uiCanvas.y * 0.5f) * sy;
-            glEnable(GL_SCISSOR_TEST);
-            glScissor(vp[0] + GLint(x0), vp[1] + GLint(y0), GLsizei(std::max(0.0f, x1 - x0)),
-                      GLsizei(std::max(0.0f, y1 - y0)));
+            cmd.set_scissor(true, int(x0), int(y0), int(std::max(0.0f, x1 - x0)), int(std::max(0.0f, y1 - y0)));
         }
         else
-            glDisable(GL_SCISSOR_TEST);
-        glDrawArrays(GL_TRIANGLES, GLint(b.first), GLsizei(b.count));
+            cmd.set_scissor(false, 0, 0, 0, 0);
+        cmd.draw(b.count, 1, b.first);
     }
-
-    glDisable(GL_SCISSOR_TEST);
-    glActiveTexture(GL_TEXTURE0);
-    glBlendEquation(GL_FUNC_ADD);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glBindVertexArray(0);
+    cmd.set_scissor(false, 0, 0, 0, 0);
+    end_pass();
 
     uiVertices.clear();
     uiBatches.clear();

@@ -45,17 +45,6 @@ Window::Window(const WindowDescription& desc) : _api(desc.api)
         throw std::runtime_error(error);
     }
 
-#ifndef _WIN32
-    if (!desc.icon.empty())
-    {
-        if (SDL_Surface* icon = SDL_LoadBMP(desc.icon.c_str()))
-        {
-            SDL_SetWindowIcon(_window, icon);
-            SDL_FreeSurface(icon);
-        }
-    }
-#endif
-
     if (_api == WindowApi::SdlRenderer)
     {
         u32 rendererFlags = SDL_RENDERER_ACCELERATED;

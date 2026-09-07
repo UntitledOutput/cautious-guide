@@ -1,0 +1,183 @@
+#include "graphics/render.hpp"
+#include "graphics/render_internal.hpp"
+#include "graphics/shader_library.hpp"
+#include "graphics/shader_watcher.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace graphics;
+
+bool RenderMgr::build_shader(const shaderc::Program& program, bool compute, GpuShader& out, std::string* error)
+{
+    try
+    {
+        if (program.compute != compute)
+            throw std::runtime_error("[shader] " + program.name +
+                                     (compute ? " isn't a compute program" : " is a compute program"));
+        rhi::ShaderReflection reflection = shader_reflection(program, device->backend());
+        out.id = device->create_shader(shader_desc(program, device->backend()), reflection);
+        out.layout = make_layout(reflection, compute);
+        out.program = program.name;
+        if (out.layout.blockSize > materialStride)
+        {
+            device->destroy(out.id);
+            throw std::runtime_error(compute ? "compute Params block is bigger than the material stride"
+                                             : "material block is bigger than the material stride");
+        }
+        if (compute && out.id)
+            out.compute = device->create_pipeline(rhi::ComputePipelineDesc{out.id});
+    }
+    catch (const std::exception& e)
+    {
+        if (!error)
+            throw;
+        *error = e.what();
+        return false;
+    }
+    return true;
+}
+
+ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
+{
+    shaderc::Program program;
+    std::string error;
+    if (!load_shader_program(descriptor.program, program, error))
+        throw std::runtime_error("[shader] " + error);
+    GpuShader shader;
+    build_shader(program, false, shader, nullptr);
+    shaders.push_back(std::move(shader));
+    const ShaderHandle h = ShaderHandle(shaders.size() - 1);
+    if (shaderWatcher)
+        shaderWatcher->watch(h, false, program);
+    return h;
+}
+
+ComputeShaderHandle RenderMgr::create_compute_shader(const ComputeShaderDescriptor& descriptor)
+{
+    shaderc::Program program;
+    std::string error;
+    if (!load_shader_program(descriptor.program, program, error))
+        throw std::runtime_error("[shader] " + error);
+    GpuShader shader;
+    build_shader(program, true, shader, nullptr);
+    compute_shaders.push_back(std::move(shader));
+    const ComputeShaderHandle h = ComputeShaderHandle(compute_shaders.size() - 1);
+    if (shaderWatcher)
+        shaderWatcher->watch(h, true, program);
+    return h;
+}
+
+void RenderMgr::install_shader(ShaderHandle h, GpuShader&& fresh)
+{
+    const ShaderLayout& old = shaders[h].layout;
+    for (Material& m : materials)
+    {
+        if (!m.alive || m.shader != h)
+            continue;
+
+        std::vector<byte> params(fresh.layout.blockSize, 0);
+        for (const auto& [name, info] : fresh.layout.params)
+            if (auto it = old.params.find(name); it != old.params.end() && it->second.type == info.type)
+                std::memcpy(params.data() + info.offset, m.params.data() + it->second.offset, info.size);
+
+        std::vector<u32> textures(fresh.layout.samplers.size(), 0);
+        for (const auto& [name, unit] : fresh.layout.samplers)
+        {
+            auto it = old.samplers.find(name);
+            textures[unit] = it != old.samplers.end() ? m.textures[it->second] : default_texture(name);
+        }
+
+        m.params = std::move(params);
+        m.textures = std::move(textures);
+        m.dirty = true;
+    }
+
+    destroy_pipelines(h);
+    if (shaders[h].id)
+        device->destroy(shaders[h].id);
+    shaders[h] = std::move(fresh);
+}
+
+void RenderMgr::install_compute_shader(ComputeShaderHandle h, GpuShader&& fresh)
+{
+    GpuShader& old = compute_shaders[h];
+    if (old.compute)
+        device->destroy(old.compute);
+    if (old.id)
+        device->destroy(old.id);
+    compute_shaders[h] = std::move(fresh);
+}
+
+bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error)
+{
+    shaderc::Program program;
+    std::string log;
+    GpuShader fresh;
+    if (!load_shader_program(descriptor.program, program, log) || !build_shader(program, false, fresh, &log))
+    {
+        if (error)
+            *error = log;
+        return false;
+    }
+    install_shader(h, std::move(fresh));
+    if (shaderWatcher)
+        shaderWatcher->watch(h, false, program);
+    return true;
+}
+
+bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
+                                      std::string* error)
+{
+    shaderc::Program program;
+    std::string log;
+    GpuShader fresh;
+    if (!load_shader_program(descriptor.program, program, log) || !build_shader(program, true, fresh, &log))
+    {
+        if (error)
+            *error = log;
+        return false;
+    }
+    install_compute_shader(h, std::move(fresh));
+    if (shaderWatcher)
+        shaderWatcher->watch(h, true, program);
+    return true;
+}
+
+bool RenderMgr::shader_hot_reload() const { return shaderWatcher != nullptr; }
+
+void RenderMgr::update_shaders(float dt)
+{
+    if (!shaderWatcher)
+        return;
+    shaderWatcher->poll(dt,
+                        [&](ShaderWatcher::Entry& e)
+                        {
+                            shaderc::Program fresh;
+                            std::string log;
+                            GpuShader built;
+                            const bool ok = compile_shader_program(e.program, fresh, log) &&
+                                            build_shader(fresh, e.compute, built, &log);
+                            std::erase_if(shaderErrors,
+                                          [&](const ShaderError& s) { return s.program == e.program.name; });
+                            if (!ok)
+                            {
+                                std::fprintf(stderr, "[shader] %s reload failed, keeping the old one:\n%s\n",
+                                             e.program.name.c_str(), log.c_str());
+                                shaderErrors.push_back({e.program.name, log});
+                                return;
+                            }
+                            if (e.compute)
+                                install_compute_shader(e.handle, std::move(built));
+                            else
+                                install_shader(e.handle, std::move(built));
+                            e.program = fresh;
+                            e.files = ShaderWatcher::stamps(fresh);
+                            std::printf("[shader] reloaded %s\n", fresh.name.c_str());
+                        });
+}

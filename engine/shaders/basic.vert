@@ -20,7 +20,7 @@ layout(std140) uniform Object
     uvec4 skin;
 };
 
-layout(std430, binding = 3) readonly buffer Joints
+layout(std430) readonly buffer Joints
 {
     mat4 joints[];
 };

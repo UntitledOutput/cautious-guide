@@ -25,7 +25,7 @@ layout(std140) uniform Params
     int stampColumns;
 };
 
-layout(rg8) uniform image2D paintTex;
+layout(r32ui) uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rgba16f) readonly uniform image2D normalTex;
 layout(rgba8) readonly uniform image2D noiseTex;
@@ -62,7 +62,8 @@ void main()
     float noise = imageLoad(noiseTex, ivec2(fract(uv * noiseScale) * vec2(imageSize(noiseTex)))).r;
     float wallBlend = 1.0 - smoothstep(wallCos, floorCos, normal.y);
 
-    vec2 paint = imageLoad(paintTex, px).rg;
+    uint bits = imageLoad(paintTex, px).r;
+    vec2 paint = vec2(float(bits & 0xFFu), float((bits >> 8) & 0xFFu)) / 255.0;
     float coverage = paint.r;
     int team = int(paint.g * 3.0 + 0.5);
     bool changed = false;
@@ -139,5 +140,9 @@ void main()
     }
 
     if (changed)
-        imageStore(paintTex, px, vec4(coverage, float(team) / 3.0, 0.0, 0.0));
+    {
+        uint r = uint(clamp(coverage, 0.0, 1.0) * 255.0 + 0.5);
+        uint g = uint(clamp(float(team) / 3.0, 0.0, 1.0) * 255.0 + 0.5);
+        imageStore(paintTex, px, uvec4(r | (g << 8), 0u, 0u, 0u));
+    }
 }

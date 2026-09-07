@@ -3,6 +3,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -10,10 +11,22 @@
 
 namespace prof
 {
+    class GpuTimer
+    {
+    public:
+        virtual ~GpuTimer() = default;
+        virtual u32 create() = 0;
+        virtual void stamp(u32 query) = 0;
+        virtual std::uint64_t read(u32 query) = 0;
+        virtual void destroy(u32 query) = 0;
+    };
+
     class Profiler
     {
     public:
         static Profiler& get();
+
+        void set_gpu_timer(GpuTimer* timer);
 
         void begin_frame();
         void end_frame();
@@ -79,6 +92,7 @@ namespace prof
         std::vector<u32> gpuOpen;
         std::array<GpuFrame, gpu_latency> gpuFrames;
         std::vector<u32> freeQueries;
+        GpuTimer* gpuTimer = nullptr;
         std::vector<float> frameTimes;
         std::chrono::steady_clock::time_point frameStart;
         size_t frameIndex = 0;

@@ -5,7 +5,17 @@ layout(location = 2) in vec2 aUV1;
 layout(location = 3) in vec2 aUV2;
 layout(location = 4) in vec4 aColor;
 
-uniform vec2 uHalfCanvas;
+layout(std140) uniform Params
+{
+    vec2 uHalfCanvas;
+    vec2 uAlphaTest;
+    vec4 uBlack;
+    vec4 uWhite;
+    ivec2 uColorCombine;
+    ivec2 uAlphaCombine;
+    int uTextureCount;
+    int uShade;
+};
 
 out vec2 vUV0;
 out vec2 vUV1;

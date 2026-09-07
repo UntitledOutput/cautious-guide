@@ -3,8 +3,6 @@
 #include "graphics/render.hpp"
 #include "io/filesystem.hpp"
 
-#include <glad/glad.h>
-
 #include <memory>
 
 class TextureFileOperator : public filesys::FileOperator
@@ -16,7 +14,7 @@ public:
         if (!graphics::decode_image({data, size_t(dataSize)}, img))
             return nullptr;
 
-        graphics::TextureDescriptor desc{int(img.width), int(img.height), img.rgba, GL_RGBA, true};
+        graphics::TextureDescriptor desc{int(img.width), int(img.height), img.rgba, graphics::PixelFormat::RGBA8, true};
         auto texture = static_cast<Engine*>(enginePtr)->renderer().create_texture(desc);
         return new graphics::TextureHandle(texture);
     }

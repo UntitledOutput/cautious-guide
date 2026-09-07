@@ -2,8 +2,6 @@
 
 #include "io/filesystem.hpp"
 
-#include <glad/glad.h>
-
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -16,18 +14,18 @@ using namespace graphics;
 
 namespace
 {
-    GLenum gl_format(TextureFormat f)
+    PixelFormat pixel_format(TextureFormat f)
     {
         switch (f)
         {
             case TextureFormat::R8:
-                return GL_RED;
+                return PixelFormat::R8;
             case TextureFormat::RG8:
-                return GL_RG;
+                return PixelFormat::RG8;
             case TextureFormat::RGB8:
-                return GL_RGB;
+                return PixelFormat::RGB8;
             case TextureFormat::RGBA8:
-                return GL_RGBA;
+                return PixelFormat::RGBA8;
             default:
                 throw std::runtime_error("compressed textures aren't supported yet");
         }
@@ -223,7 +221,7 @@ ModelAsset ModelCache::upload(const ModelData& data)
         }
 
         const TextureHandle h =
-            renderer.create_texture({int(t.width), int(t.height), t.mips[0], gl_format(t.format), t.srgb});
+            renderer.create_texture({int(t.width), int(t.height), t.mips[0], pixel_format(t.format), t.srgb});
         if (!t.cacheKey.empty())
         {
             textureCache.emplace(t.cacheKey, h);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.hpp"
+#include "graphics/pixel_format.hpp"
 #include "graphics/render_state.hpp"
 #include "graphics/render_target.hpp"
 #include "graphics/vertex.hpp"
@@ -54,13 +55,12 @@ namespace graphics
 
     struct ShaderDescriptor
     {
-        std::string vertexSource;
-        std::string fragmentSource;
+        std::string program;
     };
 
     struct ComputeShaderDescriptor
     {
-        std::string computeSource;
+        std::string program;
     };
 
     struct TextureDescriptor
@@ -68,14 +68,13 @@ namespace graphics
         int width;
         int height;
         std::span<const byte> data;
-        u32 format;
+        PixelFormat format;
         bool sRGB;
 
         bool generate_mips = true;
         bool has_data = true;
 
         bool is_storage = false;
-        u32 internalFormat = 0;
     };
 
     struct DispatchSize
