@@ -1,0 +1,124 @@
+#include "net/transport.hpp"
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <enet/enet.h>
+
+#include "core/strings.hpp"
+
+net::NetworkTransport::NetworkTransport() {
+    enet_initialize();
+}
+
+net::NetworkTransport::~NetworkTransport() {
+    disconnect();
+    enet_host_destroy(client);
+    enet_deinitialize();
+}
+
+void net::NetworkTransport::start(u16 port, size_t maxPeers) {
+
+    ENetAddress _address;
+    _address.host = ENET_HOST_ANY;
+    _address.port = port;
+
+    client = enet_host_create (&_address, maxPeers, 3, 0, 0 );
+
+    if (client == nullptr)
+    {
+        throw std::runtime_error("An error occurred while trying to create an ENet client host.");
+    }
+
+    _state = Connected;
+}
+
+void net::NetworkTransport::connect(const std::string& address) {
+
+    client = enet_host_create (nullptr, 1, 3, 0, 0 );
+
+    if (client == nullptr)
+    {
+        throw std::runtime_error("An error occurred while trying to create an ENet client host.");
+    }
+
+    std::vector<std::string> address_split = util::split(address,':');
+
+    ENetAddress _address;
+    enet_address_set_host(&_address, address_split[0].c_str());
+    _address.port = std::stoi(address_split[1]);
+
+    peer = enet_host_connect(client, &_address, 3, 0);
+    if (peer == nullptr) {
+        throw std::runtime_error("No available peers for initiating connection.");
+    }
+
+    _state = Connecting;
+
+}
+
+void net::NetworkTransport::disconnect() {
+    if (peer) {
+        enet_peer_disconnect(peer, 0);
+        peer = nullptr;
+    }
+    _state = Disconnected;
+}
+
+void net::NetworkTransport::poll(std::vector<Event> &out) {
+    if (client == nullptr)
+        return;
+
+    ENetEvent event;
+    while (enet_host_service(client,&event,0)) {
+        switch (event.type) {
+            case ENET_EVENT_TYPE_CONNECT:
+            {
+                _state = Connected;
+                const PeerId id = nextPeerId++;
+                event.peer->data = reinterpret_cast<void*>(uintptr_t(id));
+                peers[id] = event.peer;
+                out.push_back({EventType::Connected, id});
+                break;
+            }
+            case ENET_EVENT_TYPE_RECEIVE:
+            {
+                const PeerId id = PeerId(reinterpret_cast<uintptr_t>(event.peer->data));
+                Event e{EventType::Received, id, event.channelID};
+                e.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                enet_packet_destroy(event.packet);
+                out.push_back(std::move(e));
+                break;
+            }
+            case ENET_EVENT_TYPE_DISCONNECT:
+            {
+                _state = Disconnected;
+                const PeerId id = PeerId(reinterpret_cast<uintptr_t>(event.peer->data));
+                peers.erase(id);
+                event.peer->data = nullptr;
+                out.push_back({EventType::Disconnected, id});
+                break;
+            }
+        }
+    }
+}
+
+void net::NetworkTransport::send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable) {
+    ENetPacket* packet = enet_packet_create(
+     data.data(),
+     data.size(),
+     reliable ? ENET_PACKET_FLAG_RELIABLE : 0
+    );
+    enet_peer_send(peers[peer], 0, packet);
+}
+
+void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, PeerId except, bool reliable) {
+    for (auto& [peerId, enetPeer] : peers) {
+
+        if (peerId == except) {
+            continue;
+        }
+
+        send(peerId,channel,data,reliable);
+    }
+}

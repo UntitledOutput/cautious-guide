@@ -23,7 +23,6 @@ set(ENGINE_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders" CACHE INTERNAL "")
 
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
-find_package(unofficial-enet CONFIG REQUIRED)
 
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
@@ -49,9 +48,8 @@ target_link_libraries(engine
     PUBLIC
         engine_core
         engine_platform
+        engine_net
         formats
-    PRIVATE
-        unofficial::enet::enet
         engine_shader_format
 )
 

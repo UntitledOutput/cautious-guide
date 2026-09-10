@@ -35,6 +35,7 @@ Engine::Engine(EngineConfiguration cfg)
     , _filesystem(std::make_unique<filesys::FilesystemOperator>(std::move(_cfg.filesystem)))
     , _input(std::make_unique<input::Input>())
     , _actions(std::make_unique<input::ActionMap>())
+    , _network(std::make_unique<net::NetworkTransport>())
 {
     _window->begin_ui_frame();
     setup_file_operators();

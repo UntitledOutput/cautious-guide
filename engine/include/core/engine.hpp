@@ -17,6 +17,8 @@
 #include <memory>
 #include <tuple>
 
+#include "net/transport.hpp"
+
 struct EngineConfiguration
 {
     WindowDescription window;
@@ -48,6 +50,8 @@ public:
     physics::PhysicsWorld& physics() const { return *_physics; }
 
     ecs::World& world() const { return *_world; }
+
+    net::NetworkTransport& network() const { return *_network; }
 
     int start(GameCtrl& game);
 
@@ -92,6 +96,7 @@ private:
     std::unique_ptr<::input::ActionMap> _actions;
     std::unique_ptr<graphics::RenderMgr> _renderMgr;
     std::unique_ptr<graphics::GifRecorder> _gif = std::make_unique<graphics::GifRecorder>();
+    std::unique_ptr<net::NetworkTransport> _network;
 
     std::unique_ptr<graphics::ModelCache> _models;
     std::unique_ptr<ecs::World> _world;
