@@ -48,6 +48,7 @@ namespace fx
         graphics::TextureHandle displayTexture = graphics::invalid_handle;
         std::vector<Splat> pending;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
+        int size = 0;
     };
 
     void release_paintable(graphics::RenderMgr& renderer, PaintableObject& paintable);
@@ -73,7 +74,7 @@ namespace fx
     public:
         PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders);
 
-        PaintableObject create_paintable(const graphics::ModelAsset& model);
+        PaintableObject create_paintable(const graphics::ModelAsset& model, int textureSize = 0);
 
         void set_stamps(std::span<const graphics::TextureData> stamps);
         int stamp_index(std::string_view name) const;
@@ -106,6 +107,9 @@ namespace fx
 
         std::function<PaintableObject*(ecs::Entity)> resolvePaintable;
         float coverageThreshold = 0.5f;
+        float layerHeight = 0.0f;
+        float paintMinY = -1e30f;
+        float paintMaxY = 1e30f;
 
     private:
         void flush_splats(ecs::World& world);

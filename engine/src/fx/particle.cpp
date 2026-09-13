@@ -82,6 +82,8 @@ namespace fx
             e.cpuBounces[slot] = 0;
             e.cpuAge[slot] = 0.0f;
             e.cpuSeed[slot] = r.seed * 2654435761u + i;
+            e.cpuShot[slot] = r.seed;
+            e.cpuOrigin[slot] = xyz(r.positionCount);
         }
     }
 
@@ -97,6 +99,8 @@ namespace fx
             e.cpu[i] = e.cpu[last];
             e.cpuBounces[i] = e.cpuBounces[last];
             e.cpuSeed[i] = e.cpuSeed[last];
+            e.cpuShot[i] = e.cpuShot[last];
+            e.cpuOrigin[i] = e.cpuOrigin[last];
             e.cpuAge[i] = e.cpuAge[last];
             e.cpu[last].position.w = 0.0f;
             --e.live;
@@ -130,7 +134,8 @@ namespace fx
                 if (hit)
                 {
                     pos += dir * hit->distance + hit->normal * skin;
-                    hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i], e.cpuSeed[i]});
+                    hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i], e.cpuSeed[i],
+                                    e.cpuShot[i], e.cpuAge[i], e.cpuOrigin[i]});
 
                     if (++e.cpuBounces[i] > e.maxBounces)
                         life = 0.0f;
@@ -170,6 +175,8 @@ namespace fx
                     e.cpuBounces.assign(e.capacity, 0);
                     e.cpuAge.assign(e.capacity, 0.0f);
                     e.cpuSeed.assign(e.capacity, 0);
+                    e.cpuShot.assign(e.capacity, 0);
+                    e.cpuOrigin.assign(e.capacity, math::vec3{});
                     e.live = 0;
                     e.head = 0;
                 }

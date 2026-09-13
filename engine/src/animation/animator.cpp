@@ -87,7 +87,7 @@ AnimationRef AnimationRef::from_name(graphics::ModelHandle model, std::string_vi
     for (u32 i = 0; i < anims.size(); ++i)
         if (anims[i].name == name)
             return {model, i};
-    return {};
+    return {graphics::invalid_model, 0};
 }
 
 void AnimationHandler::complete_transition(const AnimationTransition& t)
