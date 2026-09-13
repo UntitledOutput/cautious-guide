@@ -24,6 +24,7 @@ namespace fx
         math::vec4 positionCount;
         math::vec4 velocitySpread;
         math::vec4 color;
+        u32 seed = 0;
     };
 
     struct ParticleShaderContainer
@@ -89,7 +90,7 @@ namespace fx
     public:
         ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s);
         ParticleEmitter create_emitter(u32 capacity);
-        void emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color);
+        void emit(ParticleEmitter &e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color, u32 seed);
 
         void simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt);
         void flush(ecs::World& world, float dt);

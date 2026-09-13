@@ -44,6 +44,13 @@ namespace fx
         return e;
     }
 
+    void ParticleMgr::emit(ParticleEmitter &e, math::vec3 pos, math::vec3 vel, float spread, u32 count,
+        math::vec4 color, u32 seed) {
+        if (count == 0)
+            return;
+        e.pending.push_back({{pos.x, pos.y, pos.z, float(count)}, {vel.x, vel.y, vel.z, spread}, color,seed});
+    }
+
     void release_emitter(graphics::RenderMgr& renderer, ParticleEmitter& e)
     {
         renderer.destroy_buffer(e.particleBuffer);
@@ -54,6 +61,7 @@ namespace fx
 
     void ParticleMgr::emit_cpu(ParticleEmitter& e, const EmitRequest& r)
     {
+        std::minstd_rand rng{r.seed};
         std::uniform_real_distribution<float> u01(0.0f, 1.0f), u11(-1.0f, 1.0f);
         const u32 n = std::min(u32(r.positionCount.w), e.capacity);
         for (u32 i = 0; i < n; ++i)
@@ -144,14 +152,6 @@ namespace fx
         }
         if (e.head >= std::max(e.live, 1u))
             e.head = 0;
-    }
-
-    void ParticleMgr::emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count,
-                           math::vec4 color)
-    {
-        if (count == 0)
-            return;
-        e.pending.push_back({{pos.x, pos.y, pos.z, float(count)}, {vel.x, vel.y, vel.z, spread}, color});
     }
 
     void ParticleMgr::simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt)
