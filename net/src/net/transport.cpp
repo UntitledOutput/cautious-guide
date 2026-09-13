@@ -88,12 +88,14 @@ void net::NetworkTransport::shutdown()
 }
 
 
-void net::NetworkTransport::poll(std::vector<Event> &out) {
+void net::NetworkTransport::poll(std::vector<Event> &out, u32 timeoutMs) {
     if (client == nullptr)
         return;
-
     ENetEvent event;
-    while (enet_host_service(client,&event,0)) {
+    u32 wait = timeoutMs;
+    while (enet_host_service(client, &event, wait) > 0)
+    {
+        wait = 0;
         switch (event.type) {
             case ENET_EVENT_TYPE_CONNECT:
             {
@@ -125,6 +127,11 @@ void net::NetworkTransport::poll(std::vector<Event> &out) {
             }
         }
     }
+}
+
+void net::NetworkTransport::flush() {
+    if (client)
+        enet_host_flush(client);
 }
 
 void net::NetworkTransport::send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable) {

@@ -8,3 +8,4 @@ using u32 = std::uint32_t;
 using byte = unsigned char;
 
 using i8 = std::int8_t;
+using i16 = std::int16_t;

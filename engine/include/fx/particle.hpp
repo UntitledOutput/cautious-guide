@@ -41,6 +41,7 @@ namespace fx
         math::vec3 position, normal;
         math::vec4 color;
         u8 bounce;
+        u32 seed;
     };
 
     enum ParticleRenderType
@@ -77,6 +78,8 @@ namespace fx
 
         ParticleRenderType renderType;
         graphics::MeshHandle mesh = graphics::invalid_handle;
+
+        std::vector<u32> cpuSeed;
 
         bool cpuDirty = false;
         u32 live = 0;

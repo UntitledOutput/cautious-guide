@@ -28,7 +28,8 @@ namespace net {
         void connect(const std::string& address); // for clients
         void shutdown();
 
-        void poll(std::vector<Event>& out);
+        void poll(std::vector<Event> &out, u32 timeoutMs = 0);
+        void flush();
         void send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable);
         void broadcast(u8 channel, std::span<const u8> data, PeerId except=UINT32_MAX, bool reliable=true);
 

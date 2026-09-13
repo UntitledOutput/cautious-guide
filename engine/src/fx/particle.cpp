@@ -81,6 +81,7 @@ namespace fx
             e.cpu[slot] = {with_w(xyz(r.positionCount), life), with_w(vel, e.size), r.color};
             e.cpuBounces[slot] = 0;
             e.cpuAge[slot] = 0.0f;
+            e.cpuSeed[slot] = r.seed * 2654435761u + i;
         }
     }
 
@@ -95,6 +96,7 @@ namespace fx
             const u32 last = e.live - 1;
             e.cpu[i] = e.cpu[last];
             e.cpuBounces[i] = e.cpuBounces[last];
+            e.cpuSeed[i] = e.cpuSeed[last];
             e.cpuAge[i] = e.cpuAge[last];
             e.cpu[last].position.w = 0.0f;
             --e.live;
@@ -128,7 +130,7 @@ namespace fx
                 if (hit)
                 {
                     pos += dir * hit->distance + hit->normal * skin;
-                    hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i]});
+                    hits.push_back({id, hit->entity, hit->point, hit->normal, p.color, e.cpuBounces[i], e.cpuSeed[i]});
 
                     if (++e.cpuBounces[i] > e.maxBounces)
                         life = 0.0f;
@@ -167,6 +169,7 @@ namespace fx
                     e.cpu.assign(e.capacity, Particle{});
                     e.cpuBounces.assign(e.capacity, 0);
                     e.cpuAge.assign(e.capacity, 0.0f);
+                    e.cpuSeed.assign(e.capacity, 0);
                     e.live = 0;
                     e.head = 0;
                 }
