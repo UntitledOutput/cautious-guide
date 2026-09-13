@@ -26,7 +26,7 @@ namespace net {
 
         void start(u16 port, size_t maxPeers); // for servers
         void connect(const std::string& address); // for clients
-        void disconnect();
+        void shutdown();
 
         void poll(std::vector<Event>& out);
         void send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable);
