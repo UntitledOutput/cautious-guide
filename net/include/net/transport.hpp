@@ -33,6 +33,8 @@ namespace net {
         void send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable);
         void broadcast(u8 channel, std::span<const u8> data, PeerId except=UINT32_MAX, bool reliable=true);
 
+        void kick(PeerId id);
+
         NetworkTransportState state() {return _state;}
 
     private:

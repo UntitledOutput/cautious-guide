@@ -46,12 +46,20 @@ namespace fx
 
         for (const auto& part : model.parts)
         {
-            if (part.skin >= 0)
-                continue;
-            renderer.submit_draw_call({.mesh = part.mesh,
-                                       .material = bakeMaterial,
-                                       .model = model.restWorld[part.node],
-                                       .target = p.bakeTarget});
+            graphics::DrawCall dc{.mesh = part.mesh, .material = bakeMaterial, .target = p.bakeTarget};
+            if (part.skin >= 0 && size_t(part.skin) < model.skins.size())
+            {
+                const graphics::SkinData& skin = model.skins[size_t(part.skin)];
+                std::vector<math::mat4> joints(skin.joints.size());
+                for (size_t i = 0; i < joints.size(); ++i)
+                    joints[i] = model.restWorld[skin.joints[i]] * skin.inverseBind[i];
+                dc.jointOffset = renderer.push_joints(joints);
+                dc.jointCount = u32(joints.size());
+                dc.model = math::mat4::identity();
+            }
+            else
+                dc.model = model.restWorld[part.node];
+            renderer.submit_draw_call(dc);
         }
 
         return p;
