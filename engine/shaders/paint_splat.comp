@@ -23,6 +23,7 @@ layout(std140) uniform Params
     float wallCos;
     int stampCellSize;
     int stampColumns;
+    float overwriteRate;
 };
 
 layout(r32ui) uniform uimage2D paintTex;
@@ -127,13 +128,17 @@ void main()
             team = color;
             coverage = min(1.0, coverage + f);
         }
-        else if (f >= 0.5 || f > coverage)
-        {
-            team = color;
-            coverage = max(f, 0.5);
-        }
         else
-            continue;
+        {
+            float left = coverage - f * overwriteRate;
+            if (left < 0.0)
+            {
+                team = color;
+                coverage = min(1.0, -left);
+            }
+            else
+                coverage = left;
+        }
         changed = true;
     }
 
