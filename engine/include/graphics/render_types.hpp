@@ -165,7 +165,15 @@ namespace graphics
         Replace,
         Modulate,
         Add,
+        Exclusion,
+        Interpolate,
         Subtract,
+        Dodge,
+        Burn,
+        Overlay,
+        Indirect,
+        BlendIndirect,
+        EachIndirect,
         Keep
     };
 
@@ -195,6 +203,7 @@ namespace graphics
         math::vec4 clip{0, 0, 0, 0};
         u8 alphaFunc = 7;
         float alphaRef = 0.0f;
+        math::vec4 indirect{0, 0, 1, 0};
         bool operator==(const UiDrawState&) const = default;
     };
 }

@@ -131,10 +131,10 @@ void main()
         else
         {
             float left = coverage - f * overwriteRate;
-            if (left < 0.0)
+            if (left < 0.5)
             {
                 team = color;
-                coverage = min(1.0, -left);
+                coverage = clamp(max(-left, f), 0.5, 1.0);
             }
             else
                 coverage = left;

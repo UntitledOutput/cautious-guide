@@ -652,8 +652,6 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
 
     if (!((fmt & VertexFormat::Position) == VertexFormat::Position))
         throw std::runtime_error("vertex format has no position");
-    if (((fmt & VertexFormat::UV2) == VertexFormat::UV2))
-        throw std::runtime_error("UV2 isn't in Vertex yet");
 
     FormatPool pool;
     pool.vertexCap = initial_vertex_cap;

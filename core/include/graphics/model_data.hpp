@@ -82,6 +82,7 @@ namespace graphics
         math::vec3 scale{1.0f, 1.0f, 1.0f};
         std::vector<u32> meshes;
         int skin = -1;
+        bool segmentScaleCompensate = false;
     };
 
     enum class AnimPath : u8
@@ -211,6 +212,11 @@ namespace graphics
         std::vector<u32> indices;
         std::vector<math::vec2> uv1;
     };
+
+    constexpr size_t paint_uv_set = 2;
+
+    const std::vector<math::vec2>& paint_uvs(const MeshData& mesh);
+    bool generate_paint_uvs(ModelData& data);
 
     std::shared_ptr<const CollisionGeometry> build_collision_geometry(const ModelData& data,
                                                                       std::span<const math::mat4> nodeWorld);
