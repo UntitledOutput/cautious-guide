@@ -293,6 +293,8 @@ namespace graphics
 
         TextureHandle scene_color_texture() const { return sceneColorTexture; }
 
+        TextureHandle ui_backdrop_texture() const { return uiBackdropTexture; }
+
         TextureHandle default_texture(std::string_view sampler) const;
         bool has_global_texture(std::string_view sampler) const;
 
@@ -480,6 +482,11 @@ namespace graphics
         void ensure_post_targets(int w, int h);
         void run_post(const FrameData& fd);
         void copy_scene_color(RenderTargetHandle source);
+        TextureHandle capture_ui_backdrop(const FrameData& fd);
+
+        TextureHandle uiBackdropTexture = 0;
+        RenderTargetHandle backdropA = invalid_handle, backdropB = invalid_handle;
+        int backdropW = 0, backdropH = 0;
 
         RenderTargetHandle backbuffer = invalid_handle;
         RenderTargetHandle scaledCapture = invalid_handle;

@@ -62,9 +62,18 @@ void RenderMgr::render_ui(const FrameData& fd)
     };
 
     rhi::PipelineId curPipeline;
+    TextureHandle backdrop = invalid_handle;
     for (const UiBatch& b : uiBatches)
     {
         const UiDrawState& s = b.state;
+        if (backdrop == invalid_handle &&
+            std::find(s.textures.begin(), s.textures.begin() + s.textureCount, uiBackdropTexture) !=
+                s.textures.begin() + s.textureCount)
+        {
+            backdrop = capture_ui_backdrop(fd);
+            begin_pass(backbuffer, rhi::LoadOp::Load);
+            curPipeline = {};
+        }
         PipelineKey key = key_for(uiShader, LayoutKind::Ui, VertexFormat::None, ui_state, false);
         key.src = s.src;
         key.dst = s.dst;
@@ -83,9 +92,11 @@ void RenderMgr::render_ui(const FrameData& fd)
 
         for (int t = 0; t < ui_max_textures; ++t)
         {
-            const bool valid = t < s.textureCount && s.textures[t] != invalid_handle &&
-                               s.textures[t] < textures.size() && texture_alive(s.textures[t]);
-            const GpuTexture& tex = textures[valid ? s.textures[t] : whiteTexture];
+            const TextureHandle bound =
+                t < s.textureCount && s.textures[t] == uiBackdropTexture && backdrop != invalid_handle ? backdrop
+                : t < s.textureCount ? s.textures[t] : invalid_handle;
+            const bool valid = bound != invalid_handle && bound < textures.size() && texture_alive(bound);
+            const GpuTexture& tex = textures[valid ? bound : whiteTexture];
             rhi::SamplerId samp = tex.sampler;
             if (valid)
             {
@@ -96,7 +107,7 @@ void RenderMgr::render_ui(const FrameData& fd)
             }
             const auto it = layout.samplers.find("uTexture" + std::to_string(t));
             if (it != layout.samplers.end())
-                bind_texture_index(layout, it->second, valid ? s.textures[t] : whiteTexture, samp);
+                bind_texture_index(layout, it->second, valid ? bound : whiteTexture, samp);
         }
 
         std::fill(params.begin(), params.end(), byte(0));
