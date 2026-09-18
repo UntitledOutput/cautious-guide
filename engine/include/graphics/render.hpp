@@ -185,7 +185,14 @@ namespace graphics
 
         void screenshot(std::string filename);
 
-        void request_screenshot(std::string filename) { pendingScreenshot = std::move(filename); }
+        void request_screenshot(std::string filename, int width = 0, int height = 0)
+        {
+            pendingScreenshot = std::move(filename);
+            captureW = width;
+            captureH = height;
+        }
+
+        bool screenshot_pending() const { return !pendingScreenshot.empty(); }
 
         void flush();
 
@@ -345,7 +352,7 @@ namespace graphics
         void bind_named_samplers(const ShaderLayout& layout);
         rhi::SamplerId named_sampler(const std::string& name);
         void bind_params(const ShaderLayout& layout, std::span<const byte> params);
-        void ensure_backbuffer(int w, int h);
+        void ensure_backbuffer(int w, int h, bool resizeDevice = true);
         void capture_video();
 
         std::unique_ptr<rhi::Device> device;
@@ -372,6 +379,7 @@ namespace graphics
         void run_dispatches();
 
         std::string pendingScreenshot;
+        int captureW = 0, captureH = 0;
 
         std::vector<GpuBuffer> buffers;
         std::vector<GpuShader> compute_shaders;

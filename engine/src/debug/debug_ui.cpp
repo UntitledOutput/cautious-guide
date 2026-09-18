@@ -13,9 +13,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -29,6 +32,7 @@ namespace
     std::string lastScreenshot;
     std::string lastVideo;
     std::string popup_text;
+    std::vector<std::pair<std::string, std::function<void()>>> menuButtons;
 
     const char* const viewNames[] = {"Final",          "Albedo",   "Normal",  "Roughness",        "Specular Color",
                                      "Reflection",     "Specular", "Diffuse", "Diffuse Lighting", "Emission",
@@ -187,12 +191,23 @@ namespace
     }
 }
 
+void debug::add_menu_button(std::string label, std::function<void()> action)
+{
+    for (auto& [name, fn] : menuButtons)
+        if (name == label)
+        {
+            fn = std::move(action);
+            return;
+        }
+    menuButtons.emplace_back(std::move(label), std::move(action));
+}
+
 void debug::show_popup(std::string msg) {
     ImGui::OpenPopup("main_popup");
     popup_text = msg;
 }
 
-void debug::updateDebugMenu(Engine& engine, float)
+void debug::updateDebugMenu(Engine& engine, float, bool enabled)
 {
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
 
@@ -205,11 +220,12 @@ void debug::updateDebugMenu(Engine& engine, float)
         ImGui::EndPopup(); // Only call EndPopup() if BeginPopup() returns true
     }
 
-#ifdef NDEBUG
-    showPhysicsDebug = false;
-    isDebugMenuOpen = false;
-    return;
-#endif
+    if (!enabled)
+    {
+        showPhysicsDebug = false;
+        isDebugMenuOpen = false;
+        return;
+    }
 
 
     if (showPhysicsDebug)
@@ -224,8 +240,9 @@ void debug::updateDebugMenu(Engine& engine, float)
     if (!isDebugMenuOpen)
         return;
 
-    ImGui::SetNextWindowPos(ImVec2(engine.window().framebuffer_width() - 10.0f, 10.0f), ImGuiCond_Always,
-                            ImVec2(1.0f, 0.0f));
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x - 10.0f, viewport->Pos.y + 10.0f),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::Begin("debug hotmenu", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize);
 
@@ -284,6 +301,14 @@ void debug::updateDebugMenu(Engine& engine, float)
     ImGui::EndDisabled();
     if (captureAllIndex >= 0)
         ImGui::TextDisabled("capturing %d / %d", captureAllIndex, int(IM_ARRAYSIZE(viewNames)));
+
+    if (!menuButtons.empty())
+    {
+        ImGui::Separator();
+        for (const auto& [label, action] : menuButtons)
+            if (ImGui::Button(label.c_str()))
+                action();
+    }
 
     if (ImGui::CollapsingHeader("Entities"))
         draw_entity_hierarchy(engine.world());

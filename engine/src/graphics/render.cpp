@@ -305,7 +305,7 @@ void RenderMgr::cull_draw_calls()
         culledLastFrame = u32(before - drawCalls.size());
 }
 
-void RenderMgr::ensure_backbuffer(int w, int h)
+void RenderMgr::ensure_backbuffer(int w, int h, bool resizeDevice)
 {
     w = std::max(w, 1);
     h = std::max(h, 1);
@@ -315,7 +315,8 @@ void RenderMgr::ensure_backbuffer(int w, int h)
     backbuffer = create_render_target({w, h, {PixelFormat::RGBA8Srgb}, PixelFormat::Depth24Stencil8, main_clear});
     backbufferW = w;
     backbufferH = h;
-    device->resize(u32(w), u32(h));
+    if (resizeDevice)
+        device->resize(u32(w), u32(h));
 }
 
 void RenderMgr::begin_pass(RenderTargetHandle target, rhi::LoadOp load)
@@ -375,7 +376,13 @@ void RenderMgr::flush()
 
     rhi::CommandBuffer& cmd = device->commands();
     if (offscreenDepth == 0)
-        ensure_backbuffer(window.framebuffer_width(), window.framebuffer_height());
+    {
+        const bool sized = !pendingScreenshot.empty() && captureW > 0 && captureH > 0;
+        if (sized)
+            ensure_backbuffer(captureW, captureH, false);
+        else
+            ensure_backbuffer(window.framebuffer_width(), window.framebuffer_height());
+    }
 
     FrameData fd;
     fd.camera = device->allocate_transient(sizeof(CameraData), rhi::BufferUsage::Uniform);
@@ -590,6 +597,7 @@ void RenderMgr::flush()
     {
         screenshot(pendingScreenshot);
         pendingScreenshot.clear();
+        captureW = captureH = 0;
     }
 
     if (video.recording())

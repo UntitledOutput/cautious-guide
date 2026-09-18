@@ -37,6 +37,13 @@ namespace filesys
 
         std::string resolve_path(std::string p) { return convert_path(std::move(p)); }
 
+        std::vector<std::string> game_roots() const
+        {
+            std::vector<std::string> roots = _cfg.overlayPaths;
+            roots.push_back(_cfg.localPath);
+            return roots;
+        }
+
     private:
         std::string convert_path(std::string p);
         FilesystemConfiguration _cfg;
