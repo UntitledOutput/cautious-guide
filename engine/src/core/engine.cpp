@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include "io/logger.hpp"
+
 static EngineConfiguration resolve_backend(EngineConfiguration cfg)
 {
     cfg.renderer.backend = graphics::rhi::Device::resolve(cfg.renderer.backend);
@@ -36,6 +38,7 @@ Engine::Engine(EngineConfiguration cfg)
     , _input(std::make_unique<input::Input>())
     , _actions(std::make_unique<input::ActionMap>())
     , _network(std::make_unique<net::NetworkTransport>())
+    , _audio(std::make_unique<::audio::AudioSystem>())
 {
     _window->begin_ui_frame();
     setup_file_operators();
@@ -67,6 +70,10 @@ Engine::Engine(EngineConfiguration cfg)
         core::Phase::FixedUpdate, core::order::physics, "physics",
         [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
 
+    _systems.add(core::Phase::Update, core::order::audio, "audio", [](Engine& e, float dt) {
+        audio::scene::update_emitters(e.world(),e.audio());
+    },true);
+
     regen_world();
 }
 
@@ -75,6 +82,7 @@ Engine::~Engine() = default;
 int Engine::start(GameCtrl& game)
 {
     game.on_init(*this);
+    this->_game = &game;
 
     const double tick_step = 1.0 / _cfg.tick_rate;
     const double frequency = double(SDL_GetPerformanceFrequency());
@@ -87,7 +95,7 @@ int Engine::start(GameCtrl& game)
     const char* backendName = _renderMgr->backend() == graphics::rhi::Backend::Metal ? "Metal" : "OpenGL";
     profiler.note("renderer", _renderMgr->device_name());
     profiler.note("backend", backendName);
-    std::printf("GPU: %s (%s)\n", _renderMgr->device_name().c_str(), backendName);
+    LOG(Info) << string_format("GPU: %s (%s)z", _renderMgr->device_name().c_str(), backendName);;
     profiler.note("tick_rate", std::to_string(_cfg.tick_rate));
 #ifdef NDEBUG
     profiler.note("build", "release");
@@ -120,7 +128,7 @@ int Engine::start(GameCtrl& game)
                                             std::to_string(_window->framebuffer_height()));
             profiler.note("entities", std::to_string(_world->alive_count()));
             const std::string written = profiler.dump("profiles");
-            std::printf("profile written to %s\n", written.c_str());
+            LOG(Info) << string_format("profile written to %s", written.c_str());;
         }
         if (_window->should_close())
             _running = false;
@@ -142,6 +150,7 @@ int Engine::start(GameCtrl& game)
         _renderMgr->update_shaders(float(frame));
         debug::draw_shader_errors(*this);
         game.on_update(*this, frame);
+        _audio->update(*this, frame);
         _systems.run(core::Phase::Update, *this, float(frame));
         stage.emplace("render");
         std::optional<prof::GpuScope> gpuFrame(std::in_place, "frame");
@@ -243,7 +252,7 @@ Engine::SDLContext::SDLContext()
 #if _WIN32
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 #endif
-    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) != 0)
+    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0)
         throw std::runtime_error(SDL_GetError());
 }
 

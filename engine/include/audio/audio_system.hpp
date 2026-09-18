@@ -1,0 +1,112 @@
+#pragma once
+#include <memory>
+#include <array>
+#include <span>
+#include <vector>
+#include <string>
+#include <core/types.hpp>
+
+#include "ecs/world.hpp"
+#include "math/vector.hpp"
+
+class Engine;
+
+namespace audio {
+
+    enum class SoundGroup : int {
+        Master,
+        Sfx,
+        Music,
+        Voice,
+        UI,
+
+        ExtraChannel1,
+        ExtraChannel2,
+        ExtraChannel3,
+
+        Count
+    };
+
+    struct SoundHandle {
+        u32 index = UINT32_MAX;
+        u32 generation = 0;
+    };
+
+    struct SoundClip {
+        std::vector<i16> pcm;
+        u32 channels = 0;
+        u32 sampleRate = 0;
+        u64 frameCount = 0;
+        u64 loopStart = 0;
+        u64 loopEnd = 0;
+        bool hasLoop = false;
+    };
+
+    struct PlayParams {
+        SoundGroup group = SoundGroup::Sfx;
+        bool spatial = true;
+        math::vec3 position{};
+        float volume = 1.0f;
+        float pitch = 1.0f;
+        float minDistance = 1.0f;
+        float maxDistance = 1000.0f;
+        bool force_loop = false;
+        float startAt = 0.0f;
+    };
+
+    using ClipHandle = u32;
+
+    class AudioSystem {
+        public:
+        AudioSystem();
+
+        float musicFadingTime = 1.0f;
+
+        ~AudioSystem();
+        AudioSystem(const AudioSystem&) = delete;
+        AudioSystem& operator=(const AudioSystem&) = delete;
+
+        void set_group_volume(SoundGroup g, float volume);
+        float get_group_volume(SoundGroup g);
+
+        SoundHandle play(ClipHandle,PlayParams params);
+        void stop(SoundHandle handle);
+        void set_sound_position(SoundHandle handle, math::vec3 position);
+        bool sound_playing(SoundHandle handle) const;
+        float sound_cursor(SoundHandle handle) const;
+
+        bool play_music(std::span<const byte> file, bool fadeIn=true);
+        void stop_music();
+        void set_music_params(float volume, float pitch);
+        bool music_playing() const;
+        u64 music_length() const;
+        u32 music_sample_rate() const;
+        void seek_music(u64 frame);
+        u64 music_cursor() const;
+
+        ClipHandle load_clip(SoundClip clip);
+        const SoundClip* clip(ClipHandle handle) const;
+
+        void update(Engine &engine, float dt);
+
+    private:
+        struct SysImpl;
+        std::unique_ptr<SysImpl> impl;
+        std::vector<std::unique_ptr<SoundClip>> clips;
+        u32 deviceId;
+    };
+
+    struct AudioEmitter {
+
+        SoundHandle handle;
+
+    };
+
+    namespace scene
+    {
+        void update_emitters(ecs::World& world, AudioSystem& system);
+    }
+
+    constexpr u32 invalid_handle = UINT32_MAX;
+;
+}

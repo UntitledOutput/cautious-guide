@@ -22,7 +22,9 @@ option(ENGINE_SHADER_HOT_RELOAD "Link the shader compiler into non-Release build
 set(ENGINE_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders" CACHE INTERNAL "")
 
 find_package(Stb REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
+
 
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
@@ -51,7 +53,11 @@ target_link_libraries(engine
         engine_net
         formats
         engine_shader_format
+    PRIVATE
+        miniaudio
+        nlohmann_json::nlohmann_json
 )
+
 
 target_compile_definitions(engine PRIVATE
     $<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_OUTPUT_DIR="${ENGINE_SHADER_OUTPUT_DIR}">

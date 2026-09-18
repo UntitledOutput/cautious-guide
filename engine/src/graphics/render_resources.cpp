@@ -78,6 +78,8 @@ RenderMgr::PipelineKey RenderMgr::key_for(ShaderHandle shader, LayoutKind layout
     k.state.wireframe = state.wireframe;
     k.state.decal = state.decal;
     k.depthTest = depthTest;
+    if (state.additive)
+        k.dst = BlendFactor::One;
     k.colors = passFormats.colors;
     k.colorCount = passFormats.colorCount;
     k.depth = passFormats.depth;

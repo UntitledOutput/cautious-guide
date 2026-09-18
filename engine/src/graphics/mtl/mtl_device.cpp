@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "io/logger.hpp"
+
 namespace graphics::mtl
 {
     namespace
@@ -278,13 +280,13 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
     void MtlDevice::select_device(int preference)
     {
         NS::Array* all = MTL::CopyAllDevices();
-        std::printf("[metal] %lu device(s)\n", all ? static_cast<unsigned long>(all->count()) : 0ul);
+        LOG(Info) << string_format("[metal] %lu device(s)", all ? static_cast<unsigned long>(all->count()) : 0ul);;
         MTL::Device* discrete = nullptr;
         MTL::Device* integrated = nullptr;
         for (NS::UInteger i = 0; all && i < all->count(); ++i)
         {
             auto* d = all->object<MTL::Device>(i);
-            std::printf("[metal]   %s: %s, %s memory, read-write textures %s, argument buffers %s\n",
+            LOG(Info) << string_format("[metal]   %s: %s, %s memory, read-write textures %s, argument buffers %sz",
                         ns_string(d->name()).c_str(), d->lowPower() ? "integrated" : "discrete",
                         d->hasUnifiedMemory() ? "unified" : "dedicated", rw_tier_name(d->readWriteTextureSupport()),
                         arg_tier_name(d->argumentBuffersSupport()));
@@ -312,31 +314,31 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
     void MtlDevice::log_caps() const
     {
         const MTL::Size threads = device->maxThreadsPerThreadgroup();
-        std::printf("[metal] using %s (%s)\n", deviceCaps.name.c_str(), device->lowPower() ? "integrated" : "discrete");
-        std::printf("[metal]   unified memory: %s, Mac2 family: %s\n", device->hasUnifiedMemory() ? "yes" : "no",
+        LOG(Debug) << string_format("[metal] using %s (%s)", deviceCaps.name.c_str(), device->lowPower() ? "integrated" : "discrete");
+        LOG(Debug) << string_format("[metal]   unified memory: %s, Mac2 family: %s", device->hasUnifiedMemory() ? "yes" : "no",
                     device->supportsFamily(MTL::GPUFamilyMac2) ? "yes" : "no");
-        std::printf("[metal]   read-write textures: %s, argument buffers: %s\n",
+        LOG(Debug) << string_format("[metal]   read-write textures: %s, argument buffers: %s",
                     rw_tier_name(device->readWriteTextureSupport()), arg_tier_name(device->argumentBuffersSupport()));
-        std::printf("[metal]   max threads per threadgroup: %lux%lux%lu, threadgroup memory: %lu bytes\n",
+        LOG(Debug) << string_format("[metal]   max threads per threadgroup: %lux%lux%lu, threadgroup memory: %lu bytes",
                     static_cast<unsigned long>(threads.width), static_cast<unsigned long>(threads.height),
                     static_cast<unsigned long>(threads.depth),
                     static_cast<unsigned long>(device->maxThreadgroupMemoryLength()));
-        std::printf("[metal]   max buffer: %llu MB, recommended working set: %llu MB\n",
+        LOG(Debug) << string_format("[metal]   max buffer: %llu MB, recommended working set: %llu MB",
                     static_cast<unsigned long long>(device->maxBufferLength() >> 20),
                     static_cast<unsigned long long>(device->recommendedMaxWorkingSetSize() >> 20));
-        std::printf("[metal]   depth24 stencil8: %s, BC textures: %s\n", depth24Stencil8 ? "yes" : "no",
+        LOG(Debug) << string_format("[metal]   depth24 stencil8: %s, BC textures: %s", depth24Stencil8 ? "yes" : "no",
                     device->supportsBCTextureCompression() ? "yes" : "no");
-        std::printf("[metal]   timestamp counters at stage/draw/dispatch/blit boundary: %s/%s/%s/%s\n",
+        LOG(Debug) << string_format("[metal]   timestamp counters at stage/draw/dispatch/blit boundary: %s/%s/%s/%s",
                     device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) ? "yes" : "no",
                     device->supportsCounterSampling(MTL::CounterSamplingPointAtDrawBoundary) ? "yes" : "no",
                     device->supportsCounterSampling(MTL::CounterSamplingPointAtDispatchBoundary) ? "yes" : "no",
                     device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary) ? "yes" : "no");
-        std::printf("[metal]   read_write formats: %s\n",
+        LOG(Debug) << string_format("[metal]   read_write formats: %s",
                     readWriteTier2 ? "R32Float R32Uint R32Sint RGBA32Float RGBA32Uint RGBA32Sint RGBA16Float "
                                      "RGBA16Uint RGBA16Sint RGBA8Unorm RGBA8Uint RGBA8Sint R16Float R16Uint R16Sint "
                                      "R8Unorm R8Uint R8Sint"
                                    : "R32Float R32Uint R32Sint");
-        std::printf("[metal]   paint texture: r32ui read_write (works on every tier)\n");
+        LOG(Debug) << string_format("[metal]   paint texture: r32ui read_write (works on every tier)");;
     }
 
     void MtlDevice::create_swapchain(const rhi::DeviceDesc& desc)
@@ -622,7 +624,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         {
             reflection = {};
             if (!warnedShaders)
-                std::fprintf(stderr, "[metal] the Metal backend only takes MSL from the shader pipeline\n");
+                LOG(Error) << string_format("[metal] the Metal backend only takes MSL from the shader pipeline");
             warnedShaders = true;
             return {};
         }
@@ -645,7 +647,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             {
                 release();
                 throw std::runtime_error(
-                    std::format("[metal] {} {} stage failed to compile:\n{}", desc.label ? desc.label : "shader",
+                    std::format("[metal] {} {} stage failed to compile:{}", desc.label ? desc.label : "shader",
                                 stage.stage == rhi::ShaderStage::Vertex     ? "vertex"
                                 : stage.stage == rhi::ShaderStage::Fragment ? "fragment"
                                                                             : "compute",
@@ -851,7 +853,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         d->release();
         if (!timestampBuffer)
         {
-            std::fprintf(stderr, "[metal] timestamp counters unavailable: %s\n",
+            std::fprintf(stderr, "[metal] timestamp counters unavailable: %s",
                          error ? ns_string(error->localizedDescription()).c_str() : "unknown error");
             return;
         }
@@ -1002,7 +1004,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         d->release();
         if (!p.state)
         {
-            std::fprintf(stderr, "[metal] pipeline %s failed: %s\n", desc.label ? desc.label : "",
+            std::fprintf(stderr, "[metal] pipeline %s failed: %s", desc.label ? desc.label : "",
                          error ? ns_string(error->localizedDescription()).c_str() : "unknown error");
             return {};
         }

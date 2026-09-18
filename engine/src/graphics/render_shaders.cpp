@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "io/logger.hpp"
+
 using namespace graphics;
 
 bool RenderMgr::build_shader(const shaderc::Program& program, bool compute, GpuShader& out, std::string* error)
@@ -167,7 +169,7 @@ void RenderMgr::update_shaders(float dt)
                                           [&](const ShaderError& s) { return s.program == e.program.name; });
                             if (!ok)
                             {
-                                std::fprintf(stderr, "[shader] %s reload failed, keeping the old one:\n%s\n",
+                                std::fprintf(stderr, "[shader] %s reload failed, keeping the old one:\n%s",
                                              e.program.name.c_str(), log.c_str());
                                 shaderErrors.push_back({e.program.name, log});
                                 return;
@@ -178,6 +180,6 @@ void RenderMgr::update_shaders(float dt)
                                 install_shader(e.handle, std::move(built));
                             e.program = fresh;
                             e.files = ShaderWatcher::stamps(fresh);
-                            std::printf("[shader] reloaded %s\n", fresh.name.c_str());
+                            LOG(Info) << string_format("[shader] reloaded %s", fresh.name.c_str());;
                         });
 }

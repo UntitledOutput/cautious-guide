@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "io/logger.hpp"
+
 #ifdef _MSC_VER
 #pragma warning(push, 0)
 #endif
@@ -73,11 +75,11 @@ namespace graphics
                     for (const auto& f : frames)
                         GifWriteFrame(&writer, f.data(), uint32_t(w), uint32_t(h), uint32_t(d));
                     GifEnd(&writer);
-                    std::fprintf(stderr, "[gif] saved %s (%zu frames)\n", path.c_str(), frames.size());
+                    LOG(Error) << string_format("[gif] saved %s (%zu frames)", path.c_str(), frames.size());
                 }
                 else
                 {
-                    std::fprintf(stderr, "[gif] failed to open %s\n", path.c_str());
+                    LOG(Error) << string_format("[gif] failed to open %s", path.c_str());
                 }
                 done->store(true);
             });

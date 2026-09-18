@@ -514,7 +514,7 @@ void RenderMgr::flush()
         const Material& material = materials[dc.material];
         const GpuShader& shader = shaders[material.shader];
         const rhi::PipelineId pso =
-            pipeline(key_for(material.shader, LayoutKind::Mesh, mesh.fmt, material.state, true));
+            pipeline(key_for(material.shader, LayoutKind::Mesh, mesh.fmt, material.state, !material.state.noDepthTest));
         if (!pso)
             continue;
         if (pso != curPipeline)

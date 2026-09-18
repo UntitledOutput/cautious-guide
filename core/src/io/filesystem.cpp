@@ -11,13 +11,15 @@
 #include <string>
 #include <vector>
 
+#include "io/logger.hpp"
+
 using namespace filesys;
 
 FilesystemOperator::FilesystemOperator(FilesystemConfiguration&& cfg)
     : _cfg(std::move(cfg))
     , file_operators(std::move(_cfg.fileOperators))
 {
-    std::cout << "Current working directory: " << std::filesystem::current_path() << std::endl;
+    LOG(Debug) << "Current working directory: " << std::filesystem::current_path();
 }
 
 void FilesystemOperator::set_local_path(std::string directory) { _cfg.localPath = directory; }

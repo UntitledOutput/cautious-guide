@@ -1,7 +1,7 @@
 #version 450 core
 layout(local_size_x = 64) in;
 
-struct Particle    { vec4 positionLife; vec4 velocitySize; vec4 color; };
+struct Particle    { vec4 positionLife; vec4 velocitySize; vec4 color; vec4 extra; };
 struct EmitRequest { vec4 positionStart; vec4 velocitySpread; vec4 color; };
 
 layout(std430) readonly  buffer EmitRequests { EmitRequest requests[]; };
@@ -33,5 +33,5 @@ void main()
     vec3 vel = r.velocitySpread.xyz + dir * r.velocitySpread.w * rand(s);
     float life = lifetime * mix(0.75, 1.0, rand(s));
 
-    particles[(head + i) % capacity] = Particle(vec4(r.positionStart.xyz, life), vec4(vel, size), r.color);
+    particles[(head + i) % capacity] = Particle(vec4(r.positionStart.xyz, life), vec4(vel, size), r.color, vec4(0.0));
 }
