@@ -82,7 +82,6 @@ static void release(Voice& v) {
 }
 
 audio::AudioSystem::AudioSystem(): impl(std::make_unique<SysImpl>()) {
-
     ma_engine_config cfg = ma_engine_config_init();
     cfg.noDevice = MA_TRUE;
     cfg.channels = 2;
@@ -97,7 +96,7 @@ audio::AudioSystem::AudioSystem(): impl(std::make_unique<SysImpl>()) {
 
     SDL_AudioSpec desiredSpec = {};
     desiredSpec.freq = 48000;
-    desiredSpec.format = AUDIO_F32; // Matches miniaudio's default ma_format_f32
+    desiredSpec.format = AUDIO_F32;
     desiredSpec.channels = 2;
     desiredSpec.samples = 1024;
     desiredSpec.callback = sdl_audio_callback;
@@ -109,9 +108,7 @@ audio::AudioSystem::AudioSystem(): impl(std::make_unique<SysImpl>()) {
 
     for (int i = 1; i < (int)SoundGroup::Count; ++i) {
         ma_sound_group_set_volume(&impl->groups[i],0.5f);
-
     }
-
 }
 
 audio::AudioSystem::~AudioSystem() {
@@ -203,8 +200,6 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
 
     return {(u32)slot, _voice.generation};
 }
-
-
 
 void audio::AudioSystem::stop(SoundHandle h) {
     if (h.index >= impl->voices.size()) return;
@@ -304,7 +299,6 @@ audio::ClipHandle audio::AudioSystem::load_clip(SoundClip clip) {
 }
 
 void audio::AudioSystem::update(Engine& engine, float dt) {
-
     const float fade = std::max(musicFadingTime, 1e-3f);
 
     MusicDeck& music = impl->music();

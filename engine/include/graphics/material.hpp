@@ -3,7 +3,10 @@
 #include "graphics/render_state.hpp"
 #include "graphics/rhi/rhi_types.hpp"
 
+#include <cstring>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -11,6 +14,15 @@
 namespace graphics
 {
     class RenderMgr;
+
+    struct StringHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
+    };
+
+    template <typename T>
+    using StringMap = std::unordered_map<std::string, T, StringHash, std::equal_to<>>;
 
     struct ShaderParamInfo
     {
@@ -31,10 +43,10 @@ namespace graphics
 
     struct ShaderLayout
     {
-        std::unordered_map<std::string, ShaderParamInfo> params;
-        std::unordered_map<std::string, u32> samplers;
-        std::unordered_map<std::string, u32> images;
-        std::unordered_map<std::string, u32> storageBlocks;
+        StringMap<ShaderParamInfo> params;
+        StringMap<u32> samplers;
+        StringMap<u32> images;
+        StringMap<u32> storageBlocks;
         std::vector<TextureBinding> textureBindings;
         std::vector<std::pair<std::string, u32>> samplerBindings;
         u32 blockSize = 0;
@@ -74,6 +86,7 @@ namespace graphics
         std::vector<byte> params;
         std::vector<u32> textures;
         u32 gpuOffset;
+        u32 storage = no_slot;
         bool dirty = true;
         bool alive = true;
     };

@@ -41,10 +41,12 @@ namespace graphics
         std::unordered_map<std::string, TextureHandle> textureByName;
         std::vector<MeshHandle> meshHandles;
         std::vector<TextureHandle> ownedTextures;
+        std::vector<BufferHandle> ownedBuffers;
         bool released = false;
     };
 
     using MaterialResolver = std::function<MaterialHandle(const MaterialData&, std::span<const TextureHandle>)>;
+    using UploadHook = std::function<void(const std::string& key, const ModelData&, ModelAsset&)>;
 
     struct ModelCacheSettings
     {
@@ -59,6 +61,7 @@ namespace graphics
         void add_loader(std::unique_ptr<ModelLoader> loader) { loaders.push_back(std::move(loader)); }
 
         void set_material_resolver(MaterialResolver r) { resolver = std::move(r); }
+        void set_upload_hook(UploadHook h) { uploadHook = std::move(h); }
 
         ModelHandle load(const std::string& path);
         ModelHandle load(std::string key, std::span<const byte> data, std::string ext);
@@ -77,11 +80,12 @@ namespace graphics
     private:
         ModelData read(const std::string& path);
         ModelData read(std::span<const byte> data, std::string ext);
-        ModelAsset upload(const ModelData& data);
+        ModelAsset upload(const std::string& key, const ModelData& data);
 
         RenderMgr& renderer;
         filesys::FilesystemOperator& fs;
         MaterialResolver resolver;
+        UploadHook uploadHook;
         std::vector<std::unique_ptr<ModelLoader>> loaders;
         std::vector<ModelAsset> assets;
         std::unordered_map<std::string, ModelHandle> byPath;

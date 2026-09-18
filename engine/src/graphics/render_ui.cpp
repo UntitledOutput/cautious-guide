@@ -56,7 +56,7 @@ void RenderMgr::render_ui(const FrameData& fd)
     std::vector<byte> params(layout.blockSize, 0);
     const auto set = [&](std::string_view name, const auto& value)
     {
-        const auto it = layout.params.find(std::string(name));
+        const auto it = layout.params.find(name);
         if (it != layout.params.end() && sizeof(value) <= it->second.size)
             std::memcpy(params.data() + it->second.offset, &value, sizeof(value));
     };

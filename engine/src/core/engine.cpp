@@ -81,8 +81,8 @@ Engine::~Engine() = default;
 
 int Engine::start(GameCtrl& game)
 {
-    game.on_init(*this);
     this->_game = &game;
+    game.on_init(*this);
 
     const double tick_step = 1.0 / _cfg.tick_rate;
     const double frequency = double(SDL_GetPerformanceFrequency());
@@ -95,7 +95,7 @@ int Engine::start(GameCtrl& game)
     const char* backendName = _renderMgr->backend() == graphics::rhi::Backend::Metal ? "Metal" : "OpenGL";
     profiler.note("renderer", _renderMgr->device_name());
     profiler.note("backend", backendName);
-    LOG(Info) << string_format("GPU: %s (%s)z", _renderMgr->device_name().c_str(), backendName);;
+    LOG(Info) << string_format("GPU: %s (%s)", _renderMgr->device_name().c_str(), backendName);
     profiler.note("tick_rate", std::to_string(_cfg.tick_rate));
 #ifdef NDEBUG
     profiler.note("build", "release");

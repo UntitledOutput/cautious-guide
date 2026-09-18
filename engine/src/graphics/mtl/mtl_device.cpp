@@ -256,7 +256,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             state->release();
         if (timestampBuffer)
             timestampBuffer->release();
-        for (MTL::Resource* r : std::initializer_list<MTL::Resource*>{emptyBuffer, emptyTexture, emptyCube})
+        for (MTL::Resource* r : std::initializer_list<MTL::Resource*>{emptyBuffer, emptyTexture, emptyCube, emptyArray})
             if (r)
                 r->release();
         for (auto& [format, p] : blitPipelines)
@@ -286,7 +286,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         for (NS::UInteger i = 0; all && i < all->count(); ++i)
         {
             auto* d = all->object<MTL::Device>(i);
-            LOG(Info) << string_format("[metal]   %s: %s, %s memory, read-write textures %s, argument buffers %sz",
+            LOG(Info) << string_format("[metal]   %s: %s, %s memory, read-write textures %s, argument buffers %s",
                         ns_string(d->name()).c_str(), d->lowPower() ? "integrated" : "discrete",
                         d->hasUnifiedMemory() ? "unified" : "dedicated", rw_tier_name(d->readWriteTextureSupport()),
                         arg_tier_name(d->argumentBuffersSupport()));
@@ -509,7 +509,11 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         t.mips = std::max<u32>(desc.mipLevels, 1);
 
         MTL::TextureDescriptor* d = MTL::TextureDescriptor::alloc()->init();
-        d->setTextureType(desc.type == rhi::TextureType::Cube ? MTL::TextureTypeCube : MTL::TextureType2D);
+        d->setTextureType(desc.type == rhi::TextureType::Cube         ? MTL::TextureTypeCube
+                          : desc.type == rhi::TextureType::Tex2DArray ? MTL::TextureType2DArray
+                                                                       : MTL::TextureType2D);
+        if (desc.type == rhi::TextureType::Tex2DArray)
+            d->setArrayLength(std::max<u32>(desc.layers, 1));
         d->setPixelFormat(t.native);
         d->setWidth(t.width);
         d->setHeight(t.height);
@@ -640,6 +644,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         {
             NS::Error* error = nullptr;
             MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
+            if (desc.preciseMath)
+                options->setFastMathEnabled(false);
             MTL::Library* library =
                 device->newLibrary(NS::String::string(stage.code.c_str(), NS::UTF8StringEncoding), options, &error);
             options->release();
@@ -820,6 +826,13 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         emptyCube = device->newTexture(c);
         for (NS::UInteger f = 0; f < 6; ++f)
             emptyCube->replaceRegion(MTL::Region(0, 0, 1, 1), 0, f, &pixel, 4, 4);
+        MTL::TextureDescriptor* a = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA8Unorm, 1, 1, false);
+        a->setTextureType(MTL::TextureType2DArray);
+        a->setArrayLength(1);
+        a->setUsage(MTL::TextureUsageShaderRead);
+        a->setStorageMode(MTL::StorageModeManaged);
+        emptyArray = device->newTexture(a);
+        emptyArray->replaceRegion(MTL::Region(0, 0, 1, 1), 0, 0, &pixel, 4, 4);
     }
 
     namespace

@@ -363,6 +363,11 @@ void RenderMgr::bind_frame(const ShaderLayout& layout, const FrameData& fd)
         cmd.bind_uniform_buffer(layout.sceneSlot, fd.scene.buffer, fd.scene.offset, sizeof(SceneLighting));
     if (layout.jointSlot != no_slot && fd.jointBytes)
         cmd.bind_storage_buffer(layout.jointSlot, fd.joints.buffer, fd.joints.offset, fd.jointBytes);
+    if (!globalStorage.empty())
+        for (const auto& [name, slot] : layout.storageBlocks)
+            if (const auto it = globalStorage.find(name);
+                it != globalStorage.end() && it->second < buffers.size() && buffers[it->second].id)
+                cmd.bind_storage_buffer(slot, buffers[it->second].id, 0, 0);
 }
 
 void RenderMgr::flush()
@@ -544,10 +549,11 @@ void RenderMgr::flush()
             cmd.bind_uniform_buffer(shader.layout.objectSlot, fd.objects.buffer,
                                     fd.objects.offset + std::uint64_t(i) * fd.objectStride, sizeof(ObjectData));
 
-        if (dc.instanceBuffer != invalid_handle && shader.layout.instanceSlot != no_slot &&
-            buffers[dc.instanceBuffer].id != curInstances)
+        const BufferHandle instances = dc.instanceBuffer != invalid_handle ? dc.instanceBuffer : material.storage;
+        if (instances != invalid_handle && instances < buffers.size() && shader.layout.instanceSlot != no_slot &&
+            buffers[instances].id != curInstances)
         {
-            curInstances = buffers[dc.instanceBuffer].id;
+            curInstances = buffers[instances].id;
             cmd.bind_storage_buffer(shader.layout.instanceSlot, curInstances, 0, 0);
         }
 
@@ -638,6 +644,11 @@ bool RenderMgr::frame_complete(std::uint64_t serial)
     if (serial >= device->frame_serial())
         return false;
     return device->completed_serial() >= serial;
+}
+
+bool RenderMgr::has_global_texture(std::string_view sampler) const
+{
+    return globalTextures.contains(std::string(sampler));
 }
 
 TextureHandle RenderMgr::default_texture(std::string_view sampler) const

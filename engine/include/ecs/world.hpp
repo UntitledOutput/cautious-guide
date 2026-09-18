@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -20,6 +21,7 @@ namespace ecs
         World& operator=(const World&) = delete;
 
         Entity create();
+        Entity create(std::string name);
 
         void destroy(Entity e);
         bool alive(Entity e) const;
@@ -55,6 +57,23 @@ namespace ecs
         }
 
         size_t alive_count() const { return generations.size() - freeList.size(); }
+
+        template <typename Fn>
+        void each_alive(Fn&& fn) const
+        {
+            if (freeList.empty())
+            {
+                for (u32 i = 0; i < generations.size(); ++i)
+                    fn(Entity{i, generations[i], serial});
+                return;
+            }
+            std::vector<bool> dead(generations.size(), false);
+            for (u32 i : freeList)
+                dead[i] = true;
+            for (u32 i = 0; i < generations.size(); ++i)
+                if (!dead[i])
+                    fn(Entity{i, generations[i], serial});
+        }
 
         template <typename T>
         void on_remove(std::function<void(Entity, T&)> fn)

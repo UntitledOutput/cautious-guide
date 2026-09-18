@@ -1,10 +1,13 @@
 #include "graphics/model.hpp"
 
 #include "io/filesystem.hpp"
+#include "io/logger.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <limits>
+#include <unordered_map>
 #include <filesystem>
 #include <span>
 #include <stdexcept>
@@ -114,7 +117,7 @@ ModelHandle ModelCache::load(const std::string& path)
     if (!resolver)
         throw std::runtime_error("set a material resolver before loading models");
 
-    assets.push_back(upload(read(key)));
+    assets.push_back(upload(key, read(key)));
     const ModelHandle h = ModelHandle(assets.size() - 1);
     byPath.emplace(key, h);
     settings = {};
@@ -129,7 +132,7 @@ ModelHandle ModelCache::load(std::string key, std::span<const byte> data, std::s
     if (auto it = byPath.find(key); it != byPath.end())
         return it->second;
 
-    assets.push_back(upload(read(data, ext)));
+    assets.push_back(upload(key, read(data, ext)));
     const ModelHandle h = ModelHandle(assets.size() - 1);
     byPath.emplace(key, h);
     settings = {};
@@ -144,7 +147,7 @@ ModelHandle ModelCache::generate(std::string key, const ModelData& data)
     if (auto it = byPath.find(key); it != byPath.end())
         return it->second;
 
-    assets.push_back(upload(data));
+    assets.push_back(upload(key, data));
     const ModelHandle h = ModelHandle(assets.size() - 1);
     byPath.emplace(key, h);
     settings = {};
@@ -193,7 +196,7 @@ ModelData ModelCache::read(std::span<const byte> data, std::string ext)
     throw std::runtime_error("no model loader for " + ext);
 }
 
-ModelAsset ModelCache::upload(const ModelData& data)
+ModelAsset ModelCache::upload(const std::string& key, const ModelData& data)
 {
     for (size_t i = 0; i < data.nodes.size(); ++i)
     {
@@ -286,6 +289,8 @@ ModelAsset ModelCache::upload(const ModelData& data)
 
     if (settings.keepCollisionGeometry)
         asset.collision = build_collision_geometry(data, asset.restWorld);
+    if (uploadHook)
+        uploadHook(key, data, asset);
     return asset;
 }
 
@@ -299,6 +304,8 @@ void ModelCache::release(ModelHandle h)
         renderer.destroy_material(m);
     for (MeshHandle m : asset.meshHandles)
         renderer.destroy_mesh(m);
+    for (BufferHandle b : asset.ownedBuffers)
+        renderer.destroy_buffer(b);
 
     for (TextureHandle t : asset.ownedTextures)
     {
@@ -347,23 +354,16 @@ namespace
                     const float w0 = ((b.x - px) * (c.y - py) - (c.x - px) * (b.y - py)) / area;
                     const float w1 = ((c.x - px) * (a.y - py) - (a.x - px) * (c.y - py)) / area;
                     if (w0 >= 0.0f && w1 >= 0.0f && w0 + w1 <= 1.0f)
-                        texel(size_t(y) * size_t(grid) + size_t(x));
+                        texel(size_t(y) * size_t(grid) + size_t(x), t / 3);
                 }
         }
-    }
-
-    float triangle_area(math::vec3 a, math::vec3 b, math::vec3 c) { return 0.5f * math::length(math::cross(b - a, c - a)); }
-
-    float uv_area(math::vec2 a, math::vec2 b, math::vec2 c)
-    {
-        return 0.5f * std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
     }
 
     struct PaintRect
     {
         size_t mesh = 0;
         math::vec2 lo{}, hi{};
-        float density = 1.0f;
+        int facing = 4;
         float w = 0.0f, h = 0.0f;
         math::vec2 origin{};
     };
@@ -390,84 +390,211 @@ namespace
     }
 }
 
+namespace
+{
+    int paint_facing(math::vec3 n)
+    {
+        const float ax = std::fabs(n.x), ay = std::fabs(n.y), az = std::fabs(n.z);
+        if (ay >= ax && ay >= az)
+            return n.y >= 0.0f ? 4 : 5;
+        if (ax >= az)
+            return n.x >= 0.0f ? 0 : 1;
+        return n.z >= 0.0f ? 2 : 3;
+    }
+
+    math::vec2 paint_project(math::vec3 p, int facing)
+    {
+        if (facing >= 4)
+            return {p.x, p.z};
+        return facing < 2 ? math::vec2{p.z, p.y} : math::vec2{p.x, p.y};
+    }
+}
+
 bool graphics::generate_paint_uvs(ModelData& data)
 {
-    constexpr int grid = 256;
-    constexpr float pad = 0.004f;
-    std::vector<int> owner(size_t(grid) * grid, -1);
+    constexpr int grid = 512;
+    constexpr float pad = 0.003f;
+    std::vector<int> owner(size_t(grid) * grid, -1), local(size_t(grid) * grid, -1);
     size_t covered = 0, shared = 0;
     for (size_t mi = 0; mi < data.meshes.size(); ++mi)
     {
         const MeshData& mesh = data.meshes[mi];
         if (mesh.uvs[1].size() != mesh.positions.size())
             continue;
+        std::fill(local.begin(), local.end(), -1);
+        size_t own = 0, self = 0;
         raster_uv_triangles(mesh, grid,
-                            [&](size_t i)
+                            [&](size_t i, size_t t)
                             {
-                                ++covered;
+                                ++own;
+                                if (local[i] >= 0 && local[i] != int(t))
+                                    ++self;
+                                local[i] = int(t);
                                 if (owner[i] >= 0 && owner[i] != int(mi))
                                     ++shared;
-                                else
-                                    owner[i] = int(mi);
+                                owner[i] = int(mi);
                             });
+        covered += own;
+        shared += self;
     }
     if (covered == 0 || shared * 50 < covered)
         return false;
 
+    constexpr float cell = 128.0f, slab = 8.0f;
+    constexpr float paint_map_extent = 1000.0f;
+    constexpr int outside = INT32_MAX;
+    struct MeshCharts
+    {
+        std::vector<int> chartOfTri;
+    };
+    std::vector<MeshCharts> charts(data.meshes.size());
     std::vector<PaintRect> rects;
+    std::unordered_map<u64, int> rectOf;
     for (size_t mi = 0; mi < data.meshes.size(); ++mi)
     {
         const MeshData& mesh = data.meshes[mi];
-        const auto& uv = mesh.uvs[1];
-        if (uv.size() != mesh.positions.size() || uv.empty())
+        const size_t tris = mesh.indices.size() / 3;
+        if (tris == 0 || mesh.uvs[1].size() != mesh.positions.size())
             continue;
-        PaintRect r;
-        r.mesh = mi;
-        r.lo = uv[0];
-        r.hi = uv[0];
-        for (const math::vec2& p : uv)
+        MeshCharts& mc = charts[mi];
+        mc.chartOfTri.resize(tris);
+        bool wall = false;
+        if (mesh.material < data.materials.size())
+            if (const auto it = data.materials[mesh.material].params.find("engine_wall_paintable");
+                it != data.materials[mesh.material].params.end())
+                if (const int* v = std::get_if<int>(&it->second))
+                    wall = *v != 0;
+        for (size_t t = 0; t < tris; ++t)
         {
-            r.lo = {std::min(r.lo.x, p.x), std::min(r.lo.y, p.y)};
-            r.hi = {std::max(r.hi.x, p.x), std::max(r.hi.y, p.y)};
+            const math::vec3 a = mesh.positions[mesh.indices[t * 3]], b = mesh.positions[mesh.indices[t * 3 + 1]],
+                             c = mesh.positions[mesh.indices[t * 3 + 2]];
+            const math::vec3 centre = (a + b + c) * (1.0f / 3.0f);
+            if (std::fabs(centre.x) > paint_map_extent || std::fabs(centre.z) > paint_map_extent)
+            {
+                mc.chartOfTri[t] = outside;
+                continue;
+            }
+            const int facing = paint_facing(math::cross(b - a, c - a));
+            if (facing == 5 || (facing < 4 && !wall))
+            {
+                mc.chartOfTri[t] = outside;
+                continue;
+            }
+            const math::vec2 p = paint_project(centre, facing);
+            const float depth = facing < 2 ? centre.x : centre.z;
+            const auto q = [](float v, float step) { return u64(u32(i32(std::floor(v / step)) + 0x8000) & 0xFFFFu); };
+            const u64 key = facing == 4 ? u64(4) << 48 : u64(facing) << 48 | q(p.x, cell) << 32 | q(p.y, cell) << 16 | q(depth, slab);
+            const auto [it, fresh] = rectOf.try_emplace(key, int(rects.size()));
+            if (fresh)
+            {
+                PaintRect r;
+                r.mesh = mi;
+                r.facing = facing;
+                r.lo = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+                r.hi = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+                rects.push_back(r);
+            }
+            mc.chartOfTri[t] = it->second;
+            PaintRect& r = rects[size_t(it->second)];
+            for (const math::vec3& v : {a, b, c})
+            {
+                const math::vec2 uv = paint_project(v, facing);
+                r.lo = {std::min(r.lo.x, uv.x), std::min(r.lo.y, uv.y)};
+                r.hi = {std::max(r.hi.x, uv.x), std::max(r.hi.y, uv.y)};
+            }
         }
-        float world = 0.0f, flat = 0.0f;
-        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
-        {
-            const u32 a = mesh.indices[t], b = mesh.indices[t + 1], c = mesh.indices[t + 2];
-            world += triangle_area(mesh.positions[a], mesh.positions[b], mesh.positions[c]);
-            flat += uv_area(uv[a], uv[b], uv[c]);
-        }
-        r.density = flat > 1e-12f ? std::sqrt(world / flat) : 1.0f;
-        r.w = std::max(r.hi.x - r.lo.x, 1e-4f) * r.density;
-        r.h = std::max(r.hi.y - r.lo.y, 1e-4f) * r.density;
-        rects.push_back(r);
     }
     if (rects.empty())
         return false;
+    for (PaintRect& r : rects)
+    {
+        r.w = std::max(r.hi.x - r.lo.x, 1e-4f);
+        r.h = std::max(r.hi.y - r.lo.y, 1e-4f);
+    }
 
-    std::sort(rects.begin(), rects.end(), [](const PaintRect& a, const PaintRect& b) { return a.h > b.h; });
+    std::vector<size_t> order(rects.size());
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return rects[a].h > rects[b].h; });
+    std::vector<PaintRect> sorted;
+    sorted.reserve(rects.size());
+    for (size_t i : order)
+        sorted.push_back(rects[i]);
     float lo = 0.0f, hi = 0.0f;
-    for (const PaintRect& r : rects)
+    for (const PaintRect& r : sorted)
         hi = std::max(hi, 1.0f / std::max(r.w, r.h));
     for (int i = 0; i < 40; ++i)
     {
         const float mid = (lo + hi) * 0.5f;
-        if (shelf_pack(rects, mid, pad))
+        if (shelf_pack(sorted, mid, pad))
             lo = mid;
         else
             hi = mid;
     }
-    shelf_pack(rects, lo, pad);
+    shelf_pack(sorted, lo, pad);
+    for (size_t i = 0; i < order.size(); ++i)
+        rects[order[i]].origin = sorted[i].origin;
 
-    for (const PaintRect& r : rects)
+    for (size_t mi = 0; mi < data.meshes.size(); ++mi)
     {
-        MeshData& mesh = data.meshes[r.mesh];
-        const float k = r.density * lo;
+        MeshData& mesh = data.meshes[mi];
+        const MeshCharts& mc = charts[mi];
+        if (mc.chartOfTri.empty())
+            continue;
+        const size_t n = mesh.positions.size();
+        std::vector<int> chartOfVert(n, -1);
+        std::unordered_map<u64, u32> copies;
+        const auto copy_vertex = [&](u32 v)
+        {
+            const auto dup = [&](auto& attr)
+            {
+                if (attr.size() == n || attr.size() > n)
+                    attr.push_back(attr[v]);
+            };
+            dup(mesh.positions);
+            dup(mesh.normals);
+            dup(mesh.tangents);
+            for (auto& uv : mesh.uvs)
+                dup(uv);
+            dup(mesh.colors);
+            dup(mesh.joints);
+            dup(mesh.weights);
+            return u32(mesh.positions.size() - 1);
+        };
+        std::vector<int> chartOfOut;
+        for (size_t t = 0; t < mc.chartOfTri.size(); ++t)
+        {
+            const int chart = mc.chartOfTri[t];
+            for (int k = 0; k < 3; ++k)
+            {
+                u32& v = mesh.indices[t * 3 + k];
+                if (chartOfVert[v] < 0 || chartOfVert[v] == chart)
+                {
+                    chartOfVert[v] = chart;
+                    continue;
+                }
+                const u64 key = u64(v) << 32 | u32(chart);
+                auto it = copies.find(key);
+                if (it == copies.end())
+                {
+                    it = copies.emplace(key, copy_vertex(v)).first;
+                    chartOfVert.push_back(chart);
+                }
+                v = it->second;
+            }
+        }
         auto& out = mesh.uvs[paint_uv_set];
-        out.resize(mesh.uvs[1].size());
-        for (size_t i = 0; i < out.size(); ++i)
-            out[i] = r.origin + (mesh.uvs[1][i] - r.lo) * k;
+        out.assign(mesh.positions.size(), math::vec2{0.0f, 0.0f});
+        for (size_t v = 0; v < out.size(); ++v)
+            if (chartOfVert[v] == outside)
+                out[v] = {-1.0f, -1.0f};
+            else if (chartOfVert[v] >= 0)
+            {
+                const PaintRect& r = rects[size_t(chartOfVert[v])];
+                out[v] = r.origin + (paint_project(mesh.positions[v], r.facing) - r.lo) * lo;
+            }
     }
+    LOG(Debug) << "paint uvs: " << rects.size() << " charts, " << lo << " uv per unit";
     return true;
 }
 

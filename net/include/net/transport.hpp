@@ -10,7 +10,6 @@ struct _ENetHost;
 struct _ENetPeer;
 
 namespace net {
-
     enum NetworkTransportState {
         Disconnected = 0,
         Connecting = 1,
@@ -24,8 +23,8 @@ namespace net {
         NetworkTransport(const NetworkTransport&) = delete;
         NetworkTransport& operator=(const NetworkTransport&) = delete;
 
-        void start(u16 port, size_t maxPeers, const std::string& host = {}); // for servers
-        void connect(const std::string& address); // for clients
+        void start(u16 port, size_t maxPeers, const std::string& host = {});
+        void connect(const std::string& address);
         void shutdown();
 
         void poll(std::vector<Event> &out, u32 timeoutMs = 0);
@@ -40,12 +39,10 @@ namespace net {
     private:
         NetworkTransportState _state = Disconnected;
 
-
         _ENetHost* client = nullptr;
         _ENetPeer* peer = nullptr;
 
         std::unordered_map<PeerId, _ENetPeer*> peers;
         PeerId nextPeerId = 1;
     };
-
 }

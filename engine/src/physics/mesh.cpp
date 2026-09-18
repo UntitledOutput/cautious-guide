@@ -365,6 +365,21 @@ namespace graphics
 
                 for (const math::vec3& p : mesh.positions)
                     geo->positions.push_back(math::transform_point(m, p));
+                const math::vec3 ax{m[0].x, m[0].y, m[0].z}, ay{m[1].x, m[1].y, m[1].z}, az{m[2].x, m[2].y, m[2].z};
+                const math::vec3 cx = math::cross(ay, az), cy = math::cross(az, ax), cz = math::cross(ax, ay);
+                const bool hasNormals = mesh.normals.size() == mesh.positions.size();
+                for (size_t i = 0; i < mesh.positions.size(); ++i)
+                {
+                    math::vec3 n{};
+                    if (hasNormals)
+                    {
+                        const math::vec3& v = mesh.normals[i];
+                        n = cx * v.x + cy * v.y + cz * v.z;
+                        if (const float len = math::length(n); len > 0.0f)
+                            n = n * ((mirrored ? -1.0f : 1.0f) / len);
+                    }
+                    geo->normals.push_back(n);
+                }
 
                 for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
                 {
@@ -379,6 +394,13 @@ namespace graphics
                 const bool hasUv = paint.size() == mesh.positions.size();
                 for (size_t i = 0; i < mesh.positions.size(); ++i)
                     geo->uv1.push_back(hasUv ? paint[i] : math::vec2{-1.0f, -1.0f});
+                u8 wall = 0;
+                if (mesh.material < data.materials.size())
+                    if (const auto it = data.materials[mesh.material].params.find("engine_wall_paintable");
+                        it != data.materials[mesh.material].params.end())
+                        if (const int* v = std::get_if<int>(&it->second))
+                            wall = *v != 0;
+                geo->wallPaintable.insert(geo->wallPaintable.end(), mesh.positions.size(), wall);
             }
         }
         return geo;

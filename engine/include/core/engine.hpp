@@ -118,5 +118,5 @@ private:
     float _frame_time = 0;
     bool _running = true;
 
-    GameCtrl* _game;
+    GameCtrl* _game = nullptr;
 };

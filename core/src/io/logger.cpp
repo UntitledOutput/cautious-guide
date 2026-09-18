@@ -26,8 +26,10 @@ Logger::~Logger() {
     std::lock_guard<std::mutex> lock(getMutex());
     std::ostream& out = (level_ == LogLevel::Error) ? std::cerr : std::cout;
     out << buffer_.str();
+    out.flush();
 
     log_file << buffer_.str();
+    log_file.flush();
 }
 
 void Logger::setMinLevel(LogLevel level) { minLevel_ = level; }

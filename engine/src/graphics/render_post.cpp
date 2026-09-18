@@ -23,7 +23,7 @@ namespace
         template <typename T>
         void set(std::string_view name, const T& value)
         {
-            const auto it = layout.params.find(std::string(name));
+            const auto it = layout.params.find(name);
             if (it == layout.params.end() || sizeof(T) > it->second.size)
                 return;
             std::memcpy(data.data() + it->second.offset, &value, sizeof(T));

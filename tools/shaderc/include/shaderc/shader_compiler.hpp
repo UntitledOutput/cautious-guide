@@ -12,6 +12,7 @@ namespace shaderc
     {
         std::string name;
         std::map<Stage, std::string> stages;
+        std::map<Stage, std::string> texts;
     };
 
     bool read_manifest(const std::string& manifestPath, const std::string& sourceDir, std::vector<ProgramSpec>& out,

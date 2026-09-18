@@ -96,6 +96,8 @@ namespace graphics
         rhi::ShaderDesc d;
         const bool metal = backend == rhi::Backend::Metal;
         d.kind = metal ? rhi::ShaderCodeKind::Msl : rhi::ShaderCodeKind::Glsl;
+        d.label = p.name.c_str();
+        d.preciseMath = shaderc::requires_precise_math(p.name);
         for (const shaderc::StageOutput& s : p.stages)
             d.stages.push_back({stage(s.stage), metal ? s.msl : s.glsl, metal ? s.mslEntry : std::string("main")});
         return d;
@@ -132,7 +134,9 @@ namespace graphics
             else if (res.kind == "texture")
             {
                 b.kind = rhi::BindingKind::Texture;
-                b.textureType = res.dim == "cube" ? rhi::TextureType::Cube : rhi::TextureType::Tex2D;
+                b.textureType = res.dim == "cube"      ? rhi::TextureType::Cube
+                                : res.dim == "2darray" ? rhi::TextureType::Tex2DArray
+                                                       : rhi::TextureType::Tex2D;
                 if (metal)
                 {
                     b.slot = u32(res.msl);

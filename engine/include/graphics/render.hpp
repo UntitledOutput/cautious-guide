@@ -54,13 +54,16 @@ namespace graphics
         {
             Material& m = materials[h];
             const auto& params = shaders[m.shader].layout.params;
-            auto it = params.find(std::string(name));
+            auto it = params.find(name);
             if (it == params.end())
                 return;
             if (sizeof(T) > it->second.size)
                 throw std::runtime_error("param type doesn't match the shader");
 
-            std::memcpy(m.params.data() + it->second.offset, &value, sizeof(T));
+            byte* dst = m.params.data() + it->second.offset;
+            if (std::memcmp(dst, &value, sizeof(T)) == 0)
+                return;
+            std::memcpy(dst, &value, sizeof(T));
             m.dirty = true;
         }
 
@@ -68,7 +71,7 @@ namespace graphics
         {
             Material& m = materials[h];
             const auto& samplers = shaders[m.shader].layout.samplers;
-            if (auto it = samplers.find(std::string(sampler)); it != samplers.end())
+            if (auto it = samplers.find(sampler); it != samplers.end())
                 m.textures[it->second] = texture;
         }
 
@@ -77,6 +80,12 @@ namespace graphics
             Material& m = materials[h];
 
             m.state = state;
+        }
+
+        void set_material_storage(MaterialHandle h, BufferHandle buffer) { materials[h].storage = buffer; }
+        BufferHandle material_storage(MaterialHandle h) const
+        {
+            return material_alive(h) ? materials[h].storage : invalid_handle;
         }
 
         void set_shadow_material(MaterialHandle h) { shadowMaterial = h; }
@@ -149,8 +158,11 @@ namespace graphics
         MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
         TextureHandle create_texture(const TextureDescriptor& descriptor);
+        TextureHandle create_texture_array(int width, int height, std::span<const std::vector<byte>> layers,
+                                           PixelFormat format = PixelFormat::RGBA8);
         TextureHandle create_cubemap(int size);
-        TextureHandle create_cubemap(int size, std::span<const std::vector<byte>> faceLevels);
+        TextureHandle create_cubemap(int size, std::span<const std::vector<byte>> faceLevels,
+                                     PixelFormat format = PixelFormat::RGBA8);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
@@ -162,6 +174,11 @@ namespace graphics
         void destroy_mesh(MeshHandle h);
 
         void read_texture(TextureHandle h, std::span<byte> out);
+        void read_texture(TextureHandle h, u32 slice, u32 mip, std::span<byte> out);
+        PixelFormat texture_format(TextureHandle h) const
+        {
+            return texture_alive(h) ? textures[h].format : PixelFormat::None;
+        }
         bool read_backbuffer_scaled(int width, int height, std::span<byte> rgba);
 
         std::uint64_t frame_serial() const { return device->frame_serial(); }
@@ -191,9 +208,18 @@ namespace graphics
         }
 
         TextureHandle render_target_depth(RenderTargetHandle h) const { return targets[h].depth; }
+        void backbuffer_size(int& width, int& height) const
+        {
+            width = backbufferW;
+            height = backbufferH;
+        }
+        void render_with_material(RenderTargetHandle target, MaterialHandle material, const std::function<void()>& submit,
+                                  bool flipY = false, const CameraData* camera = nullptr);
+        void copy_texture_to_slice(TextureHandle src, TextureHandle dst, u32 slice);
 
         BufferHandle create_buffer(const BufferDescriptor& descriptor);
         void update_buffer(BufferHandle h, size_t offset, std::span<const byte> data);
+        void set_global_storage(std::string_view block, BufferHandle buffer);
         void resize_buffer(BufferHandle h, size_t newSize);
         void read_buffer(BufferHandle h, size_t offset, std::span<byte> out);
 
@@ -210,7 +236,7 @@ namespace graphics
         void set_dispatch_param(ComputeDispatch& d, std::string_view name, const T& value)
         {
             const auto& params = compute_shaders[d.shader].layout.params;
-            auto it = params.find(std::string(name));
+            auto it = params.find(name);
             if (it == params.end())
                 return;
             if (sizeof(T) > it->second.size)
@@ -268,6 +294,7 @@ namespace graphics
         TextureHandle scene_color_texture() const { return sceneColorTexture; }
 
         TextureHandle default_texture(std::string_view sampler) const;
+        bool has_global_texture(std::string_view sampler) const;
 
         u32 draw_call_count() const { return drawCalls.size(); }
 
@@ -489,6 +516,7 @@ namespace graphics
         std::vector<GpuTexture> textures;
         std::vector<GpuRenderTarget> targets;
         std::unordered_map<std::string, TextureHandle> globalTextures;
+        StringMap<BufferHandle> globalStorage;
         RenderTargetHandle cubeCaptureTarget = invalid_handle;
         int cubeCaptureSize = 0;
         TextureHandle blackCube = 0;

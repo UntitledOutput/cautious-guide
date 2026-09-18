@@ -249,7 +249,9 @@ namespace graphics::mtl
 
         MTL::Texture* empty_texture(rhi::TextureType type) const
         {
-            return type == rhi::TextureType::Cube ? emptyCube : emptyTexture;
+            return type == rhi::TextureType::Cube         ? emptyCube
+                   : type == rhi::TextureType::Tex2DArray ? emptyArray
+                                                          : emptyTexture;
         }
 
         MTL::SamplerState* empty_sampler() const { return linearSampler; }
@@ -306,6 +308,7 @@ namespace graphics::mtl
         MTL::Buffer* emptyBuffer = nullptr;
         MTL::Texture* emptyTexture = nullptr;
         MTL::Texture* emptyCube = nullptr;
+        MTL::Texture* emptyArray = nullptr;
         std::vector<std::pair<rhi::DepthState, MTL::DepthStencilState*>> depthStates;
         MTL::CounterSampleBuffer* timestampBuffer = nullptr;
         std::vector<u32> freeTimestamps;

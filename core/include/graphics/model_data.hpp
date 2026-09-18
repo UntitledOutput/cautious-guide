@@ -204,6 +204,7 @@ namespace graphics
         std::vector<SkinData> skins;
         std::vector<MaterialAnimData> materialAnims;
         std::vector<VisibilityAnimData> visibilityAnims;
+        std::shared_ptr<const void> source;
     };
 
     struct CollisionGeometry
@@ -211,6 +212,8 @@ namespace graphics
         std::vector<math::vec3> positions;
         std::vector<u32> indices;
         std::vector<math::vec2> uv1;
+        std::vector<math::vec3> normals;
+        std::vector<u8> wallPaintable;
     };
 
     constexpr size_t paint_uv_set = 2;
