@@ -294,6 +294,12 @@ namespace shaderc
     bool read_manifest(const std::string& manifestPath, const std::string& sourceDir, std::vector<ProgramSpec>& out,
                        std::string& error)
     {
+        return read_manifest(manifestPath, std::vector<std::string>{sourceDir}, out, error);
+    }
+
+    bool read_manifest(const std::string& manifestPath, const std::vector<std::string>& sourceDirs,
+                       std::vector<ProgramSpec>& out, std::string& error)
+    {
         bool ok = false;
         const std::string text = read_file(manifestPath, ok);
         if (!ok)
@@ -316,7 +322,18 @@ namespace shaderc
                         error = "program " + name + " has an unknown stage '" + stage + "'";
                         return false;
                     }
-                    spec.stages[s] = normal(std::filesystem::path(sourceDir) / file.get<std::string>());
+                    const std::string relative = file.get<std::string>();
+                    std::filesystem::path found = std::filesystem::path(sourceDirs.empty() ? "" : sourceDirs.front()) / relative;
+                    for (const std::string& dir : sourceDirs)
+                    {
+                        const std::filesystem::path candidate = std::filesystem::path(dir) / relative;
+                        if (std::filesystem::exists(candidate))
+                        {
+                            found = candidate;
+                            break;
+                        }
+                    }
+                    spec.stages[s] = normal(found);
                 }
                 out.push_back(std::move(spec));
             }

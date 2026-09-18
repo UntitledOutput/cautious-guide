@@ -50,7 +50,7 @@ namespace
 TEST_CASE("shaders: every program was compiled")
 {
     const std::vector<std::string> names = program_names();
-    CHECK(names.size() == 16);
+    CHECK(names.size() == 14);
     for (const std::string& n : names)
     {
         const shaderc::Program p = load(n);
@@ -96,27 +96,22 @@ TEST_CASE("shaders: generated MSL compiles with Metal")
 
 TEST_CASE("shaders: reflection follows the binding scheme")
 {
-    const shaderc::Program basic = load("basic");
-    REQUIRE(find(basic, "Material"));
-    CHECK(find(basic, "Material")->gl == 0);
-    CHECK(find(basic, "Material")->set == 1);
-    CHECK(find(basic, "Camera")->gl == 1);
-    CHECK(find(basic, "Object")->gl == 2);
-    CHECK(find(basic, "Scene")->gl == 5);
-    CHECK(find(basic, "Joints")->gl == 3);
-    CHECK(find(basic, "Material")->size > 0);
-    CHECK(!find(basic, "Material")->members.empty());
+    const shaderc::Program debug = load("debug");
+    CHECK(find(debug, "Camera")->gl == 1);
+    CHECK(find(debug, "Object")->gl == 2);
+    CHECK(find(debug, "Joints")->gl == 3);
 
-    int samplers = 0;
-    for (const shaderc::Resource& r : basic.resources)
-        if (r.kind == "sampler" || (r.kind == "texture" && r.combined))
-            ++samplers;
-    CHECK(samplers <= 16);
-    REQUIRE(find(basic, "_a0"));
-    CHECK(find(basic, "_a0")->glUnits.size() == 1);
-    CHECK(find(basic, "_a0")->glUnits[0].sampler == "sRepeat");
-    CHECK(find(basic, "envCube")->dim == "cube");
-    CHECK(find(basic, "colorBuffer")->glUnits[0].sampler == "sClamp");
+    const shaderc::Program particle = load("particle");
+    REQUIRE(find(particle, "Material"));
+    CHECK(find(particle, "Material")->gl == 0);
+    CHECK(find(particle, "Material")->set == 1);
+    CHECK(find(particle, "Material")->size > 0);
+    CHECK(!find(particle, "Material")->members.empty());
+
+    const shaderc::Program project = load("paint_project");
+    REQUIRE(find(project, "paintMap"));
+    CHECK(find(project, "paintMap")->glUnits.size() == 1);
+    CHECK(find(project, "paintMap")->glUnits[0].sampler == "sRepeat");
 
     const shaderc::Program splat = load("paint_splat");
     CHECK(splat.compute);
@@ -133,8 +128,8 @@ TEST_CASE("shaders: reflection follows the binding scheme")
     CHECK(find(ui, "Params")->stages.size() == 2);
     CHECK(find(ui, "uTexture0")->combined);
 
-    const shaderc::Program shadow = load("shadow");
-    CHECK(shadow.stages.size() == 1);
+    const shaderc::Program update = load("particle_update");
+    CHECK(update.stages.size() == 1);
 }
 
 TEST_CASE("shaders: includes are tracked and errors are reported")

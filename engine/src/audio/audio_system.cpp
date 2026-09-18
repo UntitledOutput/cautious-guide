@@ -3,7 +3,6 @@
 #include <miniaudio.h>
 #include <SDL_audio.h>
 
-#include "audio/music_stream.hpp"
 #include "core/engine.hpp"
 #include "scene/transform.hpp"
 #include "math/math.hpp"
@@ -19,8 +18,53 @@ struct Voice {
     u32 clipIndex = UINT32_MAX;
 };
 
-struct MusicDeck {
+struct MusicSource {
+    ma_data_source_base base;
     std::unique_ptr<audio::MusicStream> stream;
+};
+
+static MusicSource& music_source(ma_data_source* ds) {
+    return *reinterpret_cast<MusicSource*>(ds);
+}
+
+static ma_result music_read(ma_data_source* ds, void* out, ma_uint64 frameCount, ma_uint64* framesRead) {
+    const u64 done = music_source(ds).stream->read(static_cast<i16*>(out), frameCount);
+    if (framesRead)
+        *framesRead = done;
+    return done == 0 ? MA_AT_END : MA_SUCCESS;
+}
+
+static ma_result music_seek(ma_data_source* ds, ma_uint64 frame) {
+    return music_source(ds).stream->seek(frame) ? MA_SUCCESS : MA_INVALID_ARGS;
+}
+
+static ma_result music_format(ma_data_source* ds, ma_format* fmt, ma_uint32* channels, ma_uint32* rate,
+                              ma_channel* map, size_t mapCap) {
+    const audio::MusicFormat& f = music_source(ds).stream->format();
+    *fmt = ma_format_s16;
+    *channels = f.channels;
+    *rate = f.sampleRate;
+    if (map)
+        ma_channel_map_init_standard(ma_standard_channel_map_default, map, mapCap, f.channels);
+    return MA_SUCCESS;
+}
+
+static ma_result music_cursor(ma_data_source* ds, ma_uint64* cursor) {
+    *cursor = music_source(ds).stream->cursor();
+    return MA_SUCCESS;
+}
+
+static ma_result music_length(ma_data_source* ds, ma_uint64* length) {
+    *length = music_source(ds).stream->format().frameCount;
+    return MA_SUCCESS;
+}
+
+static const ma_data_source_vtable g_musicVtable = {
+    music_read, music_seek, music_format, music_cursor, music_length, nullptr, 0
+};
+
+struct MusicDeck {
+    std::unique_ptr<MusicSource> stream;
     ma_sound sound;
     float activeTime = 0;
     float targetVolume = 1;
@@ -45,7 +89,7 @@ static void release_deck(MusicDeck& deck) {
     if (!deck.active)
         return;
     ma_sound_uninit(&deck.sound);
-    music_stream_uninit(*deck.stream);
+    ma_data_source_uninit(&deck.stream->base);
     deck.stream.reset();
     deck.active = false;
     deck.ending = false;
@@ -244,21 +288,44 @@ u64 audio::AudioSystem::music_cursor() const {
     return frames;
 }
 
+void audio::AudioSystem::set_music_decoder(MusicDecoder decoder) {
+    musicDecoder = std::move(decoder);
+}
+
 bool audio::AudioSystem::play_music(std::span<const byte> file, bool fadeIn) {
     stop_music();
-
-    auto stream = std::make_unique<MusicStream>();
-    if (music_stream_init(*stream, file) != MA_SUCCESS)
+    if (!musicDecoder)
         return false;
+    std::unique_ptr<MusicStream> decoded = musicDecoder(file);
+    return decoded && play_music(std::move(decoded), fadeIn);
+}
+
+bool audio::AudioSystem::play_music(std::unique_ptr<MusicStream> decoded, bool fadeIn) {
+    if (!decoded)
+        return false;
+    const MusicFormat format = decoded->format();
+    if (format.channels == 0 || format.sampleRate == 0)
+        return false;
+
+    stop_music();
+
+    auto stream = std::make_unique<MusicSource>();
+    stream->stream = std::move(decoded);
+    ma_data_source_config cfg = ma_data_source_config_init();
+    cfg.vtable = &g_musicVtable;
+    if (ma_data_source_init(&cfg, &stream->base) != MA_SUCCESS)
+        return false;
+    if (format.looped)
+        ma_data_source_set_loop_point_in_pcm_frames(&stream->base, format.loopStart, format.frameCount);
 
     MusicDeck& deck = impl->music();
     if (ma_sound_init_from_data_source(&impl->engine, &stream->base, MA_SOUND_FLAG_NO_SPATIALIZATION,
                                        &impl->groups[(int)SoundGroup::Music], &deck.sound) != MA_SUCCESS) {
-        music_stream_uninit(*stream);
+        ma_data_source_uninit(&stream->base);
         return false;
     }
 
-    ma_sound_set_looping(&deck.sound, stream->info.looped);
+    ma_sound_set_looping(&deck.sound, format.looped);
     deck.stream = std::move(stream);
     deck.active = true;
     deck.activeTime = fadeIn ? 0 : musicFadingTime+0.1f;
@@ -281,11 +348,11 @@ bool audio::AudioSystem::music_playing() const {
 }
 
 u64 audio::AudioSystem::music_length() const {
-    return impl->music().active ? impl->music().stream->info.sampleCount : 0;
+    return impl->music().active ? impl->music().stream->stream->format().frameCount : 0;
 }
 
 u32 audio::AudioSystem::music_sample_rate() const {
-    return impl->music().active ? impl->music().stream->info.sampleRate : 0;
+    return impl->music().active ? impl->music().stream->stream->format().sampleRate : 0;
 }
 
 void audio::AudioSystem::seek_music(u64 frame) {
@@ -321,7 +388,7 @@ void audio::AudioSystem::update(Engine& engine, float dt) {
         }
     }
 
-    if (impl->music().active && !impl->music().stream->info.looped && ma_sound_at_end(&impl->music().sound))
+    if (impl->music().active && !impl->music().stream->stream->format().looped && ma_sound_at_end(&impl->music().sound))
         stop_music();
 
     auto pos = engine.renderer().camera().position.to_v3();

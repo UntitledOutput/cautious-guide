@@ -6,13 +6,19 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace shaderc
 {
     namespace
     {
         using nlohmann::json;
+
+        std::mutex precise_mutex;
+        std::vector<std::string> precise_prefixes;
 
         bool write_text(const std::filesystem::path& path, const std::string& text, std::string* error)
         {
@@ -41,6 +47,21 @@ namespace shaderc
             out = ss.str();
             return true;
         }
+    }
+
+    void set_precise_math_prefixes(std::vector<std::string> prefixes)
+    {
+        std::lock_guard lock(precise_mutex);
+        precise_prefixes = std::move(prefixes);
+    }
+
+    bool requires_precise_math(std::string_view program)
+    {
+        std::lock_guard lock(precise_mutex);
+        for (const std::string& prefix : precise_prefixes)
+            if (program.starts_with(prefix))
+                return true;
+        return false;
     }
 
     const char* stage_name(Stage s)

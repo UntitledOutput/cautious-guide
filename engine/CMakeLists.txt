@@ -51,7 +51,6 @@ target_link_libraries(engine
         engine_core
         engine_platform
         engine_net
-        formats
         engine_shader_format
     PRIVATE
         miniaudio

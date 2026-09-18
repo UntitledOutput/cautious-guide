@@ -46,8 +46,8 @@ std::string string_format(const std::string& format, Args ... args) {
 
 int main(int argc, char* argv[])
 {
-    std::string manifest, sourceDir, outDir, only, depfile;
-    std::vector<std::string> includeDirs;
+    std::string manifest, outDir, only, depfile;
+    std::vector<std::string> sourceDirs, includeDirs;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view a = argv[i];
@@ -57,7 +57,7 @@ int main(int argc, char* argv[])
         if (a == "--manifest")
             manifest = v;
         else if (a == "--source-dir")
-            sourceDir = v;
+            sourceDirs.push_back(v);
         else if (a == "--out-dir")
             outDir = v;
         else if (a == "--program")
@@ -69,12 +69,12 @@ int main(int argc, char* argv[])
         else
             return usage();
     }
-    if (manifest.empty() || sourceDir.empty() || outDir.empty())
+    if (manifest.empty() || sourceDirs.empty() || outDir.empty())
         return usage();
 
     std::vector<shaderc::ProgramSpec> specs;
     std::string error;
-    if (!shaderc::read_manifest(manifest, sourceDir, specs, error))
+    if (!shaderc::read_manifest(manifest, sourceDirs, specs, error))
     {
         std::cerr << string_format("[shaderc] %s", error.c_str());
         return 1;

@@ -32,6 +32,8 @@ namespace net
                               std::vector<std::string> headers = {});
         std::vector<HttpResponse> take();
 
+        static void set_user_agent(std::string agent);
+
         static HttpResponse perform(const std::string& method, const std::string& url, const std::string& body,
                                     const std::vector<std::string>& headers, long timeoutSeconds = 10);
 

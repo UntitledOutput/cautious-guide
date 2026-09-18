@@ -396,7 +396,7 @@ namespace graphics
                     geo->uv1.push_back(hasUv ? paint[i] : math::vec2{-1.0f, -1.0f});
                 u8 wall = 0;
                 if (mesh.material < data.materials.size())
-                    if (const auto it = data.materials[mesh.material].params.find("engine_wall_paintable");
+                    if (const auto it = data.materials[mesh.material].params.find("wall_paintable");
                         it != data.materials[mesh.material].params.end())
                         if (const int* v = std::get_if<int>(&it->second))
                             wall = *v != 0;
