@@ -95,8 +95,13 @@ static void release_deck(MusicDeck& deck) {
     deck.ending = false;
 }
 
-void audio::AudioSystem::stop_music() {
+void audio::AudioSystem::stop_music(bool fadeOut) {
     MusicDeck& deck = impl->music();
+    if (!fadeOut) {
+        release_deck(deck);
+        release_deck(impl->ending());
+        return;
+    }
     if (!deck.active)
         return;
     release_deck(impl->ending());
@@ -226,6 +231,7 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
     ma_sound_set_doppler_factor(&_voice.sound, 0.0f);
     ma_sound_set_position(&_voice.sound,params.position.x,params.position.y,params.position.z);
     ma_sound_set_pitch(&_voice.sound,params.pitch);
+    ma_sound_set_volume(&_voice.sound,params.volume);
     ma_sound_set_min_distance(&_voice.sound,params.minDistance);
     ma_sound_set_max_distance(&_voice.sound,params.maxDistance);
 
@@ -268,6 +274,10 @@ bool audio::AudioSystem::sound_playing(SoundHandle h) const {
     return v.active && !v.finished && v.generation == h.generation;
 }
 
+bool audio::AudioSystem::sound_looping(SoundHandle h) const {
+    return sound_playing(h) && ma_sound_is_looping(&impl->voices[h.index].sound);
+}
+
 float audio::AudioSystem::sound_cursor(SoundHandle h) const {
     if (!sound_playing(h)) return 0.0f;
     auto& v = impl->voices[h.index];
@@ -293,21 +303,29 @@ void audio::AudioSystem::set_music_decoder(MusicDecoder decoder) {
 }
 
 bool audio::AudioSystem::play_music(std::span<const byte> file, bool fadeIn) {
-    stop_music();
-    if (!musicDecoder)
-        return false;
-    std::unique_ptr<MusicStream> decoded = musicDecoder(file);
-    return decoded && play_music(std::move(decoded), fadeIn);
+    return play_music(file, MusicPlayParams{.fadeIn = fadeIn});
 }
 
 bool audio::AudioSystem::play_music(std::unique_ptr<MusicStream> decoded, bool fadeIn) {
+    return play_music(std::move(decoded), MusicPlayParams{.fadeIn = fadeIn});
+}
+
+bool audio::AudioSystem::play_music(std::span<const byte> file, const MusicPlayParams& params) {
+    stop_music(!params.cutPrevious);
+    if (!musicDecoder)
+        return false;
+    std::unique_ptr<MusicStream> decoded = musicDecoder(file);
+    return decoded && play_music(std::move(decoded), params);
+}
+
+bool audio::AudioSystem::play_music(std::unique_ptr<MusicStream> decoded, const MusicPlayParams& params) {
     if (!decoded)
         return false;
     const MusicFormat format = decoded->format();
     if (format.channels == 0 || format.sampleRate == 0)
         return false;
 
-    stop_music();
+    stop_music(!params.cutPrevious);
 
     auto stream = std::make_unique<MusicSource>();
     stream->stream = std::move(decoded);
@@ -328,10 +346,14 @@ bool audio::AudioSystem::play_music(std::unique_ptr<MusicStream> decoded, bool f
     ma_sound_set_looping(&deck.sound, format.looped);
     deck.stream = std::move(stream);
     deck.active = true;
-    deck.activeTime = fadeIn ? 0 : musicFadingTime+0.1f;
-    deck.targetVolume = 1;
+    deck.activeTime = params.fadeIn ? 0 : musicFadingTime+0.1f;
+    deck.targetVolume = params.volume;
     deck.ending = false;
 
+    ma_sound_set_volume(&deck.sound, params.fadeIn ? 0.0f : params.volume);
+    ma_sound_set_pitch(&deck.sound, params.pitch);
+    if (params.startFrame > 0)
+        ma_sound_seek_to_pcm_frame(&deck.sound, params.startFrame);
     ma_sound_start(&deck.sound);
     return true;
 }
