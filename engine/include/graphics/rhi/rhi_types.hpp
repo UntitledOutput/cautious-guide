@@ -232,7 +232,8 @@ namespace graphics::rhi
         Float2,
         Float3,
         Float4,
-        UShort4
+        UShort4,
+        UByte4Norm
     };
 
     struct VertexAttribute

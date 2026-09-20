@@ -30,7 +30,7 @@ namespace graphics
         std::vector<math::vec3> positions;
         std::vector<math::vec3> normals;
         std::vector<math::vec4> tangents;
-        std::array<std::vector<math::vec2>, 3> uvs;
+        std::array<std::vector<math::vec2>, 4> uvs;
         std::vector<math::vec4> colors;
         std::vector<std::array<u16, 4>> joints;
         std::vector<math::vec4> weights;
@@ -217,6 +217,7 @@ namespace graphics
     };
 
     constexpr size_t paint_uv_set = 2;
+    constexpr size_t detail_uv_set = 3;
 
     const std::vector<math::vec2>& paint_uvs(const MeshData& mesh);
     bool generate_paint_uvs(ModelData& data);

@@ -90,6 +90,27 @@ namespace
                 verts[i].uv2 = paint[i];
         }
 
+        if (const auto& detail = m.uvs[detail_uv_set]; detail.size() == n)
+        {
+            fmt |= VertexFormat::UV3;
+            for (size_t i = 0; i < n; ++i)
+                verts[i].uv3 = detail[i];
+        }
+
+        if (m.colors.size() == n)
+        {
+            fmt |= VertexFormat::Color;
+            const auto channel = [](float v) { return u8(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+            for (size_t i = 0; i < n; ++i)
+            {
+                const math::vec4& c = m.colors[i];
+                verts[i].color[0] = channel(c.x);
+                verts[i].color[1] = channel(c.y);
+                verts[i].color[2] = channel(c.z);
+                verts[i].color[3] = channel(c.w);
+            }
+        }
+
         if (m.joints.size() == n)
         {
             fmt |= VertexFormat::Joints;
