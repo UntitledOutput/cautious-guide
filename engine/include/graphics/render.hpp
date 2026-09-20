@@ -152,6 +152,9 @@ namespace graphics
 
         math::vec2 ui_canvas() const { return uiCanvas; }
 
+        void set_present_view(const PresentView& v) { presentView = v; }
+        const PresentView& present_view() const { return presentView; }
+
         u32 push_joints(std::span<const math::mat4> joints);
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
@@ -448,6 +451,8 @@ namespace graphics
         std::vector<UiBatch> uiBatches;
         ShaderHandle uiShader = invalid_handle;
         math::vec2 uiCanvas{1280, 720};
+        PresentView presentView;
+        void present_transformed(rhi::TextureRegion src, rhi::TextureRegion dst);
         void render_ui(const FrameData& fd);
 
         void run_dispatches();

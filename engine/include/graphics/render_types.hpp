@@ -187,6 +187,15 @@ namespace graphics
         math::vec4 color;
     };
 
+    struct PresentView
+    {
+        math::vec2 offset{0, 0};
+        float scale = 1.0f;
+        math::vec4 background{0.06f, 0.06f, 0.07f, 1.0f};
+
+        bool identity() const { return scale == 1.0f && offset.x == 0.0f && offset.y == 0.0f; }
+    };
+
     struct UiDrawState
     {
         std::array<TextureHandle, ui_max_textures> textures{invalid_handle, invalid_handle, invalid_handle};
