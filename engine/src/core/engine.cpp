@@ -113,7 +113,7 @@ int Engine::start(GameCtrl& game)
         if (videoRecording)
             frame = _renderMgr->video_recorder().frame_interval();
         else if (gifRecording)
-            frame = _gif->frame_interval();
+            frame = gif().frame_interval();
 
         previousCtr = nowCtr;
         acc += std::min(frame, 0.25);
@@ -128,7 +128,7 @@ int Engine::start(GameCtrl& game)
                                             std::to_string(_window->framebuffer_height()));
             profiler.note("entities", std::to_string(_world->alive_count()));
             const std::string written = profiler.dump("profiles");
-            LOG(Info) << string_format("profile written to %s", written.c_str());;
+            LOG(Info) << string_format("profile written to %s", written.c_str());
         }
         if (_window->should_close())
             _running = false;
@@ -168,10 +168,10 @@ int Engine::start(GameCtrl& game)
         if (capture_gif)
         {
             if (_frame_count < gif_frames)
-                _gif->capture_frame(*_renderMgr);
+                gif().capture_frame(*_renderMgr);
             if (_frame_count == gif_frames - 1)
             {
-                _gif->save("screenshot.gif");
+                gif().save("screenshot.gif");
                 _running = false;
             }
         }

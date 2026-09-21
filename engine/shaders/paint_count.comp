@@ -1,0 +1,35 @@
+#version 450 core
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430) buffer Coverage
+{
+    uint counts[];
+};
+
+layout(std140) uniform Params
+{
+    float minY;
+    float maxY;
+    float floorCos;
+};
+
+layout(r32ui) readonly uniform uimage2D paintTex;
+layout(rgba32f) readonly uniform image2D positionTex;
+layout(rgba16f) readonly uniform image2D normalTex;
+
+void main()
+{
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, imageSize(paintTex))))
+        return;
+
+    vec4 pos = imageLoad(positionTex, px);
+    if (pos.w <= 0.0 || pos.y < minY || pos.y > maxY || imageLoad(normalTex, px).y < floorCos)
+        return;
+
+    atomicAdd(counts[4], 1u);
+    uint bits = imageLoad(paintTex, px).r;
+    if ((bits & 0xFFu) < 128u)
+        return;
+    atomicAdd(counts[min(uint(float((bits >> 8) & 0xFFu) * 3.0 / 255.0 + 0.5), 3u)], 1u);
+}

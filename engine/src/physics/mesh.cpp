@@ -34,6 +34,15 @@ namespace physics
 
         if (tris_.empty())
             return;
+        normals_.resize(tris_.size());
+        for (u32 t = 0; t < u32(normals_.size()); ++t)
+        {
+            math::vec3 a, b, c;
+            corners(t, a, b, c);
+            const math::vec3 n = math::cross(b - a, c - a);
+            const float len = math::length(n);
+            normals_[t] = len < kEps ? math::vec3{} : n / len;
+        }
         nodes_.reserve(tris_.size() * 2 / kLeafSize + 1);
         nodes_.emplace_back();
         build_node(0, 0, u32(tris_.size()), 0);
@@ -129,11 +138,9 @@ namespace physics
               {
                   math::vec3 a, b, c;
                   corners(t, a, b, c);
-                  math::vec3 n = math::cross(b - a, c - a);
-                  const float len = math::length(n);
-                  if (len < kEps)
+                  const math::vec3 n = normals_[t];
+                  if (math::dot(n, n) < 0.5f)
                       return;
-                  n = n / len;
 
                   if (math::dot(center - a, n) < 0.0f)
                       return;
@@ -169,11 +176,9 @@ namespace physics
               {
                   math::vec3 a, b, c;
                   corners(t, a, b, c);
-                  math::vec3 n = math::cross(b - a, c - a);
-                  const float len = math::length(n);
-                  if (len < kEps)
+                  const math::vec3 n = normals_[t];
+                  if (math::dot(n, n) < 0.5f)
                       return;
-                  n = n / len;
 
                   const float s0 = math::dot(p0 - a, n), s1 = math::dot(p1 - a, n);
                   if (s0 < 0.0f && s1 < 0.0f)
@@ -233,17 +238,14 @@ namespace physics
 
         auto test_triangle = [&](u32 t)
         {
+            const math::vec3 n = normals_[t];
+            const float dn = math::dot(dir, n);
+            if (dn >= 0.0f)
+                return;
             math::vec3 a, b, c;
             corners(t, a, b, c);
-            math::vec3 n = math::cross(b - a, c - a);
-            const float len = math::length(n);
-            if (len < kEps)
-                return;
-            n = n / len;
-
-            const float dn = math::dot(dir, n);
             const float s0 = math::dot(o - a, n);
-            if (dn >= 0.0f || s0 < 0.0f)
+            if (s0 < 0.0f || s0 - radius > bestT * -dn)
                 return;
 
             if (radius > 0.0f && s0 < radius)
@@ -285,34 +287,80 @@ namespace physics
                 }
         };
 
-        u32 stack[kMaxDepth * 2 + 2];
+        math::vec3 inv{};
+        bool parallel[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            parallel[i] = std::abs(dir[i]) < 1e-12f;
+            inv[i] = parallel[i] ? 0.0f : 1.0f / dir[i];
+        }
+        const auto enter = [&](const Node& node, float& t)
+        {
+            float tmin = 0.0f, tmax = bestT;
+            for (int i = 0; i < 3; ++i)
+            {
+                const float lo = node.min[i] - radius, hi = node.max[i] + radius;
+                if (parallel[i])
+                {
+                    if (o[i] < lo || o[i] > hi)
+                        return false;
+                    continue;
+                }
+                const float t0 = (lo - o[i]) * inv[i], t1 = (hi - o[i]) * inv[i];
+                tmin = std::max(tmin, std::min(t0, t1));
+                tmax = std::min(tmax, std::max(t0, t1));
+                if (tmin > tmax)
+                    return false;
+            }
+            t = tmin;
+            return true;
+        };
+
+        struct Entry
+        {
+            u32 node;
+            float t;
+        };
+        Entry stack[kMaxDepth * 2 + 2];
         int sp = 0;
-        stack[sp++] = 0;
+        float t = 0.0f;
+        if (enter(nodes_[0], t))
+            stack[sp++] = {0, t};
         while (sp > 0)
         {
-            const Node& node = nodes_[stack[--sp]];
-            const math::vec3 lo = node.min - pad, hi = node.max + pad;
-            const bool inside = o.x >= lo.x && o.y >= lo.y && o.z >= lo.z && o.x <= hi.x && o.y <= hi.y && o.z <= hi.z;
-            if (!inside && !ray_aabb(o, dir, bestT, lo, hi))
+            const Entry top = stack[--sp];
+            if (top.t > bestT || (best && bestT <= 0.0f))
                 continue;
-
+            const Node& node = nodes_[top.node];
             if (node.count > 0)
             {
                 for (u32 i = node.first; i < node.first + node.count; ++i)
                     test_triangle(tris_[i]);
+                continue;
             }
-            else
+            float tl = 0.0f, tr = 0.0f;
+            const bool left = enter(nodes_[node.left], tl), right = enter(nodes_[node.left + 1], tr);
+            if (left && right)
             {
-                stack[sp++] = node.left;
-                stack[sp++] = node.left + 1;
+                const bool leftFirst = tl <= tr;
+                stack[sp++] = leftFirst ? Entry{node.left + 1, tr} : Entry{node.left, tl};
+                stack[sp++] = leftFirst ? Entry{node.left, tl} : Entry{node.left + 1, tr};
             }
+            else if (left)
+                stack[sp++] = {node.left, tl};
+            else if (right)
+                stack[sp++] = {node.left + 1, tr};
         }
         return best;
     }
 
     MeshId MeshCache::add(std::vector<math::vec3> vertices, std::vector<u32> indices, std::vector<u16> attributes)
     {
-        auto mesh = std::make_unique<TriangleMesh>(std::move(vertices), std::move(indices), std::move(attributes));
+        return add(std::make_unique<TriangleMesh>(std::move(vertices), std::move(indices), std::move(attributes)));
+    }
+
+    MeshId MeshCache::add(std::unique_ptr<TriangleMesh> mesh)
+    {
         if (!free_.empty())
         {
             const MeshId id = free_.back();

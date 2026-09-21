@@ -68,7 +68,12 @@ public:
 
     float time() const { return _frame_time; }
 
-    graphics::GifRecorder& gif() const { return *_gif; }
+    graphics::GifRecorder& gif() const
+    {
+        if (!_gif)
+            _gif = std::make_unique<graphics::GifRecorder>();
+        return *_gif;
+    }
 
     physics::MeshId collision_mesh(graphics::ModelHandle model, math::vec3 scale = {1, 1, 1});
 
@@ -100,7 +105,7 @@ private:
     std::unique_ptr<input::Input> _input;
     std::unique_ptr<::input::ActionMap> _actions;
     std::unique_ptr<graphics::RenderMgr> _renderMgr;
-    std::unique_ptr<graphics::GifRecorder> _gif = std::make_unique<graphics::GifRecorder>();
+    mutable std::unique_ptr<graphics::GifRecorder> _gif;
     std::unique_ptr<net::NetworkTransport> _network;
     std::unique_ptr<audio::AudioSystem> _audio;
 

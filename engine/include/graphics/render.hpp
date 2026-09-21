@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -458,6 +459,7 @@ namespace graphics
         void run_dispatches();
 
         std::string pendingScreenshot;
+        std::future<void> screenshotWrite;
         int captureW = 0, captureH = 0;
 
         std::vector<GpuBuffer> buffers;

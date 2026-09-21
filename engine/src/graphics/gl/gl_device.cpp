@@ -76,6 +76,22 @@ namespace graphics::gl
                 return {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8};
             case PixelFormat::Depth32FStencil8:
                 return {GL_DEPTH32F_STENCIL8, GL_DEPTH_STENCIL, GL_FLOAT_32_UNSIGNED_INT_24_8_REV};
+            case PixelFormat::BC1:
+                return {0x83F1, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC1Srgb:
+                return {0x8C4D, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC2:
+                return {0x83F2, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC2Srgb:
+                return {0x8C4E, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC3:
+                return {0x83F3, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC3Srgb:
+                return {0x8C4F, GL_RGBA, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC4:
+                return {GL_COMPRESSED_RED_RGTC1, GL_RED, GL_UNSIGNED_BYTE};
+            case PixelFormat::BC5:
+                return {GL_COMPRESSED_RG_RGTC2, GL_RG, GL_UNSIGNED_BYTE};
             case PixelFormat::None:
                 break;
         }
@@ -314,6 +330,13 @@ namespace graphics::gl
         glTextureParameteri(t.name, GL_TEXTURE_MAG_FILTER, integer ? GL_NEAREST : GL_LINEAR);
         glTextureParameteri(t.name, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTextureParameteri(t.name, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (desc.swizzle != default_swizzle)
+        {
+            static constexpr GLint channels[8] = {GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA, GL_ZERO, GL_ONE, GL_ONE, GL_ONE};
+            const GLint swizzle[4] = {channels[(desc.swizzle >> 24) & 7], channels[(desc.swizzle >> 16) & 7],
+                                      channels[(desc.swizzle >> 8) & 7], channels[desc.swizzle & 7]};
+            glTextureParameteriv(t.name, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+        }
         return textures.add(std::move(t));
     }
 
@@ -334,9 +357,20 @@ namespace graphics::gl
         GlTexture& t = textures.at(id);
         const FormatInfo f = format_info(t.format);
         const u32 w = std::max<u32>(t.width >> mip, 1), h = std::max<u32>(t.height >> mip, 1);
-        if (pixels.size() < size_t(w) * h * pixel_size(t.format))
+        if (pixels.size() < image_size(t.format, w, h))
             throw std::runtime_error("texture upload is smaller than the texture");
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        if (is_compressed(t.format))
+        {
+            const GLsizei bytes = GLsizei(image_size(t.format, w, h));
+            if (t.type == rhi::TextureType::Cube || t.type == rhi::TextureType::Tex2DArray)
+                glCompressedTextureSubImage3D(t.name, GLint(mip), 0, 0, GLint(slice), GLsizei(w), GLsizei(h), 1,
+                                              f.internal, bytes, pixels.data());
+            else
+                glCompressedTextureSubImage2D(t.name, GLint(mip), 0, 0, GLsizei(w), GLsizei(h), f.internal, bytes,
+                                              pixels.data());
+            return;
+        }
         if (t.type == rhi::TextureType::Cube || t.type == rhi::TextureType::Tex2DArray)
             glTextureSubImage3D(t.name, GLint(mip), 0, 0, GLint(slice), GLsizei(w), GLsizei(h), 1, f.format, f.type,
                                 pixels.data());

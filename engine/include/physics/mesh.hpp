@@ -73,11 +73,15 @@ namespace physics
         std::vector<u16> attributes_;
         std::vector<Node> nodes_;
         std::vector<u32> tris_;
+        std::vector<math::vec3> normals_;
     };
+
+    bool mesh_near(const TriangleMesh& mesh, math::vec3 at, math::vec3 center, math::vec3 extent);
 
     class MeshCache
     {
     public:
+        MeshId add(std::unique_ptr<TriangleMesh> mesh);
         MeshId add(std::vector<math::vec3> vertices, std::vector<u32> indices, std::vector<u16> attributes = {});
 
         void remove(MeshId id);

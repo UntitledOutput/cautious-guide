@@ -414,18 +414,24 @@ TextureHandle RenderMgr::create_texture(const TextureDescriptor& d)
     if (d.is_storage && is_srgb(format))
         throw std::runtime_error("sRGB formats can't be used as storage images");
 
-    const bool mips = !d.is_storage && d.generate_mips;
+    const bool given = !d.levels.empty();
+    const bool mips = !d.is_storage && d.generate_mips && !given && !is_compressed(format);
     rhi::TextureDesc desc;
     desc.format = format;
     desc.width = u32(std::max(d.width, 1));
     desc.height = u32(std::max(d.height, 1));
     desc.mipLevels = mips ? 1 + u32(std::floor(std::log2(float(std::max(desc.width, desc.height))))) : 1;
+    if (given)
+        desc.mipLevels = u32(d.levels.size());
+    desc.swizzle = d.swizzle;
     desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst | rhi::TextureUsage::TransferSrc;
     if (d.is_storage)
         desc.usage = desc.usage | rhi::TextureUsage::Storage;
 
-    const TextureHandle h = make_texture(desc, texture_sampler(mips));
-    if (d.has_data && !d.data.empty())
+    const TextureHandle h = make_texture(desc, texture_sampler(desc.mipLevels > 1));
+    for (u32 level = 0; level < u32(d.levels.size()); ++level)
+        device->upload_texture(textures[h].id, 0, level, d.levels[level]);
+    if (!given && d.has_data && !d.data.empty())
     {
         device->upload_texture(textures[h].id, 0, 0, d.data);
         if (mips)

@@ -314,6 +314,7 @@ namespace graphics::mtl
         std::vector<u32> freeTimestamps;
         MTL::Timestamp calibrationCpu = 0, calibrationGpu = 0;
         double gpuTickNs = 1.0;
+        double calibrationNs = 0.0;
 
         rhi::DeviceCaps deviceCaps;
         MtlCommandBuffer cmd;

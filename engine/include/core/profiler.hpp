@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace prof
@@ -72,12 +73,21 @@ namespace prof
             bool pending = false;
         };
 
+        struct Spike
+        {
+            float ms = 0.0f;
+            size_t frame = 0;
+            std::vector<std::pair<std::string, float>> scopes;
+        };
+
         static constexpr size_t history = 600;
+        static constexpr size_t spike_count = 12;
         static constexpr size_t gpu_latency = 4;
 
         void record(std::unordered_map<std::string, Series>& table, const std::string& path, float value,
                     float calls, size_t frame);
         void collect_gpu(GpuFrame& f);
+        void keep_spike(float ms);
         u32 acquire_query();
 
         std::unordered_map<std::string, Series> cpu;
@@ -94,6 +104,7 @@ namespace prof
         std::vector<u32> freeQueries;
         GpuTimer* gpuTimer = nullptr;
         std::vector<float> frameTimes;
+        std::vector<Spike> spikes;
         std::chrono::steady_clock::time_point frameStart;
         size_t frameIndex = 0;
         bool inFrame = false;

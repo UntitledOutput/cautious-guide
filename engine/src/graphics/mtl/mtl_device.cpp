@@ -135,6 +135,22 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                 return depth24Stencil8 ? MTL::PixelFormatDepth24Unorm_Stencil8 : MTL::PixelFormatDepth32Float_Stencil8;
             case PixelFormat::Depth32FStencil8:
                 return MTL::PixelFormatDepth32Float_Stencil8;
+            case PixelFormat::BC1:
+                return MTL::PixelFormatBC1_RGBA;
+            case PixelFormat::BC1Srgb:
+                return MTL::PixelFormatBC1_RGBA_sRGB;
+            case PixelFormat::BC2:
+                return MTL::PixelFormatBC2_RGBA;
+            case PixelFormat::BC2Srgb:
+                return MTL::PixelFormatBC2_RGBA_sRGB;
+            case PixelFormat::BC3:
+                return MTL::PixelFormatBC3_RGBA;
+            case PixelFormat::BC3Srgb:
+                return MTL::PixelFormatBC3_RGBA_sRGB;
+            case PixelFormat::BC4:
+                return MTL::PixelFormatBC4_RUnorm;
+            case PixelFormat::BC5:
+                return MTL::PixelFormatBC5_RGUnorm;
             case PixelFormat::None:
                 break;
         }
@@ -520,11 +536,34 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         d->setMipmapLevelCount(t.mips);
         d->setStorageMode(MTL::StorageModePrivate);
         MTL::TextureUsage usage = MTL::TextureUsageShaderRead;
-        if (rhi::has_flag(desc.usage, rhi::TextureUsage::RenderTarget) || is_depth_format(desc.format) || t.mips > 1)
+        if (rhi::has_flag(desc.usage, rhi::TextureUsage::RenderTarget) || is_depth_format(desc.format) ||
+            (t.mips > 1 && !is_compressed(desc.format) && desc.swizzle == default_swizzle))
             usage |= MTL::TextureUsageRenderTarget;
         if (rhi::has_flag(desc.usage, rhi::TextureUsage::Storage))
             usage |= MTL::TextureUsageShaderWrite;
         d->setUsage(usage);
+        if (desc.swizzle != default_swizzle)
+        {
+            const auto channel = [&](int shift)
+            {
+                switch ((desc.swizzle >> shift) & 7)
+                {
+                    case 0:
+                        return MTL::TextureSwizzleRed;
+                    case 1:
+                        return MTL::TextureSwizzleGreen;
+                    case 2:
+                        return MTL::TextureSwizzleBlue;
+                    case 3:
+                        return MTL::TextureSwizzleAlpha;
+                    case 4:
+                        return MTL::TextureSwizzleZero;
+                    default:
+                        return MTL::TextureSwizzleOne;
+                }
+            };
+            d->setSwizzle(MTL::TextureSwizzleChannels(channel(24), channel(16), channel(8), channel(0)));
+        }
         t.texture = device->newTexture(d);
         d->release();
         if (!t.texture)
@@ -545,6 +584,19 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
     {
         MtlTexture& t = textures.at(id);
         const u32 w = std::max<u32>(t.width >> mip, 1), h = std::max<u32>(t.height >> mip, 1);
+        if (is_compressed(t.format))
+        {
+            const std::uint64_t rowBytes = std::uint64_t((w + 3) / 4) * block_size(t.format);
+            const std::uint64_t bytes = image_size(t.format, w, h);
+            if (pixels.size() < bytes)
+                throw std::runtime_error("texture upload is smaller than the texture");
+            const rhi::TransientAlloc blocks = stage(bytes);
+            std::memcpy(blocks.cpu, pixels.data(), size_t(bytes));
+            cmd.blit_encoder()->copyFromBuffer(native_buffer(blocks.buffer), NS::UInteger(blocks.offset),
+                                               NS::UInteger(rowBytes), NS::UInteger(bytes), MTL::Size(w, h, 1),
+                                               t.texture, slice, mip, MTL::Origin(0, 0, 0));
+            return;
+        }
         const u32 srcPixel = pixel_size(t.format);
         const u32 dstPixel = native_pixel_size(t.format);
         if (pixels.size() < size_t(w) * h * srcPixel)
@@ -875,6 +927,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         for (u32 q = timestamp_capacity - 1; q >= 1; --q)
             freeTimestamps.push_back(q);
         device->sampleTimestamps(&calibrationCpu, &calibrationGpu);
+        calibrationNs = double(calibrationGpu);
         deviceCaps.timestamps = true;
     }
 
@@ -884,6 +937,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         device->sampleTimestamps(&cpu, &gpu);
         if (cpu - calibrationCpu < 200'000'000 || gpu <= calibrationGpu)
             return;
+        calibrationNs += double(gpu - calibrationGpu) * gpuTickNs;
         gpuTickNs = double(cpu - calibrationCpu) / double(gpu - calibrationGpu);
         calibrationCpu = cpu;
         calibrationGpu = gpu;
@@ -916,7 +970,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         if (r->timestamp == MTL::CounterErrorValue)
             return false;
         calibrate_timestamps();
-        nanoseconds = std::uint64_t(double(r->timestamp) * gpuTickNs);
+        const double sinceCalibration = double(std::int64_t(r->timestamp - calibrationGpu)) * gpuTickNs;
+        nanoseconds = std::uint64_t(std::max(1.0, calibrationNs + sinceCalibration));
         return true;
     }
 
