@@ -121,6 +121,20 @@ namespace
             }
         }
 
+        if (m.tangents.size() == n)
+        {
+            fmt |= VertexFormat::Tangent;
+            const auto channel = [](float v) { return u8(std::clamp(v, -1.0f, 1.0f) * 127.0f + 128.0f); };
+            for (size_t i = 0; i < n; ++i)
+            {
+                const math::vec4& t = m.tangents[i];
+                verts[i].tangent[0] = channel(t.x);
+                verts[i].tangent[1] = channel(t.y);
+                verts[i].tangent[2] = channel(t.z);
+                verts[i].tangent[3] = channel(t.w < 0.0f ? -1.0f : 1.0f);
+            }
+        }
+
         if (m.joints.size() == n)
         {
             fmt |= VertexFormat::Joints;

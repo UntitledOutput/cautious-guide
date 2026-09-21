@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/parallel.hpp"
 #include "io/logger.hpp"
 
 using namespace graphics;
@@ -65,6 +66,22 @@ ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
     if (shaderWatcher && !external)
         shaderWatcher->watch(h, false, program);
     return h;
+}
+
+void RenderMgr::prime_shaders(std::span<const ShaderDescriptor> descriptors)
+{
+    if (!device->primes_shaders())
+        return;
+    core::parallel_for(descriptors.size(),
+                       [&](size_t i)
+                       {
+                           const ShaderDescriptor& d = descriptors[i];
+                           shaderc::Program program;
+                           std::string error;
+                           if (d.directory.empty() || !shaderc::read_program(d.directory, d.program, program, &error))
+                               return;
+                           device->prime_shader(shader_desc(program, device->backend()));
+                       });
 }
 
 ComputeShaderHandle RenderMgr::create_compute_shader(const ComputeShaderDescriptor& descriptor)

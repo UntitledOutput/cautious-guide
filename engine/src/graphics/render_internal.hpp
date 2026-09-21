@@ -26,7 +26,8 @@ namespace graphics::detail
         {VertexFormat::UV1, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv1)},
         {VertexFormat::UV2, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv2)},
         {VertexFormat::UV3, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv3)},
-        {VertexFormat::Color, rhi::VertexAttribFormat::UByte4Norm, offsetof(Vertex, color)}};
+        {VertexFormat::Color, rhi::VertexAttribFormat::UByte4Norm, offsetof(Vertex, color)},
+        {VertexFormat::Tangent, rhi::VertexAttribFormat::UByte4Norm, offsetof(Vertex, tangent)}};
 
     inline std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return a ? (v + a - 1) / a * a : v; }
 

@@ -335,6 +335,7 @@ namespace fx
 
                 Batch batch{&p, offset, u32(p.pending.size())};
                 p.pending.clear();
+                ++p.revision;
                 if (p.tiles)
                 {
                     batch.tileOffset = u32(tileStaging.size());
