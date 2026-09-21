@@ -12,6 +12,7 @@ struct NodeTRS
     math::vec3 t;
     math::quat r;
     math::vec3 s;
+    bool compensate = false;
 };
 
 struct Pose

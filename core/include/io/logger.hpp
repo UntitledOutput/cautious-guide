@@ -3,6 +3,10 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <memory>
+#include <cstdio>
 #include <string_view>
 
 enum class LogLevel {
@@ -46,6 +50,12 @@ public:
     static void setMinLevel(LogLevel level);
 
     static LogLevel getMinLevel();
+
+    static constexpr const char* directory() { return "logs"; }
+
+    static std::string current_file();
+
+    static std::string stamp();
 
 private:
     LogLevel level_;

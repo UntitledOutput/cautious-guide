@@ -43,6 +43,7 @@ namespace input
         ActionId find(std::string_view name) const;
         void bind(ActionId id, Binding b);
         void clear_bindings(ActionId id);
+        void inject(ActionId id, math::vec2 value);
 
         void update(const Input& in);
         void consume_tick();
@@ -70,6 +71,7 @@ namespace input
             ActionKind kind;
             std::vector<Binding> bindings;
             math::vec2 value{};
+            math::vec2 injected{};
             bool down = false, latched = false;
         };
 

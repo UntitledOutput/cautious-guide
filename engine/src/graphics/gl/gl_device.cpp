@@ -16,15 +16,76 @@
 #include <vector>
 #include "io/logger.hpp"
 
+#include <mutex>
+#include <string_view>
+#include <unordered_map>
+
 namespace graphics::gl
 {
     namespace
     {
-        void APIENTRY debug_callback(GLenum, GLenum, GLuint, GLenum severity, GLsizei, const GLchar* msg, const void*)
+        constexpr int repeated_message_limit = 3;
+
+        void APIENTRY debug_callback(GLenum, GLenum type, GLuint id, GLenum severity, GLsizei, const GLchar* msg, const void*)
         {
             if (severity == GL_DEBUG_SEVERITY_NOTIFICATION)
                 return;
-            LOG(Error) << string_format("[opengl] %s", msg);
+            static std::mutex mutex;
+            static std::unordered_map<GLuint, int> seen;
+            {
+                std::lock_guard lock(mutex);
+                if (++seen[id] > repeated_message_limit)
+                    return;
+            }
+            if (type == GL_DEBUG_TYPE_ERROR || severity == GL_DEBUG_SEVERITY_HIGH)
+                LOG(Error) << "[opengl] " << id << ": " << msg;
+            else
+                LOG(Warn) << "[opengl] " << id << ": " << msg;
+        }
+
+        void check_allocation(const char* what, std::uint64_t bytes)
+        {
+            for (GLenum e = glGetError(); e != GL_NO_ERROR; e = glGetError())
+                if (e == GL_OUT_OF_MEMORY)
+                    throw std::runtime_error(string_format("the GPU is out of memory (%s, %llu KB)", what,
+                                                           static_cast<unsigned long long>(bytes >> 10)));
+        }
+
+        GLint limit(GLenum name)
+        {
+            GLint v = 0;
+            glGetIntegerv(name, &v);
+            return v;
+        }
+
+        void log_limits()
+        {
+            const auto text = [](GLenum name)
+            {
+                const GLubyte* s = glGetString(name);
+                return s ? reinterpret_cast<const char*>(s) : "?";
+            };
+            LOG(Info) << "[opengl] " << text(GL_VENDOR) << ", " << text(GL_RENDERER) << ", " << text(GL_VERSION);
+            LOG(Info) << "[opengl]   storage buffers: " << limit(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS) << " bindings, "
+                      << limit(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) << " vertex, "
+                      << limit(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS) << " fragment, "
+                      << limit(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS) << " compute, "
+                      << (limit(GL_MAX_SHADER_STORAGE_BLOCK_SIZE) >> 20) << " MB each";
+            LOG(Info) << "[opengl]   uniform block: " << limit(GL_MAX_UNIFORM_BLOCK_SIZE)
+                      << " bytes, texture size: " << limit(GL_MAX_TEXTURE_SIZE)
+                      << ", array layers: " << limit(GL_MAX_ARRAY_TEXTURE_LAYERS)
+                      << ", texture units: " << limit(GL_MAX_TEXTURE_IMAGE_UNITS)
+                      << ", workgroup invocations: " << limit(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS);
+            bool s3tc = false, rgtc = false;
+            for (GLint i = 0, n = limit(GL_NUM_EXTENSIONS); i < n; ++i)
+            {
+                const std::string_view name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, GLuint(i)));
+                s3tc = s3tc || name == "GL_EXT_texture_compression_s3tc";
+                rgtc = rgtc || name == "GL_ARB_texture_compression_rgtc" || name == "GL_EXT_texture_compression_rgtc";
+            }
+            LOG(Info) << "[opengl]   BC1-3 textures: " << (s3tc ? "yes" : "no") << ", BC4-5: " << (rgtc ? "yes" : "core");
+            if (!s3tc)
+                LOG(Error) << "[opengl] this driver has no BC1-3 textures, so models won't have textures";
         }
 
         std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return a ? (v + a - 1) / a * a : v; }
@@ -195,7 +256,9 @@ namespace graphics::gl
         if (desc.debug && glDebugMessageCallback)
         {
             glEnable(GL_DEBUG_OUTPUT);
+#ifndef NDEBUG
             glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+#endif
             glDebugMessageCallback(debug_callback, nullptr);
         }
 
@@ -223,6 +286,7 @@ namespace graphics::gl
         glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &v);
         deviceCaps.maxSamplersPerStage = u32(v);
         deviceCaps.timestamps = true;
+        log_limits();
 
         int w = 0, h = 0;
         SDL_GL_GetDrawableSize(window, &w, &h);
@@ -279,6 +343,7 @@ namespace graphics::gl
         glClearNamedBufferData(b.name, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, &zero);
         if (!initialData.empty())
             glNamedBufferSubData(b.name, 0, GLsizeiptr(initialData.size()), initialData.data());
+        check_allocation("buffer", desc.size);
         return buffers.add(std::move(b));
     }
 
@@ -325,6 +390,7 @@ namespace graphics::gl
         else
             glTextureStorage2D(t.name, GLsizei(t.mips), format_info(desc.format).internal, GLsizei(t.width),
                                GLsizei(t.height));
+        check_allocation("texture", std::uint64_t(t.width) * t.height * std::max<u32>(desc.layers, 1));
         const bool integer = desc.format == PixelFormat::R32Uint || is_depth_format(desc.format);
         glTextureParameteri(t.name, GL_TEXTURE_MIN_FILTER, integer ? GL_NEAREST : GL_LINEAR);
         glTextureParameteri(t.name, GL_TEXTURE_MAG_FILTER, integer ? GL_NEAREST : GL_LINEAR);

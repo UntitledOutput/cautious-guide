@@ -133,6 +133,10 @@ namespace
                     std::vector<NodeTRS>& local)
     {
         const bool additive = mask.type == LayerMask::Additive;
+        if (!additive && weight >= 0.5f)
+            for (const auto& [node, compensate] : clip.segmentScale)
+                if (node < local.size() && (mask.includedBones.empty() || mask.includedBones.contains(node)))
+                    local[node].compensate = compensate;
         for (const auto& c : clip.channels)
         {
             if (c.times.empty() || c.node >= local.size())
@@ -191,6 +195,8 @@ namespace
             base[i].t = math::lerp(base[i].t, layer[i].t, weight);
             base[i].s = math::lerp(base[i].s, layer[i].s, weight);
             base[i].r = math::normalize(math::slerp(base[i].r, layer[i].r, weight));
+            if (weight >= 0.5f)
+                base[i].compensate = layer[i].compensate;
         }
     }
 }
@@ -210,7 +216,8 @@ namespace animation
                 const auto& asset = models.get(renderer.model);
                 pose.local.resize(asset.nodes.size());
                 for (size_t i = 0; i < asset.nodes.size(); ++i)
-                    pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale};
+                    pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale,
+                                     asset.nodes[i].segmentScaleCompensate};
 
                 const float step = a.playing ? dt : 0.0f;
 
@@ -317,7 +324,7 @@ namespace animation
                     const auto& n = pose.local[i];
                     const int parent = asset.nodes[i].parent;
                     math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
-                    if (parent >= 0 && asset.nodes[i].segmentScaleCompensate)
+                    if (parent >= 0 && n.compensate)
                     {
                         const math::vec3 ps = pose.local[size_t(parent)].s;
                         local = math::translate(n.t) * math::scale(math::vec3{ps.x != 0.0f ? 1.0f / ps.x : 1.0f, ps.y != 0.0f ? 1.0f / ps.y : 1.0f, ps.z != 0.0f ? 1.0f / ps.z : 1.0f}) *
