@@ -119,7 +119,10 @@ int Engine::start(GameCtrl& game)
         acc += std::min(frame, 0.1);
         std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
-        _window->poll_events(*_input);
+        {
+            prof::Scope events("window_events");
+            _window->poll_events(*_input);
+        }
         _actions->consume_tick();
         _actions->update(*_input);
         if (_input->key_press(SDL_SCANCODE_F9))

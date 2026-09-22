@@ -44,6 +44,14 @@ namespace graphics
         bool vsync = true;
     };
 
+    struct PostDraw
+    {
+        ShaderHandle shader = invalid_handle;
+        TextureHandle texture = invalid_handle;
+        u32 vertexCount = 0;
+        std::vector<math::vec4> params;
+    };
+
     class RenderMgr
     {
     public:
@@ -155,6 +163,8 @@ namespace graphics
 
         PostSettings& post_settings() { return post_; }
 
+        void submit_post_draw(PostDraw draw) { postDraws.push_back(std::move(draw)); }
+
         VideoRecorder& video_recorder() { return video; }
 
         void set_camera(const CameraData& cam) { camera_ = cam; }
@@ -175,11 +185,13 @@ namespace graphics
         MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
         TextureHandle create_texture(const TextureDescriptor& descriptor);
+        void update_texture(TextureHandle h, std::span<const byte> pixels);
         TextureHandle create_texture_array(int width, int height, std::span<const std::vector<byte>> layers,
                                            PixelFormat format = PixelFormat::RGBA8);
         TextureHandle create_cubemap(int size);
         TextureHandle create_cubemap(int size, std::span<const std::vector<byte>> faceLevels,
                                      PixelFormat format = PixelFormat::RGBA8);
+        void update_cubemap(TextureHandle h, std::span<const std::vector<byte>> faceLevels);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
@@ -494,6 +506,8 @@ namespace graphics
         TextureHandle sceneColorTexture = 0;
         int sceneColorW = 0, sceneColorH = 0;
         PostSettings post_{};
+        std::vector<PostDraw> postDraws;
+        RenderTargetHandle postOverlay = invalid_handle;
         ShaderHandle postBright = invalid_handle;
         ShaderHandle postBlur = invalid_handle;
         ShaderHandle postComposite = invalid_handle;

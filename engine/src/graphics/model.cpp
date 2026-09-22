@@ -383,6 +383,8 @@ ModelAsset ModelCache::upload(const std::string& key, const ModelData& data, Mod
         asset.collision = data.collision ? data.collision : build_collision_geometry(data, asset.restWorld);
     if (uploadHook)
         uploadHook(key, data, asset);
+    for (TextureHandle t : asset.ownedTextures)
+        textureRefs.try_emplace(t, 1);
     if (owned)
     {
         asset.animations = std::move(owned->animations);

@@ -514,8 +514,13 @@ namespace graphics::mtl
         const u32 w = src.width ? src.width : std::max<u32>(s.width >> src.mip, 1);
         const u32 h = src.height ? src.height : std::max<u32>(s.height >> src.mip, 1);
         const NS::UInteger row = NS::UInteger(w) * native_pixel_size(s.format);
+        const bool direct = !b.cpuVisible || dev.caps().unifiedMemory;
+        MTL::Buffer* target = direct ? b.buffer : dev.readback_copy(b, row * h);
+        const NS::UInteger offset = direct ? NS::UInteger(dstOffset) : 0;
         blit_encoder()->copyFromTexture(s.texture, src.slice, src.mip, MTL::Origin(src.x, src.y, 0), MTL::Size(w, h, 1),
-                                        b.buffer, NS::UInteger(dstOffset), row, row * h);
+                                        target, offset, row, row * h);
+        if (!direct)
+            blit_encoder()->copyFromBuffer(target, 0, b.buffer, NS::UInteger(dstOffset), row * h);
         b.lastUse = dev.frame_serial();
     }
 

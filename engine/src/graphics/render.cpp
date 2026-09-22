@@ -628,6 +628,7 @@ void RenderMgr::flush()
         video.capture();
 
     drawCalls.clear();
+    postDraws.clear();
     jointStaging.clear();
 }
 

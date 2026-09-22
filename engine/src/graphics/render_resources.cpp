@@ -492,6 +492,16 @@ TextureHandle RenderMgr::create_texture(const TextureDescriptor& d)
     return h;
 }
 
+void RenderMgr::update_texture(TextureHandle h, std::span<const byte> pixels)
+{
+    if (!texture_alive(h))
+        return;
+    const GpuTexture& t = textures[h];
+    device->upload_texture(t.id, 0, 0, pixels);
+    if (t.mips > 1 && !is_compressed(t.format))
+        device->commands().generate_mipmaps(t.id);
+}
+
 RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor& descriptor)
 {
     if (descriptor.colorFormats.empty() && descriptor.depthFormat == PixelFormat::None)
@@ -657,6 +667,14 @@ TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<by
             device->upload_texture(textures[h].id, f, level, faceLevels[size_t(level) * 6 + f]);
     textures[h].size = size;
     return h;
+}
+
+void RenderMgr::update_cubemap(TextureHandle h, std::span<const std::vector<byte>> faceLevels)
+{
+    if (!texture_alive(h))
+        return;
+    for (size_t i = 0; i < faceLevels.size(); ++i)
+        device->upload_texture(textures[h].id, u32(i % 6), u32(i / 6), faceLevels[i]);
 }
 
 void RenderMgr::set_global_storage(std::string_view block, BufferHandle buffer)
