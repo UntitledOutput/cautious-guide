@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdio>
 #include <memory>
 #include <array>
 #include <span>
@@ -104,6 +105,11 @@ namespace audio {
         ClipHandle load_clip(SoundClip clip);
         const SoundClip* clip(ClipHandle handle) const;
 
+        bool begin_capture(const std::string& path);
+        void capture(double seconds);
+        void end_capture();
+        bool capturing() const { return captureFile != nullptr; }
+
         void update(Engine &engine, float dt);
 
     private:
@@ -112,6 +118,11 @@ namespace audio {
         std::vector<std::unique_ptr<SoundClip>> clips;
         MusicDecoder musicDecoder;
         u32 deviceId;
+        std::FILE* captureFile = nullptr;
+        double captureTime = 0.0;
+        u64 captureFrames = 0;
+        std::vector<float> captureMix;
+        std::vector<i16> captureSamples;
     };
 
     struct AudioEmitter {

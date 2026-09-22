@@ -194,6 +194,7 @@ namespace graphics
         void update_cubemap(TextureHandle h, std::span<const std::vector<byte>> faceLevels);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
+        void remap_cubemap(TextureHandle source, TextureHandle cube, ShaderHandle shader, const math::vec4& params);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
 
         void destroy_texture(TextureHandle h);
@@ -294,7 +295,9 @@ namespace graphics
             captureH = height;
         }
 
-        bool screenshot_pending() const { return !pendingScreenshot.empty(); }
+        void request_editor_screenshot(std::string filename) { pendingEditorScreenshot = std::move(filename); }
+
+        bool screenshot_pending() const { return !pendingScreenshot.empty() || !pendingEditorScreenshot.empty(); }
 
         void flush();
 
@@ -490,6 +493,7 @@ namespace graphics
         void run_dispatches();
 
         std::string pendingScreenshot;
+        std::string pendingEditorScreenshot;
         std::future<void> screenshotWrite;
         int captureW = 0, captureH = 0;
 
@@ -574,6 +578,7 @@ namespace graphics
         std::vector<GpuRenderTarget> targets;
         std::unordered_map<std::string, TextureHandle> globalTextures;
         StringMap<BufferHandle> globalStorage;
+        RenderTargetHandle cubeRemapTarget = invalid_handle;
         RenderTargetHandle cubeCaptureTarget = invalid_handle;
         int cubeCaptureSize = 0;
         TextureHandle blackCube = 0;

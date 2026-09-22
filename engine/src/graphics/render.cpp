@@ -682,6 +682,13 @@ void RenderMgr::present_transformed(rhi::TextureRegion src, rhi::TextureRegion d
 void RenderMgr::render_imgui()
 {
     const rhi::TextureId swap = device->swapchain_texture();
+    const bool editorShot = !pendingEditorScreenshot.empty() && backbuffer != invalid_handle;
+    if (editorShot)
+    {
+        device->imgui_render(textures[targets[backbuffer].colors[0]].id);
+        screenshot(std::move(pendingEditorScreenshot));
+        pendingEditorScreenshot.clear();
+    }
     if (swap && backbuffer != invalid_handle)
     {
         rhi::TextureRegion src, dst;
@@ -692,7 +699,8 @@ void RenderMgr::render_imgui()
         else
             present_transformed(src, dst);
     }
-    device->imgui_render(swap);
+    if (!editorShot)
+        device->imgui_render(swap);
 }
 
 void RenderMgr::present()
