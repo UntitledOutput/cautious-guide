@@ -327,6 +327,7 @@ namespace graphics
         TextureHandle normal_texture() const { return normalTexture; }
 
         TextureHandle scene_color_texture() const { return sceneColorTexture; }
+        TextureHandle scene_depth_texture() const { return sceneDepthTexture; }
 
         TextureHandle ui_backdrop_texture() const { return uiBackdropTexture; }
 
@@ -504,6 +505,9 @@ namespace graphics
         MaterialHandle shadowMaterial = invalid_handle;
 
         TextureHandle sceneColorTexture = 0;
+        TextureHandle sceneDepthTexture = 0;
+        int sceneDepthW = 0, sceneDepthH = 0;
+        PixelFormat sceneDepthFormat = PixelFormat::None;
         int sceneColorW = 0, sceneColorH = 0;
         PostSettings post_{};
         std::vector<PostDraw> postDraws;
@@ -527,6 +531,7 @@ namespace graphics
         void ensure_post_targets(int w, int h);
         void run_post(const FrameData& fd);
         void copy_scene_color(RenderTargetHandle source);
+        void copy_scene_depth(RenderTargetHandle source);
         TextureHandle capture_ui_backdrop(const FrameData& fd);
 
         TextureHandle uiBackdropTexture = 0;

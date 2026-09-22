@@ -63,6 +63,30 @@ void RenderMgr::copy_scene_color(RenderTargetHandle source)
     device->commands().copy_texture(from, to);
 }
 
+void RenderMgr::copy_scene_depth(RenderTargetHandle source)
+{
+    if (targets[source].depth == invalid_handle)
+        return;
+    end_pass();
+    const GpuTexture& src = textures[targets[source].depth];
+    if (src.width != sceneDepthW || src.height != sceneDepthH || src.format != sceneDepthFormat)
+    {
+        rhi::TextureDesc d;
+        d.format = src.format;
+        d.width = u32(src.width);
+        d.height = u32(src.height);
+        d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+        replace_texture(sceneDepthTexture, d, attachment_sampler());
+        sceneDepthW = src.width;
+        sceneDepthH = src.height;
+        sceneDepthFormat = src.format;
+    }
+    rhi::TextureRegion from, to;
+    from.texture = src.id;
+    to.texture = textures[sceneDepthTexture].id;
+    device->commands().copy_texture(from, to);
+}
+
 TextureHandle RenderMgr::capture_ui_backdrop(const FrameData& fd)
 {
     end_pass();
