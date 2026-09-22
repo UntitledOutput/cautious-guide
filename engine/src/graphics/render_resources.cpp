@@ -125,14 +125,19 @@ rhi::PipelineId RenderMgr::pipeline(const PipelineKey& key)
     return id;
 }
 
-void RenderMgr::prepare_pipelines(RenderTargetHandle mainTarget)
+void RenderMgr::prepare_draws(std::span<const DrawCall> draws)
+{
+    prepare_pipelines(draws, postActive ? hdrTarget : backbuffer);
+}
+
+void RenderMgr::prepare_pipelines(std::span<const DrawCall> draws, RenderTargetHandle mainTarget)
 {
     const PassFormats saved = passFormats;
     std::vector<PipelineKey> keys;
     std::vector<rhi::GraphicsPipelineDesc> descs;
     u32 target = UINT32_MAX, material = UINT32_MAX;
     VertexFormat format = VertexFormat::None;
-    for (const DrawCall& dc : drawCalls)
+    for (const DrawCall& dc : draws)
     {
         const VertexFormat fmt = meshes[dc.mesh].fmt;
         const RenderTargetHandle to = dc.target == invalid_handle ? mainTarget : dc.target;

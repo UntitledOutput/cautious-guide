@@ -170,6 +170,7 @@ namespace graphics
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
         void prime_shaders(std::span<const ShaderDescriptor> descriptors);
+        void prepare_draws(std::span<const DrawCall> draws);
         MaterialHandle create_material(const ShaderHandle& shader);
         MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
@@ -234,7 +235,7 @@ namespace graphics
             height = backbufferH;
         }
         void render_with_material(RenderTargetHandle target, MaterialHandle material, const std::function<void()>& submit,
-                                  bool flipY = false, const CameraData* camera = nullptr);
+                                  bool flipY = false, const CameraData* camera = nullptr, bool keepBlended = false);
         void copy_texture_to_slice(TextureHandle src, TextureHandle dst, u32 slice);
 
         BufferHandle create_buffer(const BufferDescriptor& descriptor);
@@ -436,7 +437,7 @@ namespace graphics
         void destroy_pipelines(ShaderHandle h);
         rhi::PipelineId pipeline(const PipelineKey& key);
         rhi::GraphicsPipelineDesc pipeline_desc(const PipelineKey& key) const;
-        void prepare_pipelines(RenderTargetHandle mainTarget);
+        void prepare_pipelines(std::span<const DrawCall> draws, RenderTargetHandle mainTarget);
         PipelineKey key_for(ShaderHandle shader, LayoutKind layout, VertexFormat fmt, const RenderState& state,
                             bool depthTest) const;
         void begin_pass(RenderTargetHandle target, rhi::LoadOp load);

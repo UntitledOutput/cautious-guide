@@ -85,7 +85,8 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
 }
 
 void RenderMgr::render_with_material(RenderTargetHandle target, MaterialHandle material,
-                                     const std::function<void()>& submit, bool flipY, const CameraData* camera)
+                                     const std::function<void()>& submit, bool flipY, const CameraData* camera,
+                                     bool keepBlended)
 {
     const CameraData savedCamera = camera_;
     if (camera)
@@ -104,12 +105,13 @@ void RenderMgr::render_with_material(RenderTargetHandle target, MaterialHandle m
     dispatches.clear();
 
     submit();
-    std::erase_if(drawCalls,
-                  [&](const DrawCall& dc)
-                  {
-                      const RenderState& s = materials[dc.material].state;
-                      return s.background || s.blend || s.sceneColor || s.decal;
-                  });
+    if (!keepBlended)
+        std::erase_if(drawCalls,
+                      [&](const DrawCall& dc)
+                      {
+                          const RenderState& s = materials[dc.material].state;
+                          return s.background || s.blend || s.sceneColor || s.decal;
+                      });
     for (auto& dc : drawCalls)
     {
         if (material != invalid_handle)
