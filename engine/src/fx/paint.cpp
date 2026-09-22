@@ -139,6 +139,7 @@ namespace fx
         p.paintTexture = graphics::invalid_handle;
         p.displayTexture = graphics::invalid_handle;
         p.pending.clear();
+        p.pendingLocal.clear();
         p.geometry.reset();
         p.tiles.reset();
     }
@@ -239,7 +240,7 @@ namespace fx
     void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color,
                                float size, int stamp, math::vec3 direction, float heightRange)
     {
-        if (position.y < paintMinY || position.y > paintMaxY)
+        if (!acceptPaint || position.y < paintMinY || position.y > paintMaxY)
             return;
         if (heightRange <= 0.0f && layerHeight > 0.0f)
             heightRange = layerHeight * 0.5f;
@@ -258,6 +259,13 @@ namespace fx
             {float(color), 1.0f, noiseAmount, heightRange},
             stampData,
         });
+    }
+
+    void PaintMgr::clear_paint(PaintableObject& paintable)
+    {
+        paintable.pending.clear();
+        paintable.pendingLocal.clear();
+        paintable.clearing = true;
     }
 
     void PaintMgr::flush(ecs::World& world, const physics::PhysicsWorld& physics)
@@ -316,9 +324,20 @@ namespace fx
         tileStaging.clear();
 
         world.view<scene::WorldTransform, PaintableObject>().each(
-            [&](ecs::Entity, scene::WorldTransform& wt, PaintableObject& p)
+            [&](ecs::Entity e, scene::WorldTransform& wt, PaintableObject& p)
             {
-                if (p.pending.empty())
+                if (p.clearing && shaders.clear != graphics::invalid_handle)
+                {
+                    const u32 size = u32(p.size > 0 ? p.size : globalPaintTextureSize);
+                    auto clear = renderer.make_dispatch(shaders.clear);
+                    clear.groups = renderer.groups_for(shaders.clear, size, size);
+                    renderer.set_dispatch_image(clear, "paintTex", p.paintTexture, graphics::Access::Write);
+                    renderer.set_dispatch_image(clear, "displayTex", p.displayTexture, graphics::Access::Write);
+                    renderer.submit_dispatch(std::move(clear));
+                    ++p.revision;
+                }
+                p.clearing = false;
+                if (p.pending.empty() && p.pendingLocal.empty())
                     return;
 
                 const math::mat4 toLocal = math::inverse(wt.matrix);
@@ -341,8 +360,13 @@ namespace fx
                     });
                 }
 
-                Batch batch{&p, offset, u32(p.pending.size())};
+                if (onSplats && splatStaging.size() > offset)
+                    onSplats(e, {splatStaging.data() + offset, splatStaging.size() - offset});
+                splatStaging.insert(splatStaging.end(), p.pendingLocal.begin(), p.pendingLocal.end());
+
+                Batch batch{&p, offset, u32(splatStaging.size()) - offset};
                 p.pending.clear();
+                p.pendingLocal.clear();
                 ++p.revision;
                 if (p.tiles)
                 {

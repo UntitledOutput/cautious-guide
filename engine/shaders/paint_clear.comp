@@ -1,0 +1,14 @@
+#version 450 core
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(r32ui) writeonly uniform uimage2D paintTex;
+layout(rg8) writeonly uniform image2D displayTex;
+
+void main()
+{
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, imageSize(displayTex))))
+        return;
+    imageStore(paintTex, px, uvec4(0u));
+    imageStore(displayTex, px, vec4(0.0));
+}
