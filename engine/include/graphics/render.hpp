@@ -322,6 +322,7 @@ namespace graphics
         void set_ui_canvas(math::vec2 size) { uiCanvas = size; }
 
         void submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDrawState& state);
+        void set_ui_behind_scene(bool behind) { uiBehindScene = behind; }
 
         TextureHandle white_texture() const { return whiteTexture; }
 
@@ -484,6 +485,7 @@ namespace graphics
 
         std::vector<UiVertex> uiVertices;
         std::vector<UiBatch> uiBatches;
+        bool uiBehindScene = false;
         ShaderHandle uiShader = invalid_handle;
         math::vec2 uiCanvas{1280, 720};
         PresentView presentView;

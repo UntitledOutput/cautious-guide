@@ -225,6 +225,7 @@ namespace graphics
         u8 alphaFunc = 7;
         float alphaRef = 0.0f;
         math::vec4 indirect{0, 0, 1, 0};
+        bool behindScene = false;
         bool operator==(const UiDrawState&) const = default;
     };
 }

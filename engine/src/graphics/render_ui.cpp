@@ -28,8 +28,10 @@ namespace
 
 void RenderMgr::submit_ui_quad(const std::array<UiVertex, 4>& quad, const UiDrawState& state)
 {
-    if (uiBatches.empty() || !(uiBatches.back().state == state))
-        uiBatches.push_back({state, u32(uiVertices.size()), 0});
+    UiDrawState next = state;
+    next.behindScene = uiBehindScene;
+    if (uiBatches.empty() || !(uiBatches.back().state == next))
+        uiBatches.push_back({next, u32(uiVertices.size()), 0});
     for (int i : {0, 1, 2, 2, 1, 3})
         uiVertices.push_back(quad[i]);
     uiBatches.back().count += 6;
@@ -110,7 +112,13 @@ void RenderMgr::render_ui(const FrameData& fd)
                 bind_texture_index(layout, it->second, valid ? bound : whiteTexture, samp);
         }
 
+        const bool masked = s.behindScene && hdrTarget != invalid_handle && postActive;
+        if (const auto it = layout.samplers.find("uSceneDepth"); it != layout.samplers.end())
+            bind_texture_index(layout, it->second, masked ? targets[hdrTarget].depth : whiteTexture,
+                               sampler(attachment_sampler()));
+
         std::fill(params.begin(), params.end(), byte(0));
+        set("uBehindScene", masked ? 1 : 0);
         set("uHalfCanvas", math::vec2{uiCanvas.x * 0.5f, uiCanvas.y * 0.5f});
         set("uBlack", s.black);
         set("uWhite", s.white);
