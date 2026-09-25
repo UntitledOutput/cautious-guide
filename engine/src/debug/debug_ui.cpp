@@ -258,6 +258,13 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
         engine.renderer().set_culling_frozen(freeze);
     ImGui::Text("Culled: %u", engine.renderer().culled_count());
     ImGui::Checkbox("Show Physics Debug", &showPhysicsDebug);
+    if (engine.network().state() == net::Connected)
+    {
+        const net::PeerStats stats = engine.network().stats();
+        ImGui::Text("Ping: %u ms (+/- %u), loss %.1f%%", stats.pingMs, stats.jitterMs, stats.packetLoss * 100.0f);
+        ImGui::Text("Network: %.1f KB/s up, %.1f KB/s down", float(stats.sentBytesPerSecond) / 1024.0f,
+                    float(stats.receivedBytesPerSecond) / 1024.0f);
+    }
 
     if (ImGui::Button("Screenshot"))
     {

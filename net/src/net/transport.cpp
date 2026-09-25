@@ -141,12 +141,16 @@ void net::NetworkTransport::flush() {
 }
 
 void net::NetworkTransport::send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable) {
+    const auto it = peers.find(peer);
+    if (it == peers.end())
+        return;
     ENetPacket* packet = enet_packet_create(
      data.data(),
      data.size(),
      reliable ? ENET_PACKET_FLAG_RELIABLE : 0
     );
-    enet_peer_send(peers[peer], 0, packet);
+    if (enet_peer_send(it->second, channel, packet) < 0)
+        enet_packet_destroy(packet);
 }
 
 void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, PeerId except, bool reliable) {
@@ -158,6 +162,29 @@ void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, Peer
 
         send(peerId,channel,data,reliable);
     }
+}
+
+net::PeerStats net::NetworkTransport::stats()
+{
+    if (!client)
+        return measured = {};
+    const auto now = std::chrono::steady_clock::now();
+    const float seconds = std::chrono::duration<float>(now - measuredAt).count();
+    if (seconds < 1.0f)
+        return measured;
+    const bool first = measuredAt == std::chrono::steady_clock::time_point{};
+    measuredAt = now;
+    measured.sentBytesPerSecond = first ? 0 : u32(float(client->totalSentData) / seconds);
+    measured.receivedBytesPerSecond = first ? 0 : u32(float(client->totalReceivedData) / seconds);
+    client->totalSentData = client->totalReceivedData = 0;
+    if (!peers.empty())
+    {
+        const ENetPeer& remote = *peers.begin()->second;
+        measured.pingMs = remote.roundTripTime;
+        measured.jitterMs = remote.roundTripTimeVariance;
+        measured.packetLoss = float(remote.packetLoss) / float(ENET_PEER_PACKET_LOSS_SCALE);
+    }
+    return measured;
 }
 
 void net::NetworkTransport::kick(PeerId id)
