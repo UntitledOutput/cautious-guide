@@ -182,6 +182,13 @@ namespace graphics
         Keep
     };
 
+    enum class UiAlphaCombine : u8
+    {
+        Max,
+        Min,
+        Keep
+    };
+
     constexpr int ui_max_textures = 3;
 
     struct UiVertex
@@ -206,7 +213,7 @@ namespace graphics
         std::array<UiWrap, ui_max_textures> wrapS{UiWrap::Clamp, UiWrap::Clamp, UiWrap::Clamp};
         std::array<UiWrap, ui_max_textures> wrapT{UiWrap::Clamp, UiWrap::Clamp, UiWrap::Clamp};
         std::array<UiCombine, ui_max_textures - 1> colorCombine{UiCombine::Keep, UiCombine::Keep};
-        std::array<UiCombine, ui_max_textures - 1> alphaCombine{UiCombine::Keep, UiCombine::Keep};
+        std::array<UiAlphaCombine, ui_max_textures - 1> alphaCombine{UiAlphaCombine::Keep, UiAlphaCombine::Keep};
         u8 textureCount = 0;
         math::vec4 black{0, 0, 0, 0};
         math::vec4 white{1, 1, 1, 1};
