@@ -49,13 +49,14 @@ void ActionMap::update(const Input& in)
         const bool wasDown = a.down;
         a.value = v;
         a.down = std::abs(v.x) > 0.5f || std::abs(v.y) > 0.5f;
-        if (a.down && !wasDown)
-            a.latched = true;
+        a.fresh = a.down && !wasDown;
+        a.latched = a.latched || a.fresh;
     }
 }
 
-void ActionMap::consume_tick()
+void ActionMap::end_tick()
 {
+    ticking = false;
     for (Entry& a : actions)
         a.latched = false;
 }

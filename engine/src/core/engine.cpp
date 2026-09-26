@@ -125,7 +125,6 @@ int Engine::start(GameCtrl& game)
             prof::Scope events("window_events");
             _window->poll_events(*_input);
         }
-        _actions->consume_tick();
         _actions->update(*_input);
         if (_input->key_press(SDL_SCANCODE_F9))
         {
@@ -142,9 +141,11 @@ int Engine::start(GameCtrl& game)
         while (acc >= tick_step)
         {
             ++ticks;
+            _actions->begin_tick();
             scene::store_previous_transforms(*_world);
             game.on_fixed_update(*this, tick_step);
             _systems.run(core::Phase::FixedUpdate, *this, float(tick_step));
+            _actions->end_tick();
             acc -= tick_step;
         }
         profiler.count("fixed_ticks", double(ticks));

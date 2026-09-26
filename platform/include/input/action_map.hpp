@@ -46,17 +46,12 @@ namespace input
         void inject(ActionId id, math::vec2 value);
 
         void update(const Input& in);
-        void consume_tick();
+        void begin_tick() { ticking = true; }
+        void end_tick();
 
         bool down(ActionId id) const { return actions[id].down; }
 
-        bool pressed(ActionId id) const {
-
-            if (actions[id].latched)
-                return true;
-
-            return actions[id].latched;
-        }
+        bool pressed(ActionId id) const { return ticking ? actions[id].latched : actions[id].fresh; }
 
         float axis(ActionId id) const { return actions[id].value.x; }
 
@@ -72,9 +67,10 @@ namespace input
             std::vector<Binding> bindings;
             math::vec2 value{};
             math::vec2 injected{};
-            bool down = false, latched = false;
+            bool down = false, fresh = false, latched = false;
         };
 
         std::vector<Entry> actions;
+        bool ticking = false;
     };
 }
