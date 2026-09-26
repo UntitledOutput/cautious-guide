@@ -34,6 +34,8 @@ namespace physics
 
         u32 triangle_count() const { return u32(indices_.size() / 3); }
 
+        u64 content_hash() const;
+
         u16 attribute(u32 tri) const { return tri < attributes_.size() ? attributes_[tri] : u16(0); }
 
         math::vec3 bounds_min() const { return nodes_.empty() ? math::vec3{} : nodes_[0].min; }

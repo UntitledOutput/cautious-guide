@@ -12,12 +12,16 @@
 
 Window::Window(const WindowDescription& desc) : _api(desc.api)
 {
+    if (desc.hidden)
+        SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
 
     u32 flags = SDL_WINDOW_ALLOW_HIGHDPI;
     if (desc.resizable)
         flags |= SDL_WINDOW_RESIZABLE;
+    if (desc.hidden)
+        flags |= SDL_WINDOW_HIDDEN;
 
     if (_api == WindowApi::OpenGL)
     {

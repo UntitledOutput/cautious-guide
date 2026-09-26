@@ -114,9 +114,11 @@ int Engine::start(GameCtrl& game)
             frame = _renderMgr->video_recorder().frame_interval();
         else if (gifRecording)
             frame = gif().frame_interval();
+        else
+            frame *= _time_scale;
 
         previousCtr = nowCtr;
-        acc += std::min(frame, 0.1);
+        acc += std::min(frame, 0.1 * std::max(_time_scale, 1.0));
         std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
         {

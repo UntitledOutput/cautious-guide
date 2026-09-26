@@ -26,6 +26,7 @@ struct WindowDescription
 
     bool vsync = true;
     bool resizable = true;
+    bool hidden = false;
 
     WindowApi api = WindowApi::OpenGL;
 };
