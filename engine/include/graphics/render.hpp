@@ -102,6 +102,7 @@ namespace graphics
 
         std::function<void(MaterialHandle, std::string_view, std::span<const float>)> onStorageParam;
 
+        void set_material_visible(MaterialHandle h, bool visible) { materials[h].visible = visible; }
         void set_material_storage(MaterialHandle h, BufferHandle buffer) { materials[h].storage = buffer; }
         BufferHandle material_storage(MaterialHandle h) const
         {

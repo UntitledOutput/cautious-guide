@@ -89,5 +89,6 @@ namespace graphics
         u32 storage = no_slot;
         bool dirty = true;
         bool alive = true;
+        bool visible = true;
     };
 }

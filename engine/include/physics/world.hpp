@@ -166,6 +166,7 @@ namespace physics
         math::vec3 gravity{0.0f, -9.81f, 0.0f};
 
         void step(ecs::World& w, float dt);
+        void set_paused(bool paused) { paused_ = paused; }
         void flush_events();
         void on_destroyed(ecs::Entity e);
         void reset();
@@ -222,5 +223,6 @@ namespace physics
         ContactTracker tracker_;
         std::vector<CollisionEvent> pending_;
         CollisionEvents events_;
+        bool paused_ = false;
     };
 }

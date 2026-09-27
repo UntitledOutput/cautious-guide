@@ -37,6 +37,7 @@ namespace graphics
         void capture();
 
         bool recording() const { return pipe != nullptr; }
+        void set_paused(bool on) { paused = on; }
 
         double frame_interval() const { return rate > 0 ? 1.0 / rate : 0.0; }
 
@@ -64,6 +65,7 @@ namespace graphics
         int rate = 60;
         std::array<Slot, slotCount> slots{};
         int next = 0;
+        bool paused = false;
         std::string lastError;
 
         std::thread writer;

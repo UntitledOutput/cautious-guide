@@ -79,6 +79,7 @@ namespace graphics
         bool is_storage = false;
         std::span<const filesys::ByteBlob> levels{};
         u32 swizzle = default_swizzle;
+        bool clampU = false, clampV = false;
     };
 
     struct DispatchSize

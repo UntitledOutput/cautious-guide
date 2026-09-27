@@ -503,7 +503,10 @@ TextureHandle RenderMgr::create_texture(const TextureDescriptor& d)
     if (d.is_storage)
         desc.usage = desc.usage | rhi::TextureUsage::Storage;
 
-    const TextureHandle h = make_texture(desc, texture_sampler(desc.mipLevels > 1));
+    rhi::SamplerDesc filter = texture_sampler(desc.mipLevels > 1);
+    filter.u = d.clampU ? rhi::Wrap::Clamp : rhi::Wrap::Repeat;
+    filter.v = d.clampV ? rhi::Wrap::Clamp : rhi::Wrap::Repeat;
+    const TextureHandle h = make_texture(desc, filter);
     for (u32 level = 0; level < u32(d.levels.size()); ++level)
         device->upload_texture(textures[h].id, 0, level, d.levels[level]);
     if (!given && d.has_data && !d.data.empty())

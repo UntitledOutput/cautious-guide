@@ -58,6 +58,7 @@ namespace graphics
         lastError.clear();
 
         stopping = false;
+        paused = false;
         writer = std::thread(&VideoRecorder::writer_loop, this);
         return true;
     }
@@ -92,7 +93,7 @@ namespace graphics
 
     void VideoRecorder::capture()
     {
-        if (!pipe)
+        if (!pipe || paused)
             return;
 
         collect(next);

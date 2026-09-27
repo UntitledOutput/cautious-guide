@@ -29,6 +29,8 @@ namespace physics
 
     void PhysicsWorld::step(ecs::World& w, float dt)
     {
+        if (paused_)
+            return;
         tracker_.beginStep();
         gather(w);
         integrate(dt);
@@ -106,8 +108,18 @@ namespace physics
             return ShapeView{b.t->position + b.c->offset, b.c, isMesh ? mesh(b.c->mesh.id) : nullptr};
         };
 
+        const auto next_partner = [this](size_t i, size_t j)
+        {
+            if (!bodies_[i].rb)
+                while (j < bodies_.size() && !bodies_[j].rb)
+                    ++j;
+            return j;
+        };
+        if (std::none_of(bodies_.begin(), bodies_.end(), [](const InternalPhysicsBody& b) { return b.rb != nullptr; }))
+            return;
+
         for (size_t i = 0; i < bodies_.size(); ++i)
-            for (size_t j = i + 1; j < bodies_.size(); ++j)
+            for (size_t j = next_partner(i, i + 1); j < bodies_.size(); j = next_partner(i, j + 1))
             {
                 InternalPhysicsBody& a = bodies_[i];
                 InternalPhysicsBody& b = bodies_[j];
