@@ -6,6 +6,7 @@
 
 namespace scene
 {
-    void render_models(ecs::World& world, const graphics::ModelCache& models, graphics::RenderMgr& r);
+    void render_models(ecs::World& world, const graphics::ModelCache& models, graphics::RenderMgr& r,
+                       bool cull = false);
     ecs::Entity spawn_model(ecs::World& w, graphics::ModelHandle model, const scene::Transform& t = {});
 }

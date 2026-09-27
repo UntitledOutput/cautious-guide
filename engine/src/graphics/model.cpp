@@ -4,6 +4,7 @@
 #include "io/filesystem.hpp"
 #include "io/logger.hpp"
 
+#include <cfloat>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -383,6 +384,31 @@ ModelAsset ModelCache::upload(const std::string& key, const ModelData& data, Mod
         asset.collision = data.collision ? data.collision : build_collision_geometry(data, asset.restWorld);
     if (uploadHook)
         uploadHook(key, data, asset);
+    asset.bounded = !asset.parts.empty();
+    math::vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& part : asset.parts)
+    {
+        const auto [partMin, partMax] = renderer.mesh_bounds(part.mesh);
+        if (renderer.material_state(asset.materials[part.materialSlot]).background || partMin.x > partMax.x)
+        {
+            asset.bounded = false;
+            break;
+        }
+        const math::mat4 place = part.skin >= 0 ? math::mat4::identity() : asset.restWorld[part.node];
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            const math::vec3 p = math::transform_point(place, {corner & 1 ? partMax.x : partMin.x,
+                                                               corner & 2 ? partMax.y : partMin.y,
+                                                               corner & 4 ? partMax.z : partMin.z});
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    if (asset.bounded)
+    {
+        asset.boundsMin = lo;
+        asset.boundsMax = hi;
+    }
     for (TextureHandle t : asset.ownedTextures)
         textureRefs.try_emplace(t, 1);
     if (owned)

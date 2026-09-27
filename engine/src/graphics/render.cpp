@@ -277,6 +277,17 @@ int RenderMgr::material_int(MaterialHandle h, std::string_view name) const
     return v;
 }
 
+Frustum RenderMgr::cull_frustum() const
+{
+    return cullFrozen && !cullOffscreen ? frozenFrustum : extract_frustum(camera_.viewProjection);
+}
+
+bool RenderMgr::box_visible(const Frustum& frustum, const math::mat4& model, math::vec3 boundsMin,
+                            math::vec3 boundsMax) const
+{
+    return !cullEnabled || aabb_visible(frustum, cullPlaneCount, model, boundsMin, boundsMax);
+}
+
 void RenderMgr::cull_draw_calls()
 {
     const bool mainPass = !cullOffscreen;

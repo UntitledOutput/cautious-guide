@@ -351,6 +351,12 @@ namespace graphics
 
         u32 culled_count() const { return culledLastFrame; }
 
+        bool shadow_pass() const { return shadowPassActive; }
+
+        Frustum cull_frustum() const;
+        bool box_visible(const Frustum& frustum, const math::mat4& model, math::vec3 boundsMin,
+                         math::vec3 boundsMax) const;
+
     private:
         struct PoolRange
         {

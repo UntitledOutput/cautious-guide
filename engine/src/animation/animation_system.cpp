@@ -4,6 +4,7 @@
 #include "animation/pose.hpp"
 #include "graphics/model_renderer.hpp"
 #include "math/math.hpp"
+#include "scene/hierarchy.hpp"
 #include "scene/transform.hpp"
 
 #include <algorithm>
@@ -207,15 +208,38 @@ namespace animation
     void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
     {
         std::vector<NodeTRS> scratch;
+        std::vector<ecs::Entity> sources;
+        world.view<PoseFollower, ModelRenderer>().each(
+            [&](ecs::Entity, PoseFollower& f, ModelRenderer& mr)
+            {
+                if (mr.visible)
+                    sources.push_back(f.source);
+            });
+        const auto pose_needed = [&](ecs::Entity e, const ModelRenderer& mr, const Pose& pose)
+        {
+            if (mr.visible || pose.nodeWorld.empty() || std::find(sources.begin(), sources.end(), e) != sources.end())
+                return true;
+            const auto* h = world.try_get<scene::Hierarchy>(e);
+            for (ecs::Entity c = h ? h->firstChild : ecs::null_entity; c != ecs::null_entity;)
+            {
+                const auto& child = world.get<scene::Hierarchy>(c);
+                const auto* renderer = world.try_get<ModelRenderer>(c);
+                if (child.parentNode != UINT32_MAX && (!renderer || renderer->visible))
+                    return true;
+                c = child.nextSibling;
+            }
+            return false;
+        };
         world.view<Animator, Pose, ModelRenderer>().each(
-            [&](ecs::Entity, Animator& a, Pose& pose, ModelRenderer& renderer)
+            [&](ecs::Entity e, Animator& a, Pose& pose, ModelRenderer& renderer)
             {
                 if (renderer.model == graphics::invalid_model)
                     return;
 
                 const auto& asset = models.get(renderer.model);
+                const bool evaluate = pose_needed(e, renderer, pose) || pose.nodeWorld.size() != asset.nodes.size();
                 pose.local.resize(asset.nodes.size());
-                for (size_t i = 0; i < asset.nodes.size(); ++i)
+                for (size_t i = 0; evaluate && i < asset.nodes.size(); ++i)
                     pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale,
                                      asset.nodes[i].segmentScaleCompensate};
 
@@ -305,7 +329,7 @@ namespace animation
                             fade = t.duration > 0.0f ? std::clamp(h.transitionTime / t.duration, 0.0f, 1.0f) : 1.0f;
                     }
 
-                    if (layer.weight <= 0.0f)
+                    if (!evaluate || layer.weight <= 0.0f)
                         continue;
 
                     const bool additive = layer.layerMask.type == LayerMask::Additive;
@@ -318,6 +342,8 @@ namespace animation
                     blend_layer(pose.local, scratch, layer.layerMask, layer.weight);
                 }
 
+                if (!evaluate)
+                    return;
                 pose.nodeWorld.resize(pose.local.size());
                 for (size_t i = 0; i < pose.local.size(); ++i)
                 {

@@ -47,6 +47,9 @@ namespace graphics
         std::vector<MeshHandle> meshHandles;
         std::vector<TextureHandle> ownedTextures;
         std::vector<BufferHandle> ownedBuffers;
+        math::vec3 boundsMin{};
+        math::vec3 boundsMax{};
+        bool bounded = false;
         bool released = false;
     };
 
