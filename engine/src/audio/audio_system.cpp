@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <miniaudio.h>
@@ -11,8 +12,18 @@
 #include "scene/transform.hpp"
 #include "math/math.hpp"
 
+struct LowPass {
+    ma_lpf_node node;
+    float cutoff = 0.0f;
+    bool active = false;
+};
+
 struct Voice {
     ma_sound sound;
+    LowPass lowPass;
+    float fade = 1.0f;
+    float fadeStep = 0.0f;
+    bool stopping = false;
     ma_audio_buffer_ref ref;
     u32 generation = 0;
     bool active = false;
@@ -75,14 +86,10 @@ struct MusicDeck {
     float activeTime = 0;
     float targetVolume = 1;
     float fadeFrom = 1;
+    float fadeInTime = 0;
+    float fadeOutTime = -1;
     bool active = false;
     bool ending = false;
-};
-
-struct LowPass {
-    ma_lpf_node node;
-    float cutoff = 0.0f;
-    bool active = false;
 };
 
 struct audio::AudioSystem::SysImpl {
@@ -118,6 +125,10 @@ void audio::AudioSystem::stop_music(bool fadeOut) {
     if (!deck.active)
         return;
     release_deck(impl->ending());
+    if (deck.fadeOutTime == 0.0f) {
+        release_deck(deck);
+        return;
+    }
     deck.ending = true;
     deck.activeTime = 0;
     deck.fadeFrom = ma_sound_get_volume(&deck.sound);
@@ -137,6 +148,11 @@ static void on_sound_end(void* userData, ma_sound*) {
 
 static void release(Voice& v) {
     ma_sound_uninit(&v.sound);
+    if (v.lowPass.active)
+        ma_lpf_node_uninit(&v.lowPass.node, nullptr);
+    v.lowPass.active = false;
+    v.lowPass.cutoff = 0.0f;
+    v.stopping = false;
     ma_audio_buffer_ref_uninit(&v.ref);
     v.active = false;
     v.finished = false;
@@ -270,34 +286,47 @@ float audio::AudioSystem::get_group_volume(SoundGroup g) {
     return ma_sound_group_get_volume(&impl->groups[(int)g]);
 }
 
+static void apply_low_pass(ma_engine& engine, LowPass& pass, ma_node* source, ma_node* target, float cutoff, u32 order) {
+    const u32 channels = ma_engine_get_channels(&engine);
+    const u32 rate = ma_engine_get_sample_rate(&engine);
+    if (cutoff >= float(rate) * 0.5f)
+        cutoff = 0.0f;
+    if (pass.cutoff == cutoff)
+        return;
+    const bool attached = pass.active && pass.cutoff > 0.0f;
+    pass.cutoff = cutoff;
+    if (cutoff <= 0.0f) {
+        ma_node_attach_output_bus(source, 0, target, 0);
+        return;
+    }
+    if (!pass.active) {
+        const ma_lpf_node_config cfg = ma_lpf_node_config_init(channels, rate, cutoff, order);
+        pass.active = ma_lpf_node_init(ma_engine_get_node_graph(&engine), &cfg, nullptr, &pass.node) == MA_SUCCESS;
+        if (pass.active)
+            ma_node_attach_output_bus(&pass.node, 0, target, 0);
+    } else {
+        const ma_lpf_config cfg = ma_lpf_config_init(ma_format_f32, channels, rate, cutoff, order);
+        ma_lpf_node_reinit(&cfg, &pass.node);
+    }
+    if (pass.active && !attached)
+        ma_node_attach_output_bus(source, 0, &pass.node, 0);
+}
+
+float audio::fade_gain(FadeCurve curve, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    switch (curve) {
+        case FadeCurve::Square: return t * t;
+        case FadeCurve::SquareRoot: return std::sqrt(t);
+        case FadeCurve::Sine: return std::sin(t * math::radians(90.0f));
+        default: return t;
+    }
+}
+
 void audio::AudioSystem::set_low_pass(SoundGroup g, float cutoff) {
     if (g == SoundGroup::Master)
         return;
-    LowPass& pass = impl->lowPass[(size_t)g];
-    if (pass.cutoff == cutoff)
-        return;
-    pass.cutoff = cutoff;
-
-    const u32 channels = ma_engine_get_channels(&impl->engine);
-    const u32 rate = ma_engine_get_sample_rate(&impl->engine);
-    ma_node* group = &impl->groups[(size_t)g];
-    ma_node* master = &impl->groups[0];
     SDL_LockAudioDevice(deviceId);
-    if (cutoff <= 0.0f)
-        ma_node_attach_output_bus(group, 0, master, 0);
-    else {
-        if (!pass.active) {
-            const ma_lpf_node_config cfg = ma_lpf_node_config_init(channels, rate, cutoff, 2);
-            pass.active = ma_lpf_node_init(ma_engine_get_node_graph(&impl->engine), &cfg, nullptr, &pass.node) == MA_SUCCESS;
-            if (pass.active)
-                ma_node_attach_output_bus(&pass.node, 0, master, 0);
-        } else {
-            const ma_lpf_config cfg = ma_lpf_config_init(ma_format_f32, channels, rate, cutoff, 2);
-            ma_lpf_node_reinit(&cfg, &pass.node);
-        }
-        if (pass.active)
-            ma_node_attach_output_bus(group, 0, &pass.node, 0);
-    }
+    apply_low_pass(impl->engine, impl->lowPass[(size_t)g], &impl->groups[(size_t)g], &impl->groups[0], cutoff, 2);
     SDL_UnlockAudioDevice(deviceId);
 }
 
@@ -344,7 +373,7 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
 
     if (handle >= clips.size()) return {};
 
-    int slot = -1, oldestSame = -1, oldest = -1;
+    int slot = -1, oldestSame = -1, oldest = -1, fading = -1;
     u32 instances = 0;
 
     for (int i = 0; i < impl->voices.size(); ++i) {
@@ -354,6 +383,11 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
         if (!v.active) {
             if (slot == -1)
                 slot = i;
+            continue;
+        }
+        if (v.stopping) {
+            if (fading == -1 || v.fade < impl->voices[fading].fade)
+                fading = i;
             continue;
         }
         const bool same = v.clipIndex == handle;
@@ -367,7 +401,7 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
     if (params.maxInstances > 0 && instances >= params.maxInstances)
         slot = oldestSame;
     else if (slot == -1)
-        slot = oldest;
+        slot = fading != -1 ? fading : oldest;
     if (slot == -1)
         return {UINT32_MAX,UINT32_MAX};
     if (impl->voices[slot].active)
@@ -411,6 +445,17 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
         ma_sound_seek_to_pcm_frame(&_voice.sound, frame % u64(clip->frameCount));
     }
 
+    _voice.stopping = false;
+    _voice.fade = params.fadeIn > 0.0f ? 0.0f : 1.0f;
+    _voice.fadeStep = params.fadeIn > 0.0f ? 1.0f / params.fadeIn : 0.0f;
+    if (params.fadeIn > 0.0f)
+        ma_sound_set_fade_in_pcm_frames(&_voice.sound, 0.0f, 0.0f, 0);
+    if (params.lowPass > 0.0f) {
+        SDL_LockAudioDevice(deviceId);
+        apply_low_pass(impl->engine, _voice.lowPass, &_voice.sound, &impl->groups[(int)group], params.lowPass, 1);
+        SDL_UnlockAudioDevice(deviceId);
+    }
+
     ma_sound_start(&_voice.sound);
 
     return {(u32)slot, _voice.generation};
@@ -419,8 +464,37 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
 void audio::AudioSystem::stop(SoundHandle h) {
     if (h.index >= impl->voices.size()) return;
     auto& v = impl->voices[h.index];
-    if (!v.active || v.generation != h.generation) return;
-    release(v);
+    if (!v.active || v.stopping || v.generation != h.generation) return;
+    if (v.params.fadeOut <= 0.0f || v.finished) {
+        release(v);
+        return;
+    }
+    v.stopping = true;
+    v.fadeStep = -v.fade / v.params.fadeOut;
+}
+
+void audio::AudioSystem::set_sound_volume(SoundHandle h, float volume) {
+    if (!sound_playing(h)) return;
+    Voice& v = impl->voices[h.index];
+    v.params.volume = volume;
+    ma_sound_set_volume(&v.sound, volume * (v.spatial ? heard_volume(v.params) : 1.0f));
+}
+
+void audio::AudioSystem::set_sound_pitch(SoundHandle h, float pitch) {
+    if (!sound_playing(h)) return;
+    Voice& v = impl->voices[h.index];
+    v.params.pitch = pitch;
+    ma_sound_set_pitch(&v.sound, pitch);
+}
+
+void audio::AudioSystem::set_sound_low_pass(SoundHandle h, float cutoff) {
+    if (!sound_playing(h)) return;
+    Voice& v = impl->voices[h.index];
+    if (v.params.lowPass == cutoff) return;
+    v.params.lowPass = cutoff;
+    SDL_LockAudioDevice(deviceId);
+    apply_low_pass(impl->engine, v.lowPass, &v.sound, &impl->groups[(int)v.params.group], cutoff, 1);
+    SDL_UnlockAudioDevice(deviceId);
 }
 
 void audio::AudioSystem::set_sound_position(SoundHandle h, math::vec3 position) {
@@ -437,7 +511,7 @@ void audio::AudioSystem::set_sound_position(SoundHandle h, math::vec3 position) 
 bool audio::AudioSystem::sound_playing(SoundHandle h) const {
     if (h.index >= impl->voices.size()) return false;
     const auto& v = impl->voices[h.index];
-    return v.active && !v.finished && v.generation == h.generation;
+    return v.active && !v.finished && !v.stopping && v.generation == h.generation;
 }
 
 bool audio::AudioSystem::sound_looping(SoundHandle h) const {
@@ -512,11 +586,13 @@ bool audio::AudioSystem::play_music(std::unique_ptr<MusicStream> decoded, const 
     ma_sound_set_looping(&deck.sound, format.looped);
     deck.stream = std::move(stream);
     deck.active = true;
-    deck.activeTime = params.fadeIn ? 0 : musicFadingTime+0.1f;
+    deck.activeTime = 0;
+    deck.fadeInTime = !params.fadeIn ? 0.0f : params.fadeInTime >= 0.0f ? params.fadeInTime : musicFadingTime;
+    deck.fadeOutTime = params.fadeOutTime;
     deck.targetVolume = params.volume;
     deck.ending = false;
 
-    ma_sound_set_volume(&deck.sound, params.fadeIn ? 0.0f : params.volume);
+    ma_sound_set_volume(&deck.sound, deck.fadeInTime > 0.0f ? 0.0f : params.volume);
     ma_sound_set_pitch(&deck.sound, params.pitch);
     if (params.startFrame > 0)
         ma_sound_seek_to_pcm_frame(&deck.sound, params.startFrame);
@@ -553,18 +629,36 @@ audio::ClipHandle audio::AudioSystem::load_clip(SoundClip clip) {
     return (ClipHandle)(clips.size() - 1);
 }
 
-void audio::AudioSystem::update(Engine& engine, float dt) {
-    const float fade = std::max(musicFadingTime, 1e-3f);
+void audio::AudioSystem::update_fades(float dt) {
+    if (dt <= 0.0f)
+        return;
+    const u64 frames = std::max<u64>(u64(double(dt) * ma_engine_get_sample_rate(&impl->engine)), 1);
+    for (Voice& voice : impl->voices) {
+        if (!voice.active || voice.fadeStep == 0.0f)
+            continue;
+        if (voice.stopping && voice.fade <= 0.0f) {
+            release(voice);
+            continue;
+        }
+        const float from = fade_gain(voice.params.fadeCurve, voice.fade);
+        voice.fade = std::clamp(voice.fade + voice.fadeStep * dt, 0.0f, 1.0f);
+        ma_sound_set_fade_in_pcm_frames(&voice.sound, from, fade_gain(voice.params.fadeCurve, voice.fade), frames);
+        if (!voice.stopping && voice.fade >= 1.0f)
+            voice.fadeStep = 0.0f;
+    }
+}
 
+void audio::AudioSystem::update(Engine& engine, float dt) {
     MusicDeck& music = impl->music();
     if (music.active) {
         music.activeTime += dt;
-        ma_sound_set_volume(&music.sound, music.targetVolume * std::min(music.activeTime / fade, 1.0f));
+        ma_sound_set_volume(&music.sound, music.targetVolume * std::min(music.activeTime / std::max(music.fadeInTime, 1e-3f), 1.0f));
     }
 
     MusicDeck& ending = impl->ending();
     if (ending.active) {
         ending.activeTime += dt;
+        const float fade = std::max(ending.fadeOutTime >= 0.0f ? ending.fadeOutTime : musicFadingTime, 1e-3f);
         if (ending.activeTime < fade)
             ma_sound_set_volume(&ending.sound, ending.fadeFrom * (1.0f - ending.activeTime / fade));
         else
@@ -575,6 +669,7 @@ void audio::AudioSystem::update(Engine& engine, float dt) {
             release(voice);
         }
     }
+    update_fades(dt);
 
     if (impl->music().active && !impl->music().stream->stream->format().looped && ma_sound_at_end(&impl->music().sound))
         stop_music();

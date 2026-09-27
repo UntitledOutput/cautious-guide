@@ -45,6 +45,15 @@ namespace audio {
         bool hasLoop = false;
     };
 
+    enum class FadeCurve : int {
+        Linear,
+        Square,
+        SquareRoot,
+        Sine
+    };
+
+    float fade_gain(FadeCurve curve, float t);
+
     struct PlayParams {
         SoundGroup group = SoundGroup::Sfx;
         bool spatial = true;
@@ -58,6 +67,10 @@ namespace audio {
         bool listenerCone = true;
         bool force_loop = false;
         float startAt = 0.0f;
+        float fadeIn = 0.0f;
+        float fadeOut = 0.0f;
+        FadeCurve fadeCurve = FadeCurve::Linear;
+        float lowPass = 0.0f;
         u32 maxInstances = 6;
     };
 
@@ -66,6 +79,8 @@ namespace audio {
         bool cutPrevious = false;
         float volume = 1.0f;
         float pitch = 1.0f;
+        float fadeInTime = -1.0f;
+        float fadeOutTime = -1.0f;
         u64 startFrame = 0;
     };
 
@@ -100,6 +115,9 @@ namespace audio {
         SoundHandle play(ClipHandle,PlayParams params);
         void stop(SoundHandle handle);
         void set_sound_position(SoundHandle handle, math::vec3 position);
+        void set_sound_volume(SoundHandle handle, float volume);
+        void set_sound_pitch(SoundHandle handle, float pitch);
+        void set_sound_low_pass(SoundHandle handle, float cutoff);
         bool sound_playing(SoundHandle handle) const;
         bool sound_looping(SoundHandle handle) const;
         float sound_cursor(SoundHandle handle) const;
@@ -126,6 +144,7 @@ namespace audio {
         bool capturing() const { return captureFile != nullptr; }
 
         void update(Engine &engine, float dt);
+        void update_fades(float dt);
 
     private:
         float heard_volume(const PlayParams& params) const;
