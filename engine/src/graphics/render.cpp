@@ -329,14 +329,18 @@ void RenderMgr::ensure_backbuffer(int w, int h, bool resizeDevice)
 {
     w = std::max(w, 1);
     h = std::max(h, 1);
+    if (resizeDevice && (w != deviceW || h != deviceH))
+    {
+        device->resize(u32(w), u32(h));
+        deviceW = w;
+        deviceH = h;
+    }
     if (backbuffer != invalid_handle && w == backbufferW && h == backbufferH)
         return;
     destroy_render_target(backbuffer);
     backbuffer = create_render_target({w, h, {PixelFormat::RGBA8Srgb}, PixelFormat::Depth24Stencil8, main_clear});
     backbufferW = w;
     backbufferH = h;
-    if (resizeDevice)
-        device->resize(u32(w), u32(h));
 }
 
 void RenderMgr::begin_pass(RenderTargetHandle target, rhi::LoadOp load)
@@ -405,7 +409,15 @@ void RenderMgr::flush()
         if (sized)
             ensure_backbuffer(captureW, captureH, false);
         else
-            ensure_backbuffer(window.framebuffer_width(), window.framebuffer_height());
+        {
+            const int width = window.framebuffer_width(), height = window.framebuffer_height();
+            if (width != deviceW || height != deviceH)
+                ensure_backbuffer(width, height);
+            const bool full = renderScale == 1.0f || video.recording() || !pendingScreenshot.empty() ||
+                              !pendingEditorScreenshot.empty() || !presentView.identity();
+            const float scale = full ? 1.0f : std::clamp(renderScale, 0.25f, 1.0f);
+            ensure_backbuffer(int(std::lround(float(width) * scale)), int(std::lround(float(height) * scale)), false);
+        }
     }
 
     FrameData fd;
@@ -706,7 +718,8 @@ void RenderMgr::render_imgui()
         src.texture = textures[targets[backbuffer].colors[0]].id;
         dst.texture = swap;
         if (presentView.identity())
-            device->commands().blit_texture(src, dst, rhi::Filter::Nearest);
+            device->commands().blit_texture(
+                src, dst, backbufferW == deviceW && backbufferH == deviceH ? rhi::Filter::Nearest : rhi::Filter::Linear);
         else
             present_transformed(src, dst);
     }

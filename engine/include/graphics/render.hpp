@@ -357,6 +357,10 @@ namespace graphics
         bool box_visible(const Frustum& frustum, const math::mat4& model, math::vec3 boundsMin,
                          math::vec3 boundsMax) const;
 
+        void set_render_scale(float scale) { renderScale = scale; }
+
+        float render_scale() const { return renderScale; }
+
     private:
         struct PoolRange
         {
@@ -554,6 +558,8 @@ namespace graphics
         RenderTargetHandle backbuffer = invalid_handle;
         RenderTargetHandle scaledCapture = invalid_handle;
         int backbufferW = 0, backbufferH = 0;
+        int deviceW = 0, deviceH = 0;
+        float renderScale = 1.0f;
 
         RenderTargetHandle passTarget = invalid_handle;
         bool passOpen = false;
