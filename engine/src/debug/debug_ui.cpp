@@ -1,4 +1,5 @@
 #include "debug/debug_ui.hpp"
+#include "debug/ui_style.hpp"
 
 #include "core/engine.hpp"
 #include "graphics/model.hpp"
@@ -305,7 +306,7 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
             ImGui::TextDisabled("%s", lastVideo.c_str());
     }
 
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SetNextItemWidth(ui_px(160.0f));
     ImGui::Combo(
         "View", &debugView,
         [](void*, int i) { return viewNames[size_t(i)].c_str(); }, nullptr, int(viewNames.size()));
@@ -320,6 +321,9 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
             if (ImGui::Button(label.c_str()))
                 action();
     }
+
+    ImGui::Separator();
+    draw_ui_style_picker();
 
     if (ImGui::CollapsingHeader("Entities"))
         draw_entity_hierarchy(engine.world());

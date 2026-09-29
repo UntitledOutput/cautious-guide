@@ -77,6 +77,7 @@ namespace debug
         u32 color = 0;
         bool selected = false;
         bool follows = false;
+        bool labelIfFits = false;
     };
 
     struct TrackLane

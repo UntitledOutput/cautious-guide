@@ -2,6 +2,7 @@
 
 #include "core/profiler.hpp"
 #include "debug/debug_ui.hpp"
+#include "debug/ui_style.hpp"
 #include "fx/paint.hpp"
 #include "fx/particle.hpp"
 #include "graphics/gltf_loader.hpp"
@@ -40,6 +41,7 @@ Engine::Engine(EngineConfiguration cfg)
     , _network(std::make_unique<net::NetworkTransport>())
     , _audio(std::make_unique<::audio::AudioSystem>())
 {
+    debug::prepare_ui_style();
     _window->begin_ui_frame();
     setup_file_operators();
 
@@ -184,6 +186,7 @@ int Engine::start(GameCtrl& game)
 
         stage.emplace("present");
         _renderMgr->present();
+        debug::prepare_ui_style();
         _window->begin_ui_frame();
         stage.reset();
         profiler.end_frame();

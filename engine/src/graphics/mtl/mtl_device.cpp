@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "core/parallel.hpp"
+#include "debug/ui_style.hpp"
 #include "io/logger.hpp"
 
 namespace graphics::mtl
@@ -1452,6 +1453,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         ImGui::Render();
         if (!t.swapchain)
             flip_draw_data(*ImGui::GetDrawData());
+        if (is_srgb(t.format))
+            debug::linearize_ui(*ImGui::GetDrawData());
         MTL::RenderCommandEncoder* encoder = cmd.native()->renderCommandEncoder(pass);
         encoder->pushDebugGroup(NS::String::string("imgui", NS::UTF8StringEncoding));
         imgui_draw(ImGui::GetDrawData(), cmd.native(), encoder);

@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "debug/ui_style.hpp"
 #include "io/logger.hpp"
 
 #include <mutex>
@@ -733,6 +734,8 @@ namespace graphics::gl
         pass.colors[0].texture = target;
         pass.colors[0].load = rhi::LoadOp::Load;
         cmd.begin_render_pass(pass);
+        if (const GlTexture* t = textures.get(target); t && (t->swapchain || is_srgb(t->format)))
+            debug::linearize_ui(*ImGui::GetDrawData());
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         cmd.end_render_pass();
         cmd.reset_state();

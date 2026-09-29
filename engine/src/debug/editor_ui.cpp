@@ -1,4 +1,5 @@
 #include "debug/editor_ui.hpp"
+#include "debug/ui_style.hpp"
 
 #include <imgui.h>
 
@@ -289,8 +290,10 @@ namespace debug
 
         const ImGuiID viewId = ImGui::GetID("##view");
         const ImGuiIO& io = ImGui::GetIO();
-        const float regionHeight = options.loopRegion ? 10.0f : 0.0f;
-        const float rulerHeight = 18.0f + regionHeight;
+        laneHeight = ui_px(laneHeight);
+        headerWidth = ui_px(headerWidth);
+        const float regionHeight = options.loopRegion ? ui_px(10.0f) : 0.0f;
+        const float rulerHeight = ui_px(18.0f) + regionHeight;
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         const float width = std::max(ImGui::GetContentRegionAvail().x, headerWidth + 80.0f);
         const float trackX = origin.x + headerWidth;
@@ -486,7 +489,7 @@ namespace debug
             const float h = laneY[i + 1] - y;
             const bool hasSpan = std::any_of(lane.clips.begin(), lane.clips.end(),
                                              [](const TrackClip& c) { return c.span; });
-            const float indent = float(lane.depth) * 14.0f;
+            const float indent = float(lane.depth) * ui_px(14.0f);
             ImGui::PushID(int(i));
 
             const u32 headerBg = lane.selected ? IM_COL32(70, 90, 130, 255)
@@ -495,7 +498,7 @@ namespace debug
             dl->AddRectFilled(ImVec2(origin.x + indent, y), ImVec2(trackX - 2.0f, y + h - 1.0f), headerBg);
             if (lane.group)
                 dl->AddRectFilled(ImVec2(trackX, y), ImVec2(trackX + trackW, y + h - 1.0f), IM_COL32(44, 44, 52, 255));
-            const float textX = origin.x + indent + (lane.foldable ? 20.0f : 6.0f);
+            const float textX = origin.x + indent + ui_px(lane.foldable ? 20.0f : 6.0f);
             const float textY = y + (laneHeight - ImGui::GetFontSize()) * 0.5f;
             dl->PushClipRect(ImVec2(origin.x, y), ImVec2(trackX - 4.0f, y + h), true);
             dl->AddText(ImVec2(textX, textY), IM_COL32(230, 230, 230, 255), lane.name.c_str());
@@ -535,7 +538,17 @@ namespace debug
                 if (marker.selected)
                     dl->AddQuad(ImVec2(x, cy - r - 1.0f), ImVec2(x + r + 1.0f, cy), ImVec2(x, cy + r + 1.0f),
                                 ImVec2(x - r - 1.0f, cy), IM_COL32(255, 255, 255, 255), 1.5f);
-                if (!marker.label.empty() && pps * 0.25f > ImGui::CalcTextSize(marker.label.c_str()).x)
+                const float labelWidth = ImGui::CalcTextSize(marker.label.c_str()).x;
+                bool fits = pps * 0.25f > labelWidth;
+                if (!fits && marker.labelIfFits)
+                {
+                    float room = trackX + trackW - x;
+                    for (const TrackMarker& other : lane.markers)
+                        if (other.time > marker.time)
+                            room = std::min(room, to_x(other.time) - x - r);
+                    fits = room > labelWidth + r + 4.0f;
+                }
+                if (!marker.label.empty() && fits)
                     dl->AddText(ImVec2(x + r + 2.0f, textY), IM_COL32(220, 220, 220, 200), marker.label.c_str());
             }
 
@@ -630,13 +643,13 @@ namespace debug
             if (lane.foldable)
             {
                 ImGui::SetCursorScreenPos(ImVec2(origin.x + indent, y));
-                ImGui::InvisibleButton("##fold", ImVec2(18.0f, laneHeight - 1.0f));
+                ImGui::InvisibleButton("##fold", ImVec2(ui_px(18.0f), laneHeight - 1.0f));
                 if (ImGui::IsItemClicked())
                 {
                     out.lane = int(i);
                     out.foldToggled = true;
                 }
-                const ImVec2 c(origin.x + indent + 9.0f, y + laneHeight * 0.5f);
+                const ImVec2 c(origin.x + indent + ui_px(9.0f), y + laneHeight * 0.5f);
                 const u32 col = ImGui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 190, 190, 255);
                 if (lane.folded)
                     dl->AddTriangleFilled(ImVec2(c.x - 3.0f, c.y - 4.5f), ImVec2(c.x + 4.0f, c.y),
@@ -673,7 +686,7 @@ namespace debug
                             const TrackLane& above = lanes[size_t(insertAt - 1)];
                             const bool open = above.depth > 0 || (above.group && !above.folded);
                             const bool inside = insertAt < int(lanes.size()) && lanes[size_t(insertAt)].depth > 0;
-                            insertNested = open && (inside || io.MousePos.x > origin.x + 34.0f);
+                            insertNested = open && (inside || io.MousePos.x > origin.x + ui_px(34.0f));
                         }
                         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
                         const float top = ImGui::GetWindowPos().y, low = top + ImGui::GetWindowHeight();
@@ -741,7 +754,7 @@ namespace debug
         if (insertAt >= 0)
         {
             const float y = laneY[size_t(insertAt)];
-            dl->AddLine(ImVec2(origin.x + (insertNested ? 14.0f : 0.0f), y), ImVec2(trackX + trackW, y),
+            dl->AddLine(ImVec2(origin.x + (insertNested ? ui_px(14.0f) : 0.0f), y), ImVec2(trackX + trackW, y),
                         IM_COL32(120, 190, 255, 255), 2.5f);
         }
 
