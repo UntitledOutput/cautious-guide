@@ -21,8 +21,8 @@ enum class WindowApi : u8
 struct WindowDescription
 {
     std::string title;
-    int width = 1280*0.75;
-    int height = 720*0.75;
+    int width = 960;
+    int height = 540;
 
     bool vsync = true;
     bool resizable = true;
