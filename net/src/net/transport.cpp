@@ -1,5 +1,7 @@
 #include "net/transport.hpp"
 
+#include <chrono>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -7,17 +9,30 @@
 
 #include "core/strings.hpp"
 
+namespace {
+    constexpr auto keep_alive_step = std::chrono::milliseconds(50);
+    constexpr auto stalled_after = std::chrono::milliseconds(250);
+}
+
 net::NetworkTransport::NetworkTransport() {
     enet_initialize();
 }
 
 net::NetworkTransport::~NetworkTransport() {
+    {
+        const std::lock_guard lock(mutex);
+        stopping = true;
+    }
+    wake.notify_all();
+    if (keeper.joinable())
+        keeper.join();
     shutdown();
     enet_host_destroy(client);
     enet_deinitialize();
 }
 
 void net::NetworkTransport::start(u16 port, size_t maxPeers, const std::string& host) {
+    const std::lock_guard lock(mutex);
 
     ENetAddress _address;
     _address.host = ENET_HOST_ANY;
@@ -36,6 +51,7 @@ void net::NetworkTransport::start(u16 port, size_t maxPeers, const std::string& 
 }
 
 void net::NetworkTransport::connect(const std::string& address) {
+    const std::lock_guard lock(mutex);
 
     shutdown();
 
@@ -58,11 +74,16 @@ void net::NetworkTransport::connect(const std::string& address) {
     }
 
     _state = Connecting;
+    polledAt = std::chrono::steady_clock::now();
+    if (!keeper.joinable())
+        keeper = std::thread(&NetworkTransport::keep_alive, this);
 
 }
 
 void net::NetworkTransport::shutdown()
 {
+    const std::lock_guard lock(mutex);
+    held.clear();
     if (!client)
         return;
 
@@ -92,7 +113,25 @@ void net::NetworkTransport::shutdown()
 }
 
 
+void net::NetworkTransport::keep_alive() {
+    std::unique_lock lock(mutex);
+    while (!stopping)
+    {
+        wake.wait_for(lock, keep_alive_step);
+        if (!stopping && std::chrono::steady_clock::now() - polledAt > stalled_after)
+            service(held, 0);
+    }
+}
+
 void net::NetworkTransport::poll(std::vector<Event> &out, u32 timeoutMs) {
+    const std::lock_guard lock(mutex);
+    out.insert(out.end(), std::make_move_iterator(held.begin()), std::make_move_iterator(held.end()));
+    held.clear();
+    service(out, timeoutMs);
+    polledAt = std::chrono::steady_clock::now();
+}
+
+void net::NetworkTransport::service(std::vector<Event> &out, u32 timeoutMs) {
     if (client == nullptr)
         return;
     ENetEvent event;
@@ -136,11 +175,13 @@ void net::NetworkTransport::poll(std::vector<Event> &out, u32 timeoutMs) {
 }
 
 void net::NetworkTransport::flush() {
+    const std::lock_guard lock(mutex);
     if (client)
         enet_host_flush(client);
 }
 
 void net::NetworkTransport::send(PeerId peer, u8 channel, std::span<const u8> data, bool reliable) {
+    const std::lock_guard lock(mutex);
     const auto it = peers.find(peer);
     if (it == peers.end())
         return;
@@ -154,6 +195,7 @@ void net::NetworkTransport::send(PeerId peer, u8 channel, std::span<const u8> da
 }
 
 void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, PeerId except, bool reliable) {
+    const std::lock_guard lock(mutex);
     for (auto& [peerId, enetPeer] : peers) {
 
         if (peerId == except) {
@@ -166,6 +208,7 @@ void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, Peer
 
 net::PeerStats net::NetworkTransport::stats()
 {
+    const std::lock_guard lock(mutex);
     if (!client)
         return measured = {};
     const auto now = std::chrono::steady_clock::now();
@@ -189,6 +232,7 @@ net::PeerStats net::NetworkTransport::stats()
 
 void net::NetworkTransport::kick(PeerId id)
 {
+    const std::lock_guard lock(mutex);
     if (auto it = peers.find(id); it != peers.end())
         enet_peer_disconnect_later(it->second, 0);
 }

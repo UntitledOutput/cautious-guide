@@ -1,8 +1,16 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <span>
+#include <string>
+#include <thread>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "core/strings.hpp"
 #include "net/event.hpp"
@@ -47,7 +55,10 @@ namespace net {
         PeerStats stats();
 
     private:
-        NetworkTransportState _state = Disconnected;
+        void service(std::vector<Event>& out, u32 timeoutMs);
+        void keep_alive();
+
+        std::atomic<NetworkTransportState> _state = Disconnected;
 
         _ENetHost* client = nullptr;
         _ENetPeer* peer = nullptr;
@@ -56,5 +67,12 @@ namespace net {
         PeerId nextPeerId = 1;
         PeerStats measured;
         std::chrono::steady_clock::time_point measuredAt{};
+
+        std::recursive_mutex mutex;
+        std::condition_variable_any wake;
+        std::thread keeper;
+        bool stopping = false;
+        std::vector<Event> held;
+        std::chrono::steady_clock::time_point polledAt{};
     };
 }
