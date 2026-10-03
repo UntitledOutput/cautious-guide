@@ -48,6 +48,7 @@ void net::NetworkTransport::start(u16 port, size_t maxPeers, const std::string& 
     }
 
     _state = Connected;
+    start_keeper();
 }
 
 void net::NetworkTransport::connect(const std::string& address) {
@@ -74,9 +75,7 @@ void net::NetworkTransport::connect(const std::string& address) {
     }
 
     _state = Connecting;
-    polledAt = std::chrono::steady_clock::now();
-    if (!keeper.joinable())
-        keeper = std::thread(&NetworkTransport::keep_alive, this);
+    start_keeper();
 
 }
 
@@ -112,6 +111,12 @@ void net::NetworkTransport::shutdown()
     _state = Disconnected;
 }
 
+
+void net::NetworkTransport::start_keeper() {
+    polledAt = std::chrono::steady_clock::now();
+    if (!keeper.joinable())
+        keeper = std::thread(&NetworkTransport::keep_alive, this);
+}
 
 void net::NetworkTransport::keep_alive() {
     std::unique_lock lock(mutex);

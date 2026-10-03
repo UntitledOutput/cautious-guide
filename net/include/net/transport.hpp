@@ -56,6 +56,7 @@ namespace net {
 
     private:
         void service(std::vector<Event>& out, u32 timeoutMs);
+        void start_keeper();
         void keep_alive();
 
         std::atomic<NetworkTransportState> _state = Disconnected;

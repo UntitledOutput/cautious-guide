@@ -15,6 +15,7 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
     constexpr u16 test_port = 47931;
+    constexpr u16 shared_port = 47941;
 
     size_t count(const std::vector<net::Event>& events, net::EventType type)
     {
@@ -85,4 +86,48 @@ TEST_CASE("a stalled client stays connected and gets its messages in order")
     client.reset();
     stop = true;
     host.join();
+}
+
+TEST_CASE("a client and server stalled on the same thread stay connected")
+{
+    net::NetworkTransport server;
+    server.start(shared_port, 2, "127.0.0.1");
+    net::NetworkTransport client;
+    client.connect("127.0.0.1:47941");
+    std::vector<net::Event> atServer, atClient;
+    net::PeerId toClient = 0, toServer = 0;
+    const std::array<u8, 1> data{1};
+    const auto run = [&](std::chrono::milliseconds length)
+    {
+        for (const auto end = Clock::now() + length; Clock::now() < end;)
+        {
+            const size_t serverSeen = atServer.size(), clientSeen = atClient.size();
+            server.poll(atServer, 1);
+            client.poll(atClient, 1);
+            for (size_t i = serverSeen; i < atServer.size(); ++i)
+                if (atServer[i].type == net::EventType::Connected)
+                    toClient = atServer[i].peer;
+            for (size_t i = clientSeen; i < atClient.size(); ++i)
+                if (atClient[i].type == net::EventType::Connected)
+                    toServer = atClient[i].peer;
+            if (toClient != 0 && toServer != 0)
+            {
+                server.send(toClient, 0, data, true);
+                client.send(toServer, 0, data, true);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+    };
+    run(std::chrono::seconds(1));
+    REQUIRE(client.state() == net::Connected);
+    REQUIRE(toClient != 0);
+
+    std::this_thread::sleep_for(std::chrono::seconds(9));
+    const size_t before = count(atClient, net::EventType::Received);
+    run(std::chrono::seconds(1));
+
+    CHECK(client.state() == net::Connected);
+    CHECK(count(atClient, net::EventType::Disconnected) == 0);
+    CHECK(count(atServer, net::EventType::Disconnected) == 0);
+    CHECK(count(atClient, net::EventType::Received) > before);
 }
