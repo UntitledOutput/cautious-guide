@@ -64,11 +64,39 @@ std::vector<byte> filesys::FilesystemOperator::read_file(std::string path)
 void* filesys::FilesystemOperator::read_file_auto(std::string path)
 {
     std::lock_guard lock(cacheMutex);
-    path = convert_path(path);
+    std::string resolved = convert_path(path);
+    while (is_mod_file(resolved))
+    {
+        try
+        {
+            if (void* loaded = load_auto(resolved))
+                return loaded;
+            LOG(Warn) << "mods: couldn't use " << resolved << ", trying the next version of it";
+        }
+        catch (const std::exception& e)
+        {
+            LOG(Warn) << "mods: couldn't use " << resolved << ", trying the next version of it: " << e.what();
+        }
+        {
+            std::lock_guard guard(rejectedMutex);
+            rejectedFiles.insert(resolved);
+        }
+        const std::string next = convert_path(path);
+        if (next == resolved)
+            break;
+        resolved = next;
+    }
+    return load_auto(resolved);
+}
+
+void* filesys::FilesystemOperator::load_auto(const std::string& path)
+{
     auto& _operator = get_file_operator(std::filesystem::path(path).extension().string());
 
     if (void* hit = _operator.cached(path))
         return hit;
+    if (is_mod_file(path))
+        LOG(Info) << "mods: loading " << path;
     if (void* opened = _operator.onFilePath(path))
         return opened;
 
@@ -109,12 +137,35 @@ std::string FilesystemOperator::convert_path(std::string p)
     if (p.substr(0, 3) == "G:/")
     {
         const std::string rel = p.substr(3);
-        for (const auto& root : _cfg.overlayPaths)
-            if (std::filesystem::exists(root + rel))
+        for (const auto& root : _cfg.modPaths)
+            if (std::filesystem::exists(root + rel) && !rejected(root + rel))
                 return root + rel;
-        p = _cfg.localPath + rel;
+        return original_path(std::move(p));
     }
     return p;
+}
+
+std::string FilesystemOperator::original_path(std::string p) const
+{
+    std::replace(p.begin(), p.end(), '\\', '/');
+    if (!p.starts_with("G:/"))
+        return p;
+    const std::string rel = p.substr(3);
+    for (const auto& root : _cfg.overlayPaths)
+        if (std::filesystem::exists(root + rel))
+            return root + rel;
+    return _cfg.localPath + rel;
+}
+
+bool FilesystemOperator::is_mod_file(const std::string& path) const
+{
+    return std::ranges::any_of(_cfg.modPaths, [&](const std::string& root) { return path.starts_with(root); });
+}
+
+bool FilesystemOperator::rejected(const std::string& path)
+{
+    std::lock_guard guard(rejectedMutex);
+    return rejectedFiles.contains(path);
 }
 
 FileOperator& filesys::FilesystemOperator::get_file_operator(std::string ext)

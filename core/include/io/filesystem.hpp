@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace filesys
@@ -12,6 +13,7 @@ namespace filesys
     struct FilesystemConfiguration
     {
         std::string localPath;
+        std::vector<std::string> modPaths;
         std::vector<std::string> overlayPaths;
         std::vector<std::unique_ptr<FileOperator>> fileOperators;
     };
@@ -39,13 +41,20 @@ namespace filesys
 
         std::vector<std::string> game_roots() const
         {
-            std::vector<std::string> roots = _cfg.overlayPaths;
+            std::vector<std::string> roots = _cfg.modPaths;
+            roots.insert(roots.end(), _cfg.overlayPaths.begin(), _cfg.overlayPaths.end());
             roots.push_back(_cfg.localPath);
             return roots;
         }
 
+        const std::vector<std::string>& mod_roots() const { return _cfg.modPaths; }
+        bool is_mod_file(const std::string& path) const;
+        std::string original_path(std::string p) const;
+
     private:
         std::string convert_path(std::string p);
+        bool rejected(const std::string& path);
+        void* load_auto(const std::string& path);
         FilesystemConfiguration _cfg;
 
         FileOperator& get_file_operator(std::string ext);
@@ -53,5 +62,7 @@ namespace filesys
 
         std::vector<std::unique_ptr<FileOperator>> file_operators;
         std::recursive_mutex cacheMutex;
+        std::mutex rejectedMutex;
+        std::unordered_set<std::string> rejectedFiles;
     };
 }
