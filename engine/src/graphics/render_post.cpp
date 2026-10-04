@@ -112,12 +112,16 @@ TextureHandle RenderMgr::capture_ui_backdrop(const FrameData& fd)
     if (postBlur == invalid_handle)
         return targets[backdropA].colors[0];
     const GpuShader& s = shaders[postBlur];
-    const rhi::PipelineId pso = pipeline(key_for(postBlur, LayoutKind::Empty, VertexFormat::None, post_state, false));
-    if (!pso)
-        return targets[backdropA].colors[0];
     const auto pass = [&](RenderTargetHandle target, TextureHandle source, math::vec2 direction)
     {
         begin_pass(target, rhi::LoadOp::DontCare);
+        const rhi::PipelineId pso =
+            pipeline(key_for(postBlur, LayoutKind::Empty, VertexFormat::None, post_state, false));
+        if (!pso)
+        {
+            end_pass();
+            return;
+        }
         cmd.set_pipeline(pso);
         bind_frame(s.layout, fd);
         ParamBlock params(s.layout);
