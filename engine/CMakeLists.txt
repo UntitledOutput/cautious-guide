@@ -58,9 +58,8 @@ target_link_libraries(engine
 )
 
 
-target_compile_definitions(engine PRIVATE
-    $<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_OUTPUT_DIR="${ENGINE_SHADER_OUTPUT_DIR}">
-)
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/shader_library.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
+    "$<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_OUTPUT_DIR=\"${ENGINE_SHADER_OUTPUT_DIR}\">")
 if (ENGINE_SHADER_HOT_RELOAD)
     target_link_libraries(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:engine_shaderc>)
     target_compile_definitions(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:ENGINE_SHADER_HOT_RELOAD=1>)
