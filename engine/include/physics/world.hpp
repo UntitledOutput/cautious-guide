@@ -134,6 +134,7 @@ namespace physics
         u32 mask = ~0u;
         ecs::Entity ignore = ecs::null_entity;
         bool hitTriggers = false;
+        bool hitInside = false;
     };
 
     struct Overlap

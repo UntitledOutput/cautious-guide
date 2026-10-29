@@ -115,6 +115,8 @@ namespace fx
         bool collide = false;
         u32 collisionMask = ~0u;
         float collisionRadius = 0.5f;
+        u32 targetMask = 0;
+        float targetRadius = 0.5f;
         float bounce = 0.4f;
         u8 maxBounces = 3;
 

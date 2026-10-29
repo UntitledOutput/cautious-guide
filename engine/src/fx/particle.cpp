@@ -207,6 +207,7 @@ namespace fx
     void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt)
     {
         const physics::CastFilter filter{e.collisionMask};
+        const physics::CastFilter targets{.mask = e.targetMask, .hitInside = true};
         const float damp = std::exp(-e.drag * dt);
         constexpr float skin = 0.001f;
 
@@ -250,9 +251,15 @@ namespace fx
             else if (dist > 1e-6f)
             {
                 const math::vec3 dir = step / dist;
-                const auto hit = e.collisionRadius > 0.0f
-                                     ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
-                                     : physics->raycast(w, pos, dir, dist, filter);
+                auto hit = e.collisionRadius > 0.0f
+                               ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
+                               : physics->raycast(w, pos, dir, dist, filter);
+                if (e.targetMask)
+                {
+                    const float reach = hit ? std::max(hit->distance, skin) : dist;
+                    if (const auto target = physics->sphere_cast(w, pos, e.targetRadius, dir, reach, targets))
+                        hit = target;
+                }
 
                 if (hit)
                 {

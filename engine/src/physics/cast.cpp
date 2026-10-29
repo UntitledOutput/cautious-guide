@@ -111,12 +111,26 @@ namespace physics
                 std::optional<RayT> h;
                 math::vec3 touch{};
 
+                const auto inside = [&](float radius, float halfHeight) -> std::optional<RayT>
+                {
+                    if (!filter.hitInside)
+                        return std::nullopt;
+                    const math::vec3 reach{0.0f, halfHeight + hh, 0.0f};
+                    const math::vec3 away = o - closest_on_segment({center - reach, center + reach}, o);
+                    const float gap = math::length(away);
+                    if (gap > radius + r)
+                        return std::nullopt;
+                    return RayT{0.0f, gap > 1e-4f ? away / gap : -dir};
+                };
+
                 switch (c.shape)
                 {
                     case ShapeType::Sphere:
                     {
                         const float R = c.sphere.radius;
-                        h = ray_capsule(o, dir, bestT, center - up, center + up, R + r);
+                        h = inside(R, 0.0f);
+                        if (!h)
+                            h = ray_capsule(o, dir, bestT, center - up, center + up, R + r);
                         if (h)
                             touch = center + h->normal * R;
                         break;
@@ -125,7 +139,9 @@ namespace physics
                     {
                         const float R = c.capsule.radius;
                         const math::vec3 up2{0.0f, c.capsule.halfHeight, 0.0f};
-                        h = ray_capsule(o, dir, bestT, center - up2 - up, center + up2 + up, R + r);
+                        h = inside(R, c.capsule.halfHeight);
+                        if (!h)
+                            h = ray_capsule(o, dir, bestT, center - up2 - up, center + up2 + up, R + r);
                         if (h)
                         {
                             const math::vec3 p = o + dir * h->t;
