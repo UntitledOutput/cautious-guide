@@ -266,6 +266,15 @@ namespace graphics::gl
         glEnable(GL_FRAMEBUFFER_SRGB);
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
+        const bool khr = SDL_GL_ExtensionSupported("GL_KHR_parallel_shader_compile");
+        const bool parallel =
+            desc.parallelShaders && (khr || SDL_GL_ExtensionSupported("GL_ARB_parallel_shader_compile"));
+        builder = std::make_unique<ShaderBuilder>(
+            desc.shaderCache, parallel,
+            parallel ? reinterpret_cast<ShaderBuilder::MaxThreadsProc>(SDL_GL_GetProcAddress(
+                           khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB"))
+                     : nullptr);
+
         deviceCaps.backendName = "OpenGL";
         if (const GLubyte* r = glGetString(GL_RENDERER))
             deviceCaps.name = reinterpret_cast<const char*>(r);
@@ -324,6 +333,7 @@ namespace graphics::gl
             });
         samplers.each([](GlSampler& s) { glDeleteSamplers(1, &s.name); });
         shaders.each([](GlShader& s) { glDeleteProgram(s.program); });
+        builder.reset();
         if (context)
             SDL_GL_DeleteContext(context);
     }
@@ -486,7 +496,7 @@ namespace graphics::gl
     rhi::ShaderId GlDevice::create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection)
     {
         GlShader s;
-        s.program = compile_program(desc, s.compute);
+        s.program = builder->finish(desc, s.compute);
         try
         {
             if (desc.kind == rhi::ShaderCodeKind::GlslSource)

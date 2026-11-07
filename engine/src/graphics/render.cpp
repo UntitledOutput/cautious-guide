@@ -154,6 +154,8 @@ RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(wi
     dd.gpuPreference = cfg.gpuPreference;
     dd.vsync = cfg.vsync;
     dd.framesInFlight = cfg.framesInFlight;
+    dd.shaderCache = cfg.shaderCache;
+    dd.parallelShaders = cfg.parallelShaders;
 #ifndef NDEBUG
     dd.debug = true;
 #endif
@@ -197,6 +199,7 @@ RenderMgr::~RenderMgr()
     video.stop();
     video.set_readback(nullptr);
     prof::Profiler::get().set_gpu_timer(nullptr);
+    shaderBuilds.clear();
     device->wait_idle();
 }
 

@@ -3,25 +3,26 @@
 #include "capture/video_recorder.hpp"
 #include "graphics/camera.hpp"
 #include "graphics/material.hpp"
+#include "graphics/post_settings.hpp"
 #include "graphics/render_target.hpp"
 #include "graphics/render_types.hpp"
 #include "graphics/rhi/rhi_device.hpp"
 #include "graphics/scene_uniforms.hpp"
-#include "graphics/post_settings.hpp"
 #include "graphics/texture.hpp"
 #include "graphics/vertex.hpp"
 
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
 #include <span>
-#include <type_traits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -42,6 +43,8 @@ namespace graphics
         int gpuPreference = 0;
         u32 framesInFlight = 3;
         bool vsync = true;
+        std::filesystem::path shaderCache;
+        bool parallelShaders = true;
     };
 
     struct PostDraw
@@ -180,6 +183,12 @@ namespace graphics
         u32 push_joints(std::span<const math::mat4> joints);
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
+        u32 shader_slots() const;
+        u32 begin_shader(const ShaderDescriptor& descriptor);
+        bool shader_ready(u32 build);
+        ShaderHandle finish_shader(u32 build);
+
+        rhi::ShaderBuildStats shader_stats() const { return device->shader_stats(); }
         void prime_shaders(std::span<const ShaderDescriptor> descriptors);
         void prepare_draws(std::span<const DrawCall> draws);
         MaterialHandle create_material(const ShaderHandle& shader);
@@ -589,6 +598,9 @@ namespace graphics
         std::vector<GpuMesh> meshes;
         std::vector<Material> materials;
         std::vector<GpuShader> shaders;
+        struct ShaderBuild;
+        std::unordered_map<u32, std::unique_ptr<ShaderBuild>> shaderBuilds;
+        u32 nextShaderBuild = 1;
         std::vector<GpuTexture> textures;
         std::vector<GpuRenderTarget> targets;
         std::unordered_map<std::string, TextureHandle> globalTextures;

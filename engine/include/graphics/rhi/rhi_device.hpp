@@ -3,6 +3,7 @@
 #include "graphics/rhi/rhi_types.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,6 +55,13 @@ namespace graphics::rhi
         virtual void pop_debug_group() = 0;
     };
 
+    struct ShaderBuildStats
+    {
+        u32 loaded = 0;
+        u32 compiled = 0;
+        float seconds = 0.0f;
+    };
+
     struct DeviceDesc
     {
         Backend backend = Backend::Auto;
@@ -63,6 +71,8 @@ namespace graphics::rhi
         u32 framesInFlight = 3;
         bool debug = false;
         bool headless = false;
+        std::filesystem::path shaderCache;
+        bool parallelShaders = true;
     };
 
     class Device
@@ -93,6 +103,14 @@ namespace graphics::rhi
 
         virtual bool primes_shaders() const { return false; }
         virtual void prime_shader(const ShaderDesc&) {}
+
+        virtual u32 shader_slots() const { return 1; }
+
+        virtual std::string begin_shader(const ShaderDesc&) { return {}; }
+
+        virtual bool shader_ready(const std::string&) const { return true; }
+
+        virtual ShaderBuildStats shader_stats() const { return {}; }
         virtual ShaderId create_shader(const ShaderDesc& desc, ShaderReflection& reflection) = 0;
         virtual void destroy(ShaderId shader) = 0;
         virtual PipelineId create_pipeline(const GraphicsPipelineDesc& desc) = 0;

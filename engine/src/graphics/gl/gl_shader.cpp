@@ -2,8 +2,6 @@
 
 #include <glad/glad.h>
 
-#include <algorithm>
-#include <format>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,47 +20,6 @@ namespace graphics::gl
         constexpr GLuint joint_binding = 3;
         constexpr GLuint instance_binding = 4;
         constexpr GLuint first_user_ssbo_binding = 5;
-
-        GLenum stage_enum(rhi::ShaderStage s)
-        {
-            switch (s)
-            {
-                case rhi::ShaderStage::Vertex:
-                    return GL_VERTEX_SHADER;
-                case rhi::ShaderStage::Fragment:
-                    return GL_FRAGMENT_SHADER;
-                case rhi::ShaderStage::Compute:
-                    return GL_COMPUTE_SHADER;
-            }
-            return GL_VERTEX_SHADER;
-        }
-
-        const char* stage_name(GLenum type)
-        {
-            return type == GL_VERTEX_SHADER ? "vertex" : type == GL_FRAGMENT_SHADER ? "fragment" : "compute";
-        }
-
-        GLuint compile_stage(GLenum type, const std::string& src)
-        {
-            const GLuint shader = glCreateShader(type);
-            const char* text = src.c_str();
-            glShaderSource(shader, 1, &text, nullptr);
-            glCompileShader(shader);
-
-            GLint ok = 0;
-            glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-            if (!ok)
-            {
-                GLint len = 0;
-                glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &len);
-                std::string log(size_t(std::max(len, 1)), '\0');
-                glGetShaderInfoLog(shader, len, nullptr, log.data());
-                glDeleteShader(shader);
-                throw std::runtime_error(
-                    std::format("[shader] {} compile failed:\n{}\n", stage_name(type), log.c_str()));
-            }
-            return shader;
-        }
 
         rhi::ParamType param_type(GLenum type)
         {
@@ -157,49 +114,6 @@ namespace graphics::gl
             name.resize(size_t(len - 1));
             return name;
         }
-    }
-
-    GLuint compile_program(const rhi::ShaderDesc& desc, bool& compute)
-    {
-        if (desc.kind != rhi::ShaderCodeKind::GlslSource && desc.kind != rhi::ShaderCodeKind::Glsl)
-            throw std::runtime_error("[shader] the OpenGL backend only takes GLSL");
-
-        compute = false;
-        std::vector<GLuint> stages;
-        try
-        {
-            for (const rhi::ShaderStageCode& s : desc.stages)
-            {
-                compute |= s.stage == rhi::ShaderStage::Compute;
-                stages.push_back(compile_stage(stage_enum(s.stage), s.code));
-            }
-        }
-        catch (...)
-        {
-            for (GLuint s : stages)
-                glDeleteShader(s);
-            throw;
-        }
-
-        const GLuint program = glCreateProgram();
-        for (GLuint s : stages)
-            glAttachShader(program, s);
-        glLinkProgram(program);
-        for (GLuint s : stages)
-            glDeleteShader(s);
-
-        GLint ok = 0;
-        glGetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (!ok)
-        {
-            GLint len = 0;
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &len);
-            std::string log(size_t(std::max(len, 1)), '\0');
-            glGetProgramInfoLog(program, len, nullptr, log.data());
-            glDeleteProgram(program);
-            throw std::runtime_error(std::format("[shader] link failed:\n{}\n", log.c_str()));
-        }
-        return program;
     }
 
     rhi::ShaderReflection reflect_program(GLuint program, bool compute)

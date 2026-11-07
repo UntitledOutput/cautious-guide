@@ -4,6 +4,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <future>
+#include <shaderc/shader_program.hpp>
+#include <string>
+
+struct graphics::RenderMgr::ShaderBuild
+{
+    ShaderDescriptor descriptor;
+    shaderc::Program program;
+    std::string error;
+    std::future<bool> read;
+    bool found = false;
+    bool begun = false;
+    std::string key;
+};
 
 namespace graphics::detail
 {

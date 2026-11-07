@@ -1,20 +1,26 @@
+#include "core/parallel.hpp"
 #include "graphics/render.hpp"
 #include "graphics/render_internal.hpp"
 #include "graphics/shader_library.hpp"
 #include "graphics/shader_watcher.hpp"
+#include "io/logger.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "core/parallel.hpp"
-#include "io/logger.hpp"
-
 using namespace graphics;
+
+namespace
+{
+    constexpr u32 shader_read_slots = 16;
+}
 
 bool RenderMgr::build_shader(const shaderc::Program& program, bool compute, GpuShader& out, std::string* error)
 {
@@ -65,6 +71,74 @@ ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
     const ShaderHandle h = ShaderHandle(shaders.size() - 1);
     if (shaderWatcher && !external)
         shaderWatcher->watch(h, false, program);
+    return h;
+}
+
+u32 RenderMgr::shader_slots() const
+{
+    return device->primes_shaders() ? device->shader_slots() : std::max(device->shader_slots(), shader_read_slots);
+}
+
+u32 RenderMgr::begin_shader(const ShaderDescriptor& descriptor)
+{
+    auto build = std::make_unique<ShaderBuild>();
+    ShaderBuild* b = build.get();
+    b->descriptor = descriptor;
+    const bool external = !descriptor.directory.empty();
+    b->read = std::async(
+        external ? std::launch::async : std::launch::deferred,
+        [this, b, external]
+        {
+            if (!external)
+                return load_shader_program(b->descriptor.program, b->program, b->error);
+            if (!shaderc::read_program(b->descriptor.directory, b->descriptor.program, b->program, &b->error))
+                return false;
+            if (device->primes_shaders())
+                device->prime_shader(shader_desc(b->program, device->backend()));
+            return true;
+        });
+    const u32 id = nextShaderBuild++;
+    shaderBuilds.emplace(id, std::move(build));
+    return id;
+}
+
+bool RenderMgr::shader_ready(u32 id)
+{
+    ShaderBuild& b = *shaderBuilds.at(id);
+    if (b.read.valid())
+    {
+        if (b.read.wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
+            return false;
+        b.found = b.read.get();
+    }
+    if (!b.found || device->primes_shaders())
+        return true;
+    if (!b.begun)
+    {
+        const auto begun = std::count_if(shaderBuilds.begin(), shaderBuilds.end(),
+                                         [](const auto& entry) { return entry.second->begun; });
+        if (u32(begun) >= device->shader_slots())
+            return false;
+        b.key = device->begin_shader(shader_desc(b.program, device->backend()));
+        b.begun = true;
+    }
+    return device->shader_ready(b.key);
+}
+
+ShaderHandle RenderMgr::finish_shader(u32 id)
+{
+    const std::unique_ptr<ShaderBuild> b = std::move(shaderBuilds.at(id));
+    shaderBuilds.erase(id);
+    if (b->read.valid())
+        b->found = b->read.get();
+    std::string error = b->error;
+    GpuShader shader;
+    if (!b->found || !build_shader(b->program, false, shader, &error))
+        throw std::runtime_error("[shader] " + b->descriptor.program + ": " + error);
+    shaders.push_back(std::move(shader));
+    const ShaderHandle h = ShaderHandle(shaders.size() - 1);
+    if (shaderWatcher && b->descriptor.directory.empty())
+        shaderWatcher->watch(h, false, b->program);
     return h;
 }
 

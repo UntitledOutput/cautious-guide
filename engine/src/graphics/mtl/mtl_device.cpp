@@ -1,6 +1,9 @@
 #include "graphics/mtl/mtl_device.hpp"
 
+#include "core/parallel.hpp"
+#include "debug/ui_style.hpp"
 #include "graphics/mtl/mtl_imgui.hpp"
+#include "io/logger.hpp"
 
 #include <imgui.h>
 #include <SDL.h>
@@ -17,11 +20,8 @@
 #include <objc/runtime.h>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
-
-#include "core/parallel.hpp"
-#include "debug/ui_style.hpp"
-#include "io/logger.hpp"
 
 namespace graphics::mtl
 {
@@ -752,6 +752,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         }
         return shader;
     }
+
+    u32 MtlDevice::shader_slots() const { return std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u); }
 
     void MtlDevice::prime_shader(const rhi::ShaderDesc& desc)
     {

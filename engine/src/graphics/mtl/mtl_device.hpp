@@ -205,6 +205,7 @@ namespace graphics::mtl
         rhi::SamplerId create_sampler(const rhi::SamplerDesc& desc) override;
         void destroy(rhi::SamplerId sampler) override;
 
+        u32 shader_slots() const override;
         bool primes_shaders() const override { return true; }
         void prime_shader(const rhi::ShaderDesc& desc) override;
         rhi::ShaderId create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection) override;

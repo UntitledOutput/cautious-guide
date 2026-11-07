@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graphics/gl/gl_shader_builder.hpp"
 #include "graphics/rhi/rhi_device.hpp"
 #include "graphics/rhi/rhi_pool.hpp"
 
@@ -176,6 +177,13 @@ namespace graphics::gl
         rhi::SamplerId create_sampler(const rhi::SamplerDesc& desc) override;
         void destroy(rhi::SamplerId sampler) override;
 
+        u32 shader_slots() const override { return builder->slots(); }
+
+        std::string begin_shader(const rhi::ShaderDesc& desc) override { return builder->begin(desc); }
+
+        bool shader_ready(const std::string& key) const override { return builder->ready(key); }
+
+        rhi::ShaderBuildStats shader_stats() const override { return builder->stats(); }
         rhi::ShaderId create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection) override;
         void destroy(rhi::ShaderId shader) override;
         rhi::PipelineId create_pipeline(const rhi::GraphicsPipelineDesc& desc) override;
@@ -255,6 +263,7 @@ namespace graphics::gl
         void* context = nullptr;
         rhi::DeviceCaps deviceCaps;
         GlCommandBuffer cmd;
+        std::unique_ptr<ShaderBuilder> builder;
 
         rhi::Pool<GlBuffer, rhi::BufferId> buffers;
         rhi::Pool<GlTexture, rhi::TextureId> textures;
@@ -276,5 +285,4 @@ namespace graphics::gl
     };
 
     rhi::ShaderReflection reflect_program(GLuint program, bool compute);
-    GLuint compile_program(const rhi::ShaderDesc& desc, bool& compute);
 }
