@@ -525,6 +525,9 @@ namespace graphics::gl
 
         GLuint vao = 0;
         glCreateVertexArrays(1, &vao);
+        GLint bound = 0;
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &bound);
+        glBindVertexArray(vao);
         for (const rhi::VertexAttribute& a : layout.attributes)
         {
             glEnableVertexArrayAttrib(vao, a.location);
@@ -540,7 +543,7 @@ namespace graphics::gl
                     glVertexArrayAttribFormat(vao, a.location, 4, GL_FLOAT, GL_FALSE, a.offset);
                     break;
                 case rhi::VertexAttribFormat::UShort4:
-                    glVertexArrayAttribIFormat(vao, a.location, 4, GL_UNSIGNED_SHORT, a.offset);
+                    glVertexAttribIFormat(a.location, 4, GL_UNSIGNED_SHORT, a.offset);
                     break;
                 case rhi::VertexAttribFormat::UByte4Norm:
                     glVertexArrayAttribFormat(vao, a.location, 4, GL_UNSIGNED_BYTE, GL_TRUE, a.offset);
@@ -548,6 +551,7 @@ namespace graphics::gl
             }
             glVertexArrayAttribBinding(vao, a.location, 0);
         }
+        glBindVertexArray(GLuint(bound));
         vertexArrays.emplace_back(layout, vao);
         return vao;
     }
