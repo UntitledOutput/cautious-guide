@@ -5,6 +5,7 @@
 
 #include <glad/glad.h>
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -27,10 +28,12 @@ namespace graphics::gl
         const rhi::ShaderBuildStats& stats() const { return counts; }
 
         std::string begin(const rhi::ShaderDesc& desc);
-        bool ready(const std::string& key) const;
+        bool ready(const std::string& key);
         GLuint finish(const rhi::ShaderDesc& desc, bool& compute);
 
     private:
+        using clock = std::chrono::steady_clock;
+
         struct Build
         {
             GLuint program = 0;
@@ -51,5 +54,7 @@ namespace graphics::gl
         u32 parallelSlots = 1;
         std::unordered_map<std::string, Build> builds;
         rhi::ShaderBuildStats counts;
+        clock::time_point lastFinish{};
+        std::chrono::milliseconds patience{5000};
     };
 }

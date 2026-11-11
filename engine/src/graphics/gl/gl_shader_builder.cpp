@@ -30,6 +30,7 @@ namespace graphics::gl
         constexpr u64 hash_seed_b = 0x9E3779B97F4A7C15ull;
         constexpr u64 hash_prime = 0x100000001B3ull;
         constexpr GLuint all_threads = 0xFFFFFFFFu;
+        constexpr std::chrono::milliseconds stalled_patience{250};
 
         struct FileHeader
         {
@@ -300,19 +301,29 @@ namespace graphics::gl
     {
         const Timer timer(counts.seconds);
         std::string key = key_of(desc);
+        if (builds.empty())
+            lastFinish = clock::now();
         if (!builds.contains(key))
             builds.emplace(key, start(desc, key));
         return key;
     }
 
-    bool ShaderBuilder::ready(const std::string& key) const
+    bool ShaderBuilder::ready(const std::string& key)
     {
         const auto it = builds.find(key);
         if (!parallel || it == builds.end() || it->second.cached)
             return true;
         GLint done = 0;
         glGetProgramiv(it->second.program, GL_COMPLETION_STATUS_KHR, &done);
-        return done != 0;
+        if (done)
+            return true;
+        if (clock::now() - lastFinish < patience)
+            return false;
+        if (patience != stalled_patience)
+            LOG(Warn) << "[opengl] the driver stopped reporting finished programs, waiting for " << builds.size()
+                      << " directly";
+        patience = stalled_patience;
+        return true;
     }
 
     GLuint ShaderBuilder::finish(const rhi::ShaderDesc& desc, bool& compute)
@@ -321,8 +332,9 @@ namespace graphics::gl
         compute = std::any_of(desc.stages.begin(), desc.stages.end(),
                               [](const rhi::ShaderStageCode& s) { return s.stage == rhi::ShaderStage::Compute; });
         const std::string key = key_of(desc);
-        if (auto begun = builds.extract(key))
-            return complete(std::move(begun.mapped()), key);
-        return complete(start(desc, key), key);
+        auto begun = builds.extract(key);
+        const GLuint program = complete(begun ? std::move(begun.mapped()) : start(desc, key), key);
+        lastFinish = clock::now();
+        return program;
     }
 }
