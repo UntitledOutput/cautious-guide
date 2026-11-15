@@ -36,6 +36,8 @@ namespace input
         u8 component = 0;
     };
 
+    math::vec2 cut_dead_zone(math::vec2 stick, float length);
+
     class ActionMap
     {
     public:
@@ -43,6 +45,7 @@ namespace input
         ActionId find(std::string_view name) const;
         void bind(ActionId id, Binding b);
         void clear_bindings(ActionId id);
+        void set_dead_zone(ActionId id, float length);
         void inject(ActionId id, math::vec2 value);
 
         void update(const Input& in);
@@ -67,6 +70,7 @@ namespace input
             std::vector<Binding> bindings;
             math::vec2 value{};
             math::vec2 injected{};
+            float deadZone = 0.0f;
             bool down = false, fresh = false, latched = false;
         };
 

@@ -4,6 +4,7 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,14 @@ namespace
     }
 }
 
+math::vec2 input::cut_dead_zone(math::vec2 stick, float length)
+{
+    const float pushed = math::length(stick);
+    if (pushed <= length)
+        return {};
+    return stick * ((std::min(pushed, 1.0f) - length) / ((1.0f - length) * pushed));
+}
+
 ActionId ActionMap::add(std::string name, ActionKind kind)
 {
     actions.push_back({std::move(name), kind});
@@ -40,8 +49,15 @@ void ActionMap::update(const Input& in)
     for (Entry& a : actions)
     {
         math::vec2 v = std::exchange(a.injected, {});
+        math::vec2 stick{};
         for (const Binding& b : a.bindings)
-            (b.component == 0 ? v.x : v.y) += sample(in, b) * b.scale;
+        {
+            const bool whole = a.deadZone > 0.0f && b.source == Binding::Source::PadAxis;
+            math::vec2& sum = whole ? stick : v;
+            (b.component == 0 ? sum.x : sum.y) += (whole ? in.pad_axis_raw(u8(b.code)) : sample(in, b)) * b.scale;
+        }
+        if (a.deadZone > 0.0f)
+            v += cut_dead_zone(stick, a.deadZone);
 
         if (a.kind == ActionKind::Axis2D && length(v) > 1.0f)
             v = normalize(v);
@@ -76,5 +92,7 @@ void ActionMap::inject(ActionId id, math::vec2 value)
     if (id < actions.size())
         actions[id].injected = value;
 }
+
+void ActionMap::set_dead_zone(ActionId id, float length) { actions[id].deadZone = length; }
 
 void ActionMap::clear_bindings(ActionId id) { actions[id].bindings.clear(); }

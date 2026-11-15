@@ -111,12 +111,17 @@ bool Input::pad_down(u8 button) const
     return pad && SDL_GameControllerGetButton(pad, SDL_GameControllerButton(button));
 }
 
-float Input::pad_axis(u8 axis) const
+float Input::pad_axis_raw(u8 axis) const
 {
     if (!pad)
         return 0.0f;
 
-    float v = std::clamp(SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(axis)) / 32767.0f, -1.0f, 1.0f);
+    return std::clamp(SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(axis)) / 32767.0f, -1.0f, 1.0f);
+}
+
+float Input::pad_axis(u8 axis) const
+{
+    float v = pad_axis_raw(axis);
     float mag = std::abs(v);
     if (mag < stick_deadzone)
         return 0.0f;

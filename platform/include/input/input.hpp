@@ -42,6 +42,7 @@ namespace input
 
         bool pad_down(u8 button) const;
         float pad_axis(u8 axis) const;
+        float pad_axis_raw(u8 axis) const;
 
         math::vec3 gyro() const { return gyroRate; }
 
