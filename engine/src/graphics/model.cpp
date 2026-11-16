@@ -627,6 +627,7 @@ bool graphics::generate_paint_uvs(ModelData& data)
 
     constexpr float cell = 128.0f, slab = 8.0f;
     constexpr float paint_map_extent = 1000.0f;
+    constexpr float paint_slope_cos = 0.0175f;
     constexpr int outside = INT32_MAX;
     struct MeshCharts
     {
@@ -670,8 +671,10 @@ bool graphics::generate_paint_uvs(ModelData& data)
                 mc.chartOfTri[t] = outside;
                 continue;
             }
-            const int facing = paint_facing(math::cross(b - a, c - a));
-            if (facing == 5 || (facing < 4 && !wall) || (facing == 4 && !floor))
+            const math::vec3 up = math::cross(b - a, c - a);
+            const int facing = paint_facing(up);
+            const bool slope = facing < 4 && up.y > paint_slope_cos * math::length(up);
+            if (facing == 5 || (facing < 4 && !wall && !(slope && floor)) || (facing == 4 && !floor))
             {
                 mc.chartOfTri[t] = outside;
                 continue;
