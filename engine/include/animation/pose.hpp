@@ -5,7 +5,13 @@
 #include "math/quaternion.hpp"
 #include "math/vector.hpp"
 
+#include <functional>
 #include <vector>
+
+namespace graphics
+{
+    struct ModelAsset;
+}
 
 struct NodeTRS
 {
@@ -20,6 +26,14 @@ struct Pose
     std::vector<NodeTRS> local;
     std::vector<math::mat4> nodeWorld;
     std::vector<u8> nodeVisible;
+};
+
+struct PoseEditor
+{
+    using Edit = std::function<void(ecs::Entity, Pose&, const graphics::ModelAsset&, float)>;
+
+    Edit beforeChain;
+    Edit afterChain;
 };
 
 struct PoseFollower

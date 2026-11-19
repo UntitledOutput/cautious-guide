@@ -205,6 +205,28 @@ namespace
 
 namespace animation
 {
+    void chain_node(Pose& pose, const graphics::ModelAsset& asset, u32 node)
+    {
+        const auto& n = pose.local[node];
+        const int parent = asset.nodes[node].parent;
+        math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
+        if (parent >= 0 && n.compensate)
+        {
+            const math::vec3 ps = pose.local[size_t(parent)].s;
+            const math::vec3 undo{ps.x != 0.0f ? 1.0f / ps.x : 1.0f, ps.y != 0.0f ? 1.0f / ps.y : 1.0f,
+                                  ps.z != 0.0f ? 1.0f / ps.z : 1.0f};
+            local = math::translate(n.t) * math::scale(undo) * math::to_mat4(n.r) * math::scale(n.s);
+        }
+        pose.nodeWorld[node] = parent < 0 ? local : pose.nodeWorld[size_t(parent)] * local;
+    }
+
+    void chain_pose(Pose& pose, const graphics::ModelAsset& asset)
+    {
+        pose.nodeWorld.resize(pose.local.size());
+        for (size_t i = 0; i < pose.local.size(); ++i)
+            chain_node(pose, asset, u32(i));
+    }
+
     void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
     {
         std::vector<NodeTRS> scratch;
@@ -344,20 +366,12 @@ namespace animation
 
                 if (!evaluate)
                     return;
-                pose.nodeWorld.resize(pose.local.size());
-                for (size_t i = 0; i < pose.local.size(); ++i)
-                {
-                    const auto& n = pose.local[i];
-                    const int parent = asset.nodes[i].parent;
-                    math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
-                    if (parent >= 0 && n.compensate)
-                    {
-                        const math::vec3 ps = pose.local[size_t(parent)].s;
-                        local = math::translate(n.t) * math::scale(math::vec3{ps.x != 0.0f ? 1.0f / ps.x : 1.0f, ps.y != 0.0f ? 1.0f / ps.y : 1.0f, ps.z != 0.0f ? 1.0f / ps.z : 1.0f}) *
-                                math::to_mat4(n.r) * math::scale(n.s);
-                    }
-                    pose.nodeWorld[i] = parent < 0 ? local : pose.nodeWorld[size_t(parent)] * local;
-                }
+                const auto* editor = world.try_get<PoseEditor>(e);
+                if (editor && editor->beforeChain)
+                    editor->beforeChain(e, pose, asset, step);
+                chain_pose(pose, asset);
+                if (editor && editor->afterChain)
+                    editor->afterChain(e, pose, asset, step);
             });
     }
 
