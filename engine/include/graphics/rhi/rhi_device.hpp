@@ -104,6 +104,8 @@ namespace graphics::rhi
         virtual bool primes_shaders() const { return false; }
         virtual void prime_shader(const ShaderDesc&) {}
 
+        virtual bool finishes_shaders_on_draw() const { return false; }
+
         virtual u32 shader_slots() const { return 1; }
 
         virtual std::string begin_shader(const ShaderDesc&) { return {}; }

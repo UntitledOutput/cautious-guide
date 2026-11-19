@@ -17,6 +17,11 @@
 using namespace graphics;
 using namespace graphics::detail;
 
+namespace
+{
+    constexpr int warm_target_size = 4;
+}
+
 rhi::VertexLayout graphics::detail::mesh_layout(VertexFormat fmt)
 {
     rhi::VertexLayout l;
@@ -151,6 +156,25 @@ rhi::PipelineId RenderMgr::pipeline(const PipelineKey& key)
 void RenderMgr::prepare_draws(std::span<const DrawCall> draws)
 {
     prepare_pipelines(draws, postActive ? hdrTarget : backbuffer);
+}
+
+void RenderMgr::warm_draw(DrawCall draw)
+{
+    if (!warms_draws())
+        return;
+    const bool post = post_.enabled && postComposite != invalid_handle && hdrTarget != invalid_handle;
+    const GpuRenderTarget& like = targets[post ? hdrTarget : backbuffer];
+    const PixelFormat color = textures[like.colors[0]].format, depth = textures[like.depth].format;
+    if (warmTarget != invalid_handle && textures[targets[warmTarget].colors[0]].format != color)
+    {
+        destroy_render_target(warmTarget);
+        warmTarget = invalid_handle;
+    }
+    if (warmTarget == invalid_handle)
+        warmTarget = create_render_target({warm_target_size, warm_target_size, {color}, depth});
+    draw.cull = false;
+    render_with_material(warmTarget, invalid_handle, [&] { submit_draw_call(draw); }, false, nullptr, true);
+    device->wait_idle();
 }
 
 void RenderMgr::prepare_pipelines(std::span<const DrawCall> draws, RenderTargetHandle mainTarget)
