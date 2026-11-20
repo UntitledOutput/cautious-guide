@@ -60,7 +60,7 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             particleSys.drag = 0.0f;
 
             var& inkEmitter = engine.world().get<InkEmitter>(w.paintEmitter);
-            inkEmitter.splatSize = particleSys.size;
+            inkEmitter.splatSize = w.inkPaintSize;
         });
 
     // basic player controller
