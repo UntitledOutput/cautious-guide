@@ -69,7 +69,7 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
         {
             var& weapon = engine.world().get<Weapon>(p.weapon);
 
-            if (engine.input().mouse_down(1))
+            if (engine.input().mouse_down(1) || true)
                 weapon.shoot(engine, game, e);
         });
 }
