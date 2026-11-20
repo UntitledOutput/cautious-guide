@@ -29,7 +29,7 @@ namespace fx
         }
 
         constexpr float coverage_floor_cos = 0.5f;
-        constexpr size_t coverage_counters = 5;
+        constexpr size_t coverage_counters = 3;
         constexpr float coverage_area_scale = 64.0f;
         constexpr int tile_texels = 64;
         constexpr float tile_margin = 4.0f;
@@ -85,7 +85,6 @@ namespace fx
     {
         bakeMaterial = renderer.create_material(shaders.bake);
         renderer.set_material_render_params(bakeMaterial, {.blend = false, .depthWrite = false, .cullBack = false});
-        noiseTexture = renderer.white_texture();
         set_stamps({});
     }
 
@@ -176,6 +175,7 @@ namespace fx
             renderer.set_dispatch_param(d, "maxY", paintMaxY);
             renderer.set_dispatch_param(d, "floorCos", coverage_floor_cos);
             renderer.set_dispatch_param(d, "areaScale", coverage_area_scale);
+            renderer.set_dispatch_param(d, "threshold", coverageThreshold);
             renderer.set_dispatch_param(d, "model", target.model);
             renderer.submit_dispatch(std::move(d));
         }
@@ -240,7 +240,7 @@ namespace fx
     void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color,
                                float size, int stamp, math::vec3 direction, float heightRange)
     {
-        if (!acceptPaint || position.y < paintMinY || position.y > paintMaxY)
+        if (!acceptPaint || color < 0 || color > 1 || position.y < paintMinY || position.y > paintMaxY)
             return;
         if (heightRange <= 0.0f && layerHeight > 0.0f)
             heightRange = layerHeight * 0.5f;
@@ -256,7 +256,7 @@ namespace fx
         paintable.pending.push_back({
             {position.x, position.y, position.z, size},
             {normal.x, normal.y, normal.z, paintFalloff},
-            {float(color), 1.0f, noiseAmount, heightRange},
+            {float(color), 1.0f, 0.0f, heightRange},
             stampData,
         });
     }
@@ -426,16 +426,14 @@ namespace fx
             renderer.set_dispatch_image(splat, "paintTex", p.paintTexture, graphics::Access::ReadWrite);
             renderer.set_dispatch_image(splat, "positionTex", position, graphics::Access::Read);
             renderer.set_dispatch_image(splat, "normalTex", normal, graphics::Access::Read);
-            renderer.set_dispatch_image(splat, "noiseTex", noiseTexture, graphics::Access::Read);
             renderer.set_dispatch_param(splat, "splatOffset", b.offset);
             renderer.set_dispatch_param(splat, "splatCount", b.count);
-            renderer.set_dispatch_param(splat, "noiseScale", noiseScale);
             renderer.set_dispatch_image(splat, "stampTex", stampAtlas, graphics::Access::Read);
             renderer.set_dispatch_param(splat, "stampCellSize", stampCellSize);
             renderer.set_dispatch_param(splat, "stampColumns", stampColumns);
             renderer.set_dispatch_param(splat, "floorCos", floorCos);
             renderer.set_dispatch_param(splat, "wallCos", wallCos);
-            renderer.set_dispatch_param(splat, "overwriteRate", overwriteRate);
+            renderer.set_dispatch_param(splat, "threshold", coverageThreshold);
             renderer.submit_dispatch(std::move(splat));
 
             auto extend = renderer.make_dispatch(shaders.extend);

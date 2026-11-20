@@ -32,8 +32,7 @@ layout(rg8) writeonly uniform image2D displayTex;
 
 vec4 load_paint(ivec2 p)
 {
-    uint bits = imageLoad(paintTex, p).r;
-    return vec4(float(bits & 0xFFu), float((bits >> 8) & 0xFFu), 0.0, 0.0) / 255.0;
+    return vec4(unpackUnorm2x16(imageLoad(paintTex, p).r), 0.0, 0.0);
 }
 
 void main()

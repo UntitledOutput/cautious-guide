@@ -18,12 +18,11 @@ layout(std140) uniform Params
 {
     uint splatOffset;
     uint splatCount;
-    float noiseScale;
     float floorCos;
     float wallCos;
     int stampCellSize;
     int stampColumns;
-    float overwriteRate;
+    float threshold;
     uint tileCount;
     uint tileOffset;
 };
@@ -49,7 +48,6 @@ ivec2 dispatch_texel(ivec2 size)
 layout(r32ui) uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rgba16f) readonly uniform image2D normalTex;
-layout(rgba8) readonly uniform image2D noiseTex;
 layout(rgba8) readonly uniform image2D stampTex;
 
 float sample_stamp(int layer, vec2 st)
@@ -79,14 +77,10 @@ void main()
         return;
 
     vec3 normal = imageLoad(normalTex, px).xyz;
-    vec2 uv = (vec2(px) + 0.5) / vec2(size);
-    float noise = imageLoad(noiseTex, ivec2(fract(uv * noiseScale) * vec2(imageSize(noiseTex)))).r;
     float wallBlend = 1.0 - smoothstep(wallCos, floorCos, normal.y);
 
     uint bits = imageLoad(paintTex, px).r;
-    vec2 paint = vec2(float(bits & 0xFFu), float((bits >> 8) & 0xFFu)) / 255.0;
-    float coverage = paint.r;
-    int team = int(paint.g * 3.0 + 0.5);
+    vec2 paint = unpackUnorm2x16(bits);
     bool changed = false;
 
     for (uint i = splatOffset; i < splatOffset + splatCount; ++i)
@@ -136,36 +130,19 @@ void main()
                 f *= 1.0 - smoothstep(range * 0.75, range, abs(h));
         }
 
-        f *= mix(1.0, noise, s.colorStrength.z);
         f *= smoothstep(-0.6, -0.2, dot(normal, s.normalFalloff.xyz));
         f *= s.colorStrength.y;
         if (f <= 0.0)
             continue;
 
-        int color = int(s.colorStrength.x);
-        if (coverage <= 0.0 || team == color)
-        {
-            team = color;
-            coverage = min(1.0, coverage + f);
-        }
-        else
-        {
-            float left = coverage - f * overwriteRate;
-            if (left < 0.5)
-            {
-                team = color;
-                coverage = clamp(max(-left, f), 0.5, 1.0);
-            }
-            else
-                coverage = left;
-        }
+        f = min(f, 1.0);
+        vec2 mixed = paint * (1.0 - f) + (s.colorStrength.x < 0.5 ? vec2(f, 0.0) : vec2(0.0, f));
+        if (all(lessThan(mixed, vec2(1.05 * threshold))))
+            mixed = mix(mixed, paint, greaterThan(paint, vec2(threshold)));
+        paint = clamp(mixed, 0.0, 1.0);
         changed = true;
     }
 
     if (changed)
-    {
-        uint r = uint(clamp(coverage, 0.0, 1.0) * 255.0 + 0.5);
-        uint g = uint(clamp(float(team) / 3.0, 0.0, 1.0) * 255.0 + 0.5);
-        imageStore(paintTex, px, uvec4(r | (g << 8), 0u, 0u, 0u));
-    }
+        imageStore(paintTex, px, uvec4(packUnorm2x16(paint), 0u, 0u, 0u));
 }

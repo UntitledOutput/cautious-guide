@@ -66,7 +66,7 @@ namespace fx
 
     struct PaintCoverage
     {
-        std::array<std::uint64_t, 4> teams{0, 0, 0, 0};
+        std::array<std::uint64_t, 2> teams{0, 0};
         std::uint64_t paintable = 0;
 
         float share(int team) const { return paintable ? float(teams[size_t(team)]) / float(paintable) : 0.0f; }
@@ -101,7 +101,6 @@ namespace fx
         float floorCos = 0.7071f;
         float wallCos = 0.0872f;
         float stampScale = 10.0f;
-        float overwriteRate = 3.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         struct CoverageTarget
         {
@@ -115,10 +114,7 @@ namespace fx
 
         int globalPaintTextureSize = 1024;
         float paintFalloff = 5.0f;
-        float noiseAmount = 1.0f;
-        float noiseScale = 15.0f;
         int extendRadius = 2;
-        graphics::TextureHandle noiseTexture;
 
         std::array<math::vec4, 4> paintColors = {{
             {1, 0, 0, 1},

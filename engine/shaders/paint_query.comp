@@ -27,17 +27,9 @@ void main()
     float weights[4] = float[4]((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
 
-    float teamCoverage[4] = float[4](0.0, 0.0, 0.0, 0.0);
+    vec2 paint = vec2(0.0);
     for (int k = 0; k < 4; ++k)
-    {
-        vec2 t = imageLoad(displayTex, clamp(i0 + offsets[k], ivec2(0), size - 1)).rg;
-        teamCoverage[int(t.g * 3.0 + 0.5)] += weights[k] * t.r;
-    }
+        paint += weights[k] * imageLoad(displayTex, clamp(i0 + offsets[k], ivec2(0), size - 1)).rg;
 
-    int team = 0;
-    for (int k = 1; k < 4; ++k)
-        if (teamCoverage[k] > teamCoverage[team])
-            team = k;
-
-    results[i] = vec2(teamCoverage[team], float(team));
+    results[i] = vec2(max(paint.x, paint.y), paint.y > paint.x ? 1.0 : 0.0);
 }

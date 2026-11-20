@@ -12,6 +12,7 @@ layout(std140) uniform Params
     float maxY;
     float floorCos;
     float areaScale;
+    float threshold;
     mat4 model;
 };
 
@@ -48,9 +49,8 @@ void main()
     vec3 across = mat3(model) * edge(px, pos.xyz, ivec2(1, 0));
     vec3 down = mat3(model) * edge(px, pos.xyz, ivec2(0, 1));
     uint area = uint(length(cross(across, down)) * areaScale + 0.5);
-    atomicAdd(counts[4], area);
-    uint bits = imageLoad(paintTex, px).r;
-    if ((bits & 0xFFu) < 128u)
-        return;
-    atomicAdd(counts[min(uint(float((bits >> 8) & 0xFFu) * 3.0 / 255.0 + 0.5), 3u)], area);
+    atomicAdd(counts[2], area);
+    vec2 paint = unpackUnorm2x16(imageLoad(paintTex, px).r);
+    if (max(paint.x, paint.y) >= threshold)
+        atomicAdd(counts[paint.y > paint.x ? 1 : 0], area);
 }
