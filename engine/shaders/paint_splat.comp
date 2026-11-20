@@ -106,12 +106,12 @@ void main()
                 halfLength = halfWidth;
 
             float reach = max(halfWidth, halfLength);
-            if (dot(rel, rel) >= reach * reach * 2.0)
+            float range = s.colorStrength.w;
+            if (dot(rel, rel) >= reach * reach * 2.0 + range * range)
                 continue;
 
             vec3 axis = normalize(mix(normalize(s.normalFalloff.xyz), normal, wallBlend));
             float h = dot(rel, axis);
-            float range = s.colorStrength.w;
             if (range > 0.0 && abs(h) > range)
                 continue;
 
@@ -121,13 +121,11 @@ void main()
             fwd = normalize(fwd);
             vec3 side = cross(axis, fwd);
 
-            vec2 st = vec2(dot(rel, side) / halfWidth, dot(rel, fwd) / halfLength) * 0.5 + 0.5;
+            vec2 st = 0.5 - vec2(dot(rel, side) / halfWidth, dot(rel, fwd) / halfLength) * 0.5;
             if (any(lessThan(st, vec2(0.0))) || any(greaterThan(st, vec2(1.0))))
                 continue;
 
             f = sample_stamp(int(s.stamp.w + 0.5), st);
-            if (range > 0.0)
-                f *= 1.0 - smoothstep(range * 0.75, range, abs(h));
         }
 
         f *= smoothstep(-0.6, -0.2, dot(normal, s.normalFalloff.xyz));

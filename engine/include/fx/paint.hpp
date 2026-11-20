@@ -26,6 +26,18 @@ namespace fx
         math::vec4 stamp;
     };
 
+    struct PaintMark
+    {
+        math::vec3 position{};
+        math::vec3 normal{0, 1, 0};
+        math::vec3 heading{};
+        int color = 0;
+        int stamp = -1;
+        float halfWidth = 1.0f;
+        float halfLength = 0.0f;
+        float depth = 0.0f;
+    };
+
     struct PaintSample
     {
         int team = -1;
@@ -91,8 +103,7 @@ namespace fx
 
         void set_stamps(std::span<const graphics::TextureData> stamps);
         int stamp_index(std::string_view name) const;
-        void apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color, float size,
-                         int stamp = -1, math::vec3 direction = {}, float heightRange = 0.0f);
+        void apply_paint(PaintableObject& paintable, const PaintMark& mark);
         void clear_paint(PaintableObject& paintable);
 
         graphics::TextureHandle stampAtlas = graphics::invalid_handle;
@@ -100,7 +111,6 @@ namespace fx
         int stampColumns = 8;
         float floorCos = 0.7071f;
         float wallCos = 0.0872f;
-        float stampScale = 10.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         struct CoverageTarget
         {
@@ -163,7 +173,6 @@ namespace fx
         graphics::BufferHandle splatBuffer = graphics::invalid_handle;
         std::vector<Splat> splatStaging;
 
-        std::vector<float> stampAspects;
         std::unordered_map<std::string, int> stampNames;
     };
 }

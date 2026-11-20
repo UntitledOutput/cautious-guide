@@ -67,7 +67,8 @@ namespace fx
             const float half = s.positionSize.w;
             if (s.stamp.w < 0.0f)
                 return std::max(half * s.normalFalloff.w, half + 0.0001f);
-            return std::max(half, math::length(math::vec3{s.stamp.x, s.stamp.y, s.stamp.z})) * 1.4143f;
+            const float side = std::max(half, math::length(math::vec3{s.stamp.x, s.stamp.y, s.stamp.z})) * 1.4143f;
+            return std::hypot(side, s.colorStrength.w);
         }
 
         bool touches(const PaintTile& tile, const Splat& s)
@@ -206,13 +207,11 @@ namespace fx
         const int h = cell * rows;
         std::vector<byte> atlas(size_t(w) * h * 4, 0);
 
-        stampAspects.clear();
         stampNames.clear();
         for (size_t i = 0; i < stamps.size(); ++i)
         {
             const auto& t = stamps[i];
             stampNames[t.name] = int(i);
-            stampAspects.push_back(float(t.height) / float(t.width));
             if (t.mips.empty())
                 continue;
 
@@ -237,26 +236,25 @@ namespace fx
         return it != stampNames.end() ? it->second : -1;
     }
 
-    void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color,
-                               float size, int stamp, math::vec3 direction, float heightRange)
+    void PaintMgr::apply_paint(PaintableObject& paintable, const PaintMark& mark)
     {
-        if (!acceptPaint || color < 0 || color > 1 || position.y < paintMinY || position.y > paintMaxY)
+        const math::vec3 p = mark.position, n = mark.normal;
+        if (!acceptPaint || mark.color < 0 || mark.color > 1 || p.y < paintMinY || p.y > paintMaxY)
             return;
-        if (heightRange <= 0.0f && layerHeight > 0.0f)
-            heightRange = layerHeight * 0.5f;
+        const float depth = mark.depth <= 0.0f && layerHeight > 0.0f ? layerHeight * 0.5f : mark.depth;
         math::vec4 stampData{0, 0, 0, -1};
-        if (stamp >= 0 && stamp < int(stampAspects.size()))
+        if (mark.stamp >= 0 && size_t(mark.stamp) < stampNames.size())
         {
-            size *= stampScale;
-            const float len = math::length(direction);
-            const math::vec3 dir = len > 1e-5f ? direction * (size * stampAspects[stamp] / len) : math::vec3{};
-            stampData = {dir.x, dir.y, dir.z, float(stamp)};
+            const float len = math::length(mark.heading);
+            const float reach = mark.halfLength > 0.0f ? mark.halfLength : mark.halfWidth;
+            const math::vec3 dir = len > 1e-5f ? mark.heading * (reach / len) : math::vec3{};
+            stampData = {dir.x, dir.y, dir.z, float(mark.stamp)};
         }
 
         paintable.pending.push_back({
-            {position.x, position.y, position.z, size},
-            {normal.x, normal.y, normal.z, paintFalloff},
-            {float(color), 1.0f, 0.0f, heightRange},
+            {p.x, p.y, p.z, mark.halfWidth},
+            {n.x, n.y, n.z, paintFalloff},
+            {float(mark.color), 1.0f, 0.0f, depth},
             stampData,
         });
     }
