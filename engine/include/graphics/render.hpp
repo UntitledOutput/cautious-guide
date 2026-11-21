@@ -191,6 +191,8 @@ namespace graphics
         rhi::ShaderBuildStats shader_stats() const { return device->shader_stats(); }
         void prime_shaders(std::span<const ShaderDescriptor> descriptors);
         void prepare_draws(std::span<const DrawCall> draws);
+        bool warms_draws() const { return device->finishes_shaders_on_draw(); }
+        void warm_draw(DrawCall draw);
         MaterialHandle create_material(const ShaderHandle& shader);
         MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
@@ -606,6 +608,7 @@ namespace graphics
         std::unordered_map<std::string, TextureHandle> globalTextures;
         StringMap<BufferHandle> globalStorage;
         RenderTargetHandle cubeRemapTarget = invalid_handle;
+        RenderTargetHandle warmTarget = invalid_handle;
         RenderTargetHandle cubeCaptureTarget = invalid_handle;
         int cubeCaptureSize = 0;
         TextureHandle blackCube = 0;
