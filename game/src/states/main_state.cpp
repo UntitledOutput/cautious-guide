@@ -309,6 +309,12 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 
     ImGui::Image((ImTextureRef)debugImage,ImVec2(100,100));
 
+    
+    var playerEntity = engine.world().view<Player>().first();
+    var& player = engine.world().get<Player>(playerEntity);
+
+    ImGui::DragFloat("move", &player.moveSpeed);
+
     ImGui::End();
 }
 
