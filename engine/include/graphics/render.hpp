@@ -205,6 +205,11 @@ namespace graphics
 
         void flush(); 
         
+        // recompiles in place; materials keep their values. on failure the old program stays and error gets the log
+        bool reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error = nullptr);
+        bool reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
+                                   std::string* error = nullptr);
+
         TextureHandle white_texture() ret(whiteTexture);
         TextureHandle black_texture() ret(blackTexture);
         TextureHandle normal_texture() ret(normalTexture);

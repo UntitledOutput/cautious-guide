@@ -846,6 +846,80 @@ void RenderMgr::screenshot(std::string filename)
     free(data);
 }
 
+bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error)
+{
+    GpuShader fresh(0);
+    try
+    {
+        uint stages[2] = {make_shader(GL_VERTEX_SHADER, descriptor.vertexSource.c_str()),
+                          make_shader(GL_FRAGMENT_SHADER, descriptor.fragmentSource.c_str())};
+        fresh = GpuShader(make_program(stages, 2));
+        fresh.layout = reflect(fresh.handle, "Material", material_binding);
+        if (fresh.layout.blockSize > materialStride)
+            throw_error("material block is bigger than the material stride");
+    }
+    catch (const std::exception& e)
+    {
+        if (error)
+            *error = e.what();
+        return false;
+    }
+
+    const ShaderLayout& old = shaders[h].layout;
+    for (Material& m : materials)
+    {
+        if (m.shader != h)
+            continue;
+
+        // carry values over by name, anything new starts at zero
+        std::vector<byte> params(fresh.layout.blockSize, 0);
+        for (const auto& [name, info] : fresh.layout.params)
+            if (auto it = old.params.find(name); it != old.params.end() && it->second.type == info.type)
+                std::memcpy(params.data() + info.offset, m.params.data() + it->second.offset, info.size);
+
+        std::vector<u32> textures(fresh.layout.samplers.size(), 0);
+        for (const auto& [name, unit] : fresh.layout.samplers)
+        {
+            auto it = old.samplers.find(name);
+            textures[unit] = it != old.samplers.end() ? m.textures[it->second] : default_texture(name);
+        }
+
+        m.params = std::move(params);
+        m.textures = std::move(textures);
+        m.dirty = true;
+    }
+
+    shaders[h] = std::move(fresh);
+    return true;
+}
+
+bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
+                                      std::string* error)
+{
+    GpuShader fresh(0);
+    try
+    {
+        fresh = GpuShader(make_compute_shader(descriptor));
+        fresh.layout = reflect(fresh.handle, "Params", params_binding);
+        if (fresh.layout.blockSize > materialStride)
+            throw_error("compute Params block is bigger than the material stride");
+    }
+    catch (const std::exception& e)
+    {
+        if (error)
+            *error = e.what();
+        return false;
+    }
+
+    GLint size[3];
+    glGetProgramiv(fresh.handle, GL_COMPUTE_WORK_GROUP_SIZE, size);
+    for (int i = 0; i < 3; ++i)
+        fresh.layout.localSize[i] = u32(size[i]);
+
+    compute_shaders[h] = std::move(fresh);
+    return true;
+}
+
 void RenderMgr::flush()
 {
     glEnable(GL_DEPTH_TEST);
