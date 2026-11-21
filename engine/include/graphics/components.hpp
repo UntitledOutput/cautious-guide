@@ -9,6 +9,8 @@ struct ModelRenderer
     bool visible = true;
 };
 
+
+
 struct NodeTRS
 {
     math::vec3 t;
