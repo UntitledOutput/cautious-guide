@@ -109,6 +109,10 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
 
     var& player = engine.world().get<Player>(playerEntity);
     player.weapon = weaponEntity;
+
+    player.moveSpeed = 50;
+    player.jumpSpeed = 100;
+    player.gravity = 400;
 }
 
 ecs::Entity setup_player(SplatGame& game_, Engine& engine)
@@ -188,11 +192,10 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     engine.world().add<graphics::Camera>(cam);
     engine.world().add<scene::Transform>(cam);
     var& playerCamera = engine.world().add<PlayerCamera>(cam);
-    playerCamera.centerRadius = 30;
-    playerCamera.edgeRadius = 20;
-    playerCamera.yLookOffset = 10;
-    playerCamera.yScale = 20;
-    playerCamera.angleSensitivity = 0.15f;
+    playerCamera.distanceLevel = 30;
+    playerCamera.distanceUp = 20;
+    playerCamera.distanceDown = 20;
+    playerCamera.pivotHeight = 10;
 
     setup_player(game_, engine);
 
@@ -284,6 +287,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     free_cam(engine, delta);
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
     scene::run_animators(engine.world(), engine.models(), delta);
+    apply_player_aim(engine, delta);
     graphics::update_camera(engine);
 }
 
@@ -314,6 +318,25 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     var& player = engine.world().get<Player>(playerEntity);
 
     ImGui::DragFloat("move", &player.moveSpeed);
+    ImGui::DragFloat("jump", &player.jumpSpeed);
+    ImGui::DragFloat("grav", &player.gravity);
+
+    var camEntity = engine.world().view<PlayerCamera>().first();
+    if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))
+    {
+        var& pc = engine.world().get<PlayerCamera>(camEntity);
+        var& gc = engine.world().get<graphics::Camera>(camEntity);
+        ImGui::SliderFloat("screen offset y", &pc.screenOffsetY, -0.9f, 0.f);
+        ImGui::DragFloat("pivot height", &pc.pivotHeight, 0.1f);
+        ImGui::DragFloat("pitch up", &pc.pitchUp, 0.5f, -89.f, 0.f);
+        ImGui::DragFloat("pitch down", &pc.pitchDown, 0.5f, 0.f, 89.f);
+        ImGui::DragFloat("dist up", &pc.distanceUp, 0.1f);
+        ImGui::DragFloat("dist level", &pc.distanceLevel, 0.1f);
+        ImGui::DragFloat("dist down", &pc.distanceDown, 0.1f);
+        ImGui::DragFloat("fov", &gc.fov, 0.1f, 20.f, 110.f);
+        ImGui::SliderFloat("yValue", &pc.yValue, 0.f, 1.f);
+        ImGui::DragFloat("sensitivity", &pc.sensitivity, 0.01f);
+    }
 
     ImGui::End();
 }

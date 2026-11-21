@@ -51,7 +51,74 @@ namespace
         const std::string name = (p.shooting ? "JumpShoot_" : "Jump_") + p.weaponClass + "00" + suffix;
         return AnimationRef::from_name(model, name, models).valid() ? name : std::string("Jump00") + suffix;
     }
+
+    struct AimRay
+    {
+        math::vec3 origin, dir, target;
+    };
+
+    AimRay camera_aim(Engine& engine, ecs::Entity player, float range)
+    {
+        var& w = engine.world();
+        const var& ct = w.get<scene::Transform>(w.view<PlayerCamera>().first());
+        const var dir = -ct.forward();
+        const var playerPos = w.get<scene::Transform>(player).position;
+
+        // start the ray level with the player so walls behind them don't block the shot
+        const float skip = std::max(0.f, math::dot(playerPos - ct.position, dir));
+        const var origin = ct.position + dir * skip;
+
+        physics::CastFilter filter;
+        filter.ignore = player;
+        if (var hit = engine.physics().raycast(w, origin, dir, range, filter))
+            return {origin, dir, hit->point};
+        return {origin, dir, origin + dir * range};
+    }
 } // namespace
+
+void apply_player_aim(Engine& engine, float dt)
+{
+    var& w = engine.world();
+    const var& models = engine.models();
+
+    w.view<scene::Transform, Player>().each(
+        [&](ecs::Entity e, scene::Transform& wt, Player& p)
+        {
+            var* pose = w.try_get<Pose>(p.model);
+            if (!pose || pose->local.empty())
+                return;
+
+            const float target = p.strafing && !p.swimming ? 1.f : 0.f;
+            p.aimWeight = math::lerp(p.aimWeight, target, 1.f - std::exp(-p.aimBlendSpeed * dt));
+            if (p.aimWeight < 0.001f)
+                return;
+
+            const var aim = camera_aim(engine, e, w.get<Weapon>(p.weapon).aimRange);
+            const var shoulder = wt.position + math::vec3{0, p.aimShoulderHeight, 0};
+            const var toTarget = math::normalize(aim.target - shoulder);
+            const float pitch = std::asin(math::clamp(-toTarget.y, -1.f, 1.f)) + math::radians(p.aimPitchBias);
+
+            const var& asset = models.get(w.get<ModelRenderer>(p.model).model);
+            for (size_t i = 0; i < pose->local.size(); ++i)
+            {
+                var& n = pose->local[i];
+                const int parent = asset.nodes[i].parent;
+
+                for (const var& [ name, share ] : p.aimBones)
+                    if (asset.nodes[i].name == name)
+                    {
+                        // pitch around the model's side axis, expressed in the parent bone's space
+                        const var parentRot =
+                            parent < 0 ? math::quat::identity() : math::rotation(pose->nodeWorld[parent]);
+                        const var axis = math::rotate(math::conjugate(parentRot), math::vec3{1, 0, 0});
+                        n.r = math::normalize(math::angle_axis(pitch * share * p.aimWeight, axis) * n.r);
+                    }
+
+                const math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
+                pose->nodeWorld[i] = parent < 0 ? local : pose->nodeWorld[size_t(parent)] * local;
+            }
+        });
+}
 
 void update_player(Engine& engine, SplatGame& game, float deltaTime)
 {
@@ -65,31 +132,36 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
 
             if (engine.input().is_mouse_captured())
             {
-                float angle = engine.input().mouse_delta().x;
-                angle += engine.actions().axis2(engine.actions().find("look")).x;
-                _cam.angle -= (angle * 3.14) * deltaTime * _cam.angleSensitivity;
+                var look = math::normalize(engine.input().mouse_delta()) +
+                    engine.actions().axis2(engine.actions().find("look"));
 
-                float yV = engine.input().mouse_delta().y;
-                yV += engine.actions().axis2(engine.actions().find("look")).y;
-                _cam.yValue += (yV * _cam.ySensitivity) * deltaTime;
-                _cam.yValue = std::clamp(_cam.yValue, 0.f, 1.f);
+                // make sure look isnt nan
+                look = math::vec2{std::isnan(look.x) ? 0.f : look.x, std::isnan(look.y) ? 0.f : look.y};
+
+                const float turn = _cam.sensitivity * deltaTime;
+                const float pitchRange = math::radians(_cam.pitchDown - _cam.pitchUp);
+
+                _cam.angle -= look.x * turn;
+                _cam.yValue = std::clamp(_cam.yValue + look.y * turn / pitchRange, 0.f, 1.f);
             }
 
             var playerEntity = engine.world().view<Player>().first();
             var playerPosition = engine.world().get<scene::Transform>(playerEntity).position;
+            var pivot = playerPosition + math::vec3{0, _cam.pivotHeight, 0};
 
-            var offset = math::vec3{};
+            const float t = _cam.yValue;
+            const float pitch = math::radians(math::lerp(_cam.pitchUp, _cam.pitchDown, t));
+            const float dist = t < 0.5f ? math::lerp(_cam.distanceUp, _cam.distanceLevel, t * 2.f)
+                                        : math::lerp(_cam.distanceLevel, _cam.distanceDown, t * 2.f - 1.f);
 
-            offset.x = std::sin(_cam.angle);
-            offset.z = std::cos(_cam.angle);
+            var dir = math::vec3{-std::sin(_cam.angle) * std::cos(pitch), -std::sin(pitch),
+                                 -std::cos(_cam.angle) * std::cos(pitch)};
+            wt.rotation = math::look_rotation(dir, math::vec3{0, 1, 0});
 
-            offset *= math::lerp(_cam.centerRadius, _cam.edgeRadius, math::abs(_cam.yValue - 0.5f) * 2);
-
-            offset.y += (_cam.yValue * _cam.yScale);
-
-            offset += math::vec3{0, _cam.yValue, 0};
-            wt.position = playerPosition + offset;
-            wt.look_at( playerPosition + math::vec3{0, _cam.yLookOffset, 0} );
+            // slide along camera up so the pivot sits at screenOffsetY, aim stays the same
+            const float fov = engine.world().get<graphics::Camera>(e).fov;
+            const float lift = -_cam.screenOffsetY * dist * std::tan(math::radians(fov) * 0.5f);
+            wt.position = pivot - dir * dist + wt.up() * lift;
     });
 
     // basic player controller
@@ -162,28 +234,43 @@ void update_player_movement(Engine& engine, float dt)
                 speed *= 0.5f;
 
             var move = math::vec3{};
-            if (hasControl) {
-                var camForward = w.get<scene::Transform>(cameraEntity).forward();
+            var camForward = -wt.forward();
+            math::vec2 moveAxis{};
+            if (hasControl)
+            {
+                camForward = -w.get<scene::Transform>(cameraEntity).forward();
                 camForward.y = 0;
                 camForward = math::normalize(camForward);
-                wt.rotation = math::look_rotation(camForward, math::vec3{0, 1, 0});
+                const var camRight =
+                    math::rotate(math::look_rotation(camForward, math::vec3{0, 1, 0}), math::vec3{1, 0, 0});
 
-                const var moveAxis = engine.actions().axis2(engine.actions().find("move"));
-                move = wt.forward() * moveAxis.y + -wt.right() * moveAxis.x;
+                moveAxis = engine.actions().axis2(engine.actions().find("move"));
+                move = camForward * moveAxis.y + camRight * moveAxis.x;
                 if (math::dot(move, move) > 1.0f)
                     move = math::normalize(move); // only clamp, so half-tilted sticks stay half speed
-
-                p.moveInput = moveAxis;
             }
 
-            if (false)
-            {
-                // movement debugging
-                move = wt.forward();
-                p.moveInput = {0, 1};
+            p.strafeTimer = p.shooting ? p.strafeLinger : std::max(0.f, p.strafeTimer - dt);
+            p.strafing = hasControl && (p.shooting || p.strafeTimer > 0.f);
 
-                if (wt.position.z > 20)
-                    wt.position.z = -20;
+            // model faces +Z, look_rotation aims -Z, so flip
+            var turn_to = [&](math::vec3 dir, float sharpness)
+            {
+                const var target = math::look_rotation(-dir, math::vec3{0, 1, 0});
+                wt.rotation = math::slerp(wt.rotation, target, 1.f - std::exp(-sharpness * dt));
+            };
+
+            const float moveAmount = math::length(move);
+            if (p.strafing)
+            {
+                turn_to(camForward, p.strafeTurnSharpness);
+                p.moveInput = moveAxis;
+            }
+            else
+            {
+                if (moveAmount > 0.05f)
+                    turn_to(move / moveAmount, p.turnSharpness);
+                p.moveInput = {0, moveAmount}; // body faces travel, so it's always a forward gait
             }
 
             if (cc.grounded)
@@ -216,11 +303,12 @@ void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p) {
     var shootBone = scene::find_node(engine.models(), model.model, "weapon");
     var boneTransform = scene::node_world_matrix(engine.world(), engine.models(), player.model, shootBone);
 
-    var boneRot = math::rotation(boneTransform);
     var bonePos = math::position(boneTransform);
 
-    var fwd = math::rotate(boneRot, math::vec3{-1, 0, 0});
-    var playerForward = math::normalize(fwd);
+    const var aim = camera_aim(engine, p, aimRange);
+    var playerForward = aim.target - bonePos;
+    // target right on the muzzle (hugging a wall) would flip the direction
+    playerForward = math::length(playerForward) > 2.f ? math::normalize(playerForward) : aim.dir;
 
     var shootPos = bonePos + playerForward * 2.f;
     var shootVel = playerForward * particleSpeed;

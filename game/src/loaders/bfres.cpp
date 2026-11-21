@@ -848,6 +848,21 @@ BfresFile::FMAT load_material(filesys::ByteReader& r)
         mat.shadowParameters.push_back(param);
     }
 
+        if (materialStructureOffset)
+    {
+        const size_t back = r.position();
+        r.seek(materialStructureOffset);
+        mat.renderState.flags = r.read<u32>();
+        mat.renderState.polygonControl = r.read<u32>();
+        mat.renderState.depthControl = r.read<u32>();
+        mat.renderState.alphaControl = r.read<u32>();
+        mat.renderState.alphaRef = std::bit_cast<float>(r.read<u32>());
+        mat.renderState.colorControl = r.read<u32>();
+        mat.renderState.blendTarget = r.read<u32>();
+        mat.renderState.blendControl = r.read<u32>();
+        r.seek(back);
+    }
+
     return mat;
 }
 
@@ -1242,6 +1257,17 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
             if (std::from_chars(value.data(), value.data() + value.size(), v).ec == std::errc{})
                 m.params[name] = v;
         }
+
+        const auto& rs = material.renderState;
+        const u32 mode = rs.flags & 3; // 1 opaque, 2 alpha mask, 3 translucent
+        m.state.blend = mode == 3 || (rs.colorControl & 0x100) != 0;
+        m.state.depthWrite = (rs.depthControl & 0x4) != 0;
+        m.state.cullBack = (rs.polygonControl & 0x2) != 0;
+        m.params["alpha_test"] = int((rs.alphaControl & 0x8) != 0);
+
+        for (const auto& p : material.renderParams)
+            if (p.name == "gsys_pass" && !p.strings.empty() && p.strings[0] == "seal")
+                m.state.decal = true;
 
         data.materials.push_back(std::move(m));
     }

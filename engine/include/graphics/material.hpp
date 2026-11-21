@@ -41,6 +41,7 @@ namespace graphics
     {
         bool blend = false, depthWrite = true, cullBack = true;
         bool wireframe = false;
+        bool decal = false;
     };
 
     struct Material

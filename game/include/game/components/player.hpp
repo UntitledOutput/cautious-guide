@@ -18,6 +18,18 @@ struct Player
     bool wasGrounded = true;
     std::string weaponClass = "Nrml"; // clip suffix: Nrml, Chrg, Rllr, Glng, BBll
 
+    bool strafing = false;
+    float strafeTimer = 0.f;
+    float strafeLinger = 0.3f; // keep facing the reticle briefly after letting go of shoot
+    float turnSharpness = 10.f;
+    float strafeTurnSharpness = 30.f;
+
+    float aimWeight = 0.f;
+    float aimBlendSpeed = 10.f;
+    float aimShoulderHeight = 9.f; // where aim pitch is measured from
+    float aimPitchBias = 0.f; // degrees, cancels pitch already baked into the clips
+    std::vector<std::pair<std::string, float>> aimBones = {{"spine1", 0.5f}, {"spine2", 0.3f}, {"neck", 0.2f}};
+
     ecs::Entity weapon;
     ecs::Entity model;
 };
@@ -30,6 +42,7 @@ namespace PlayerAnim
 
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass = "Nrml");
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
+void apply_player_aim(Engine& engine, float dt);
 
 struct Weapon 
 {
@@ -38,6 +51,8 @@ struct Weapon
     float inkPaintSize = 2.0f;
     float shootCooldown = 0.1f;
     int shootCount = 3;
+
+    float aimRange = 200.f;
 
     ecs::Entity paintEmitter;
 
@@ -53,17 +68,20 @@ void update_player_movement(Engine& engine, float dt); // fixed tick
 
 struct PlayerCamera
 {
-    float angle;
-    float yValue = 0.75f;
+    float angle = 0.f;
+    float yValue = 0.5f;
 
-    float centerRadius = 5.f;
-    float edgeRadius = 4.f;
+    float pitchUp = -40.f;
+    float pitchDown = 70.f; 
 
-    float yLookOffset = 1.f;
-    float yScale = 1.f;
+    float distanceUp = 20.f;
+    float distanceLevel = 30.f;
+    float distanceDown = 20.f;
 
-    float angleSensitivity = 0.05f;
-    float ySensitivity = 0.2f;
+    float pivotHeight = 10.f; 
+    float screenOffsetY = -0.3f; 
+
+    float sensitivity = 0.5f;
 
     ecs::Entity player = ecs::null_entity;
 };

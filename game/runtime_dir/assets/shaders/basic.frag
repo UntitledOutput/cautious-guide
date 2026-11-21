@@ -16,6 +16,7 @@ layout(std140) uniform Camera
 // names match the Gambit_UBER material params / shader options, so the resolver can copy them straight from the bfres
 layout(std140) uniform Material
 {
+    vec4 paintColor0;
     vec4 paintColor1;
     vec4 paintColor2;
     vec4 paintColor3;
@@ -230,7 +231,7 @@ void main()
         float w = fwidth(p.x);
         ink = smoothstep(INK_THRESHOLD - w, INK_THRESHOLD + w, p.x);
 
-        vec4 colors[4] = vec4[4](vec4(0.8), paintColor1, paintColor2, paintColor3);
+        vec4 colors[4] = vec4[4](paintColor0, paintColor1, paintColor2, paintColor3);
         vec3 inkColor = colors[int(p.y)].rgb;
 
         N = normalize(mix(N, ink_normal(Ngeo, vWorldPos, vUV1), ink));

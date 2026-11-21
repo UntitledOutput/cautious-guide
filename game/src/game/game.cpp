@@ -93,6 +93,9 @@ void SplatGame::on_init(Engine& engine)
             if (md.textures.contains("_n0"))
                 r.set_material_param(h, "enable_normal_map", 1);
 
+            r.set_material_render_params(h, md.state);
+            r.set_material_param(h, "alpha_test", md.state.blend ? 0 : 1);
+
             // bfres params/options override the defaults
             for (const auto& [name, value] : md.params)
                 std::visit([&](const auto& v) { r.set_material_param(h, name, v); }, value);

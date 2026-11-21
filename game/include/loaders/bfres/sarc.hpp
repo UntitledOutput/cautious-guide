@@ -235,12 +235,20 @@ struct BfresFile
             uint value;
         };
 
+        struct FMATRenderState
+        {
+            u32 flags = 1, polygonControl = 0, depthControl = 0x36, alphaControl = 0;
+            float alphaRef = 0.5f;
+            u32 colorControl = 0, blendTarget = 0, blendControl = 0;
+        };
+
+
         std::string name;
         std::vector<FMATRenderParameter> renderParams;
         std::vector<FMATTextureSelector> textureSelectors;
         std::vector<FMATTextureAttributeSelector> textureAttributeSelectors;
         std::vector<FMATMaterialParameter> materialParameters;
-
+        FMATRenderState renderState;
         FMATShaderControl shaderControl;
         std::vector<FMATShadowParameter> shadowParameters;
     };
