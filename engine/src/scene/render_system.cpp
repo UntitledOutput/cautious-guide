@@ -115,6 +115,18 @@ namespace
             }
         }
     }
+
+    void blend_layer(std::vector<NodeTRS>& base, const std::vector<NodeTRS>& layer, const LayerMask& mask, float weight)
+    {
+        for (size_t i = 0; i < base.size(); ++i)
+        {
+            if (!mask.includedBones.empty() && !mask.includedBones.contains(u32(i)))
+                continue;
+            base[i].t = math::lerp(base[i].t, layer[i].t, weight);
+            base[i].s = math::lerp(base[i].s, layer[i].s, weight);
+            base[i].r = math::normalize(math::slerp(base[i].r, layer[i].r, weight));
+        }
+    }
 } // namespace
 
 namespace scene
@@ -143,8 +155,10 @@ namespace scene
         return e;
     }
 
-        void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
+    void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
     {
+
+        std::vector<NodeTRS> scratch;
         world.view<Animator, Pose, ModelRenderer>().each(
             [&](ecs::Entity, Animator& a, Pose& pose, ModelRenderer& renderer)
             {
@@ -161,39 +175,68 @@ namespace scene
                 for (auto& layer : a.layers)
                 {
                     auto& h = layer.handler;
-                    if (!layer.enabled || !h.currentAnimation.valid())
-                        continue;
 
-                    // start a transition: end-of-clip, or a queued trigger from this state
+                    if (layer.weightFadeTime > 0.0f)
+                    {
+                        const float rate = step / layer.weightFadeTime;
+                        layer.weight += std::clamp(layer.targetWeight - layer.weight, -rate, rate);
+                    }
+                    else
+                        layer.weight = layer.targetWeight;
+
+                    if (!layer.enabled || !h.currentAnimation.valid())
+                    {
+                        layer.queuedTriggers.clear();
+                        continue;
+                    }
+
                     if (!h.transitioning())
                     {
                         const auto& clip = h.currentAnimation.get(models);
                         const bool finished =
                             clip.duration > 0.0f && h.animationTime + step * h.animationSpeed >= clip.duration;
 
-                        for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                        var from_here = [&](const AnimationTransition& t)
                         {
-                            const auto& t = layer.transitions[ti];
-                            if (t.sourceName != clip.name)
-                                continue;
+                            return t.sourceName == clip.name || (t.sourceName == "*" && t.destinationName != clip.name);
+                        };
 
-                            const bool fire = t.trigger.empty()
-                                ? finished
-                                : std::find(layer.queuedTriggers.begin(), layer.queuedTriggers.end(), t.trigger) !=
-                                    layer.queuedTriggers.end();
-                            if (!fire)
-                                continue;
+                        int chosen = -1;
+                        for (auto trig = layer.queuedTriggers.rbegin();
+                             trig != layer.queuedTriggers.rend() && chosen < 0; ++trig)
+                            for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                                if (layer.transitions[ti].trigger == *trig && from_here(layer.transitions[ti]))
+                                {
+                                    chosen = int(ti);
+                                    break;
+                                }
 
+                        if (chosen < 0 && finished)
+                            for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                            {
+                                const auto& t = layer.transitions[ti];
+                                if (t.trigger.empty() && t.sourceName == clip.name)
+                                {
+                                    chosen = int(ti);
+                                    break;
+                                }
+                            }
+
+                        if (chosen >= 0)
+                        {
+                            const auto& t = layer.transitions[size_t(chosen)];
                             const AnimationRef dest =
                                 AnimationRef::from_name(h.currentAnimation.model, t.destinationName, models);
                             if (dest.valid())
                             {
-                                h.queue_transition(int(ti), dest);
-                                break;
+                                h.queue_transition(chosen, dest);
+                                const float nextDuration = dest.get(models).duration;
+                                if (t.syncTime && clip.duration > 0.0f && nextDuration > 0.0f)
+                                    h.nextAnimationTime =
+                                        std::fmod(h.animationTime / clip.duration, 1.0f) * nextDuration;
                             }
                         }
 
-                        // triggers that didn't match anything get dropped so they can't fire late
                         layer.queuedTriggers.clear();
                     }
 
@@ -213,12 +256,18 @@ namespace scene
                             fade = t.duration > 0.0f ? std::clamp(h.transitionTime / t.duration, 0.0f, 1.0f) : 1.0f;
                     }
 
-                    const bool additive = layer.layerMask.type == LayerMask::Additive;
-                    apply_clip(h.currentAnimation.get(models), h.animationTime, layer.layerMask,
-                               additive ? 1.0f - fade : 1.0f, pose.local);
+                    if (layer.weight <= 0.0f)
+                        continue;
 
+                    // evaluate the layer on its own, then blend it in by weight
+                    const bool additive = layer.layerMask.type == LayerMask::Additive;
+                    scratch = pose.local;
+                    apply_clip(h.currentAnimation.get(models), h.animationTime, layer.layerMask,
+                               additive ? 1.0f - fade : 1.0f, scratch);
                     if (h.transitioning())
-                        apply_clip(h.nextAnimation.get(models), h.nextAnimationTime, layer.layerMask, fade, pose.local);
+                        apply_clip(h.nextAnimation.get(models), h.nextAnimationTime, layer.layerMask, fade, scratch);
+
+                    blend_layer(pose.local, scratch, layer.layerMask, layer.weight);
                 }
 
                 pose.nodeWorld.resize(pose.local.size());
@@ -248,6 +297,40 @@ void LayerMask::set_mask(graphics::ModelHandle handle, Engine& engine, std::span
             }
         }
     }
+}
+
+void LayerMask::set_mask_hierarchy(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> roots,
+                                   std::span<const std::string> excluded)
+{
+    const auto& nodes = engine.models().get(handle).nodes;
+    var listed = [](std::span<const std::string> names, const std::string& n)
+    { return std::find(names.begin(), names.end(), n) != names.end(); };
+    std::vector<bool> in(nodes.size(), false);
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        const int parent = nodes[i].parent;
+        in[i] =
+            !listed(excluded, nodes[i].name) && (listed(roots, nodes[i].name) || (parent >= 0 && in[size_t(parent)]));
+        if (in[i])
+            includedBones.insert(u32(i));
+    }
+}
+
+const std::string& AnimationLayer::target_clip(const graphics::ModelCache& models) const
+{
+    static const std::string none;
+    const AnimationRef& ref = handler.transitioning() ? handler.nextAnimation : handler.currentAnimation;
+    return ref.valid() ? ref.get(models).name : none;
+}
+
+bool AnimationLayer::busy(const graphics::ModelCache& models) const
+{
+    const AnimationRef& ref = handler.transitioning() ? handler.nextAnimation : handler.currentAnimation;
+    if (!ref.valid())
+        return false;
+    const auto& clip = ref.get(models);
+    const float t = handler.transitioning() ? handler.nextAnimationTime : handler.animationTime;
+    return !clip.loop && t < clip.duration;
 }
 
 const graphics::AnimationData& AnimationRef::get(const graphics::ModelCache& cache) const

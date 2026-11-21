@@ -28,7 +28,7 @@ using sbyte = char;
 #define ret(v) const { return v; }
 
 #define throw_error(msg) throw std::runtime_error(msg)
-#define has(e, f) ((e & f) == f)
+#define Fhas(e, f) ((e & f) == f)
 
 #define class_def(n, ...) \
 public: \
