@@ -69,8 +69,16 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
         {
             var& weapon = engine.world().get<Weapon>(p.weapon);
 
-            if (engine.input().mouse_down(1))
+            const bool shootHeld = engine.actions().down(engine.actions().find("shoot"));
+            if (shootHeld || true)
                 weapon.shoot(engine, game, e);
+
+            const bool swimHeld = engine.actions().down(engine.actions().find("swim"));
+            if (swimHeld != p.swimming)
+            {
+                p.swimming = swimHeld;
+                trigger_animation(engine.world(), p.model, PlayerAnim::Body, swimHeld ? "swim" : "unswim");
+            }
         });
 }
 
@@ -144,5 +152,51 @@ void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p) {
     particleSys.drag = 0.0f;
     particleSys.lifetimeLoss = 1.0f;
     game.particles->emit(particleSys, shootPos, shootVel, spread, shootCount, color);
+    trigger_animation(engine.world(), player.model, PlayerAnim::Gun, "shoot");
+}
 
+void setup_player_animator(Engine& engine, ecs::Entity model)
+{
+    var& w = engine.world();
+    const var handle = w.get<ModelRenderer>(model).model;
+    const var& models = engine.models();
+
+    w.add<Pose>(model);
+    var& animator = w.add<Animator>(model);
+
+    var transition = [](std::string from, std::string to, std::string trigger, TransitionType type, float duration)
+    {
+        AnimationTransition t;
+        t.sourceName = std::move(from);
+        t.destinationName = std::move(to);
+        t.trigger = std::move(trigger);
+        t.type = type;
+        t.duration = duration;
+        return t;
+    };
+
+    AnimationLayer body;
+    body.handler.currentAnimation = AnimationRef::from_name(handle, "Idle", models);
+    body.transitions = {
+        transition("Idle", "ToSwim", "swim", PlayThenChange, 0.05f),
+        transition("ToSwim", "FromSwim", "unswim", PlayThenChange, 0.05f),
+        transition("FromSwim", "ToSwim", "swim", PlayThenChange, 0.05f),
+        transition("FromSwim", "Idle", "", Instant, 0.0f),
+    };
+    
+    AnimationLayer gun;
+    gun.layerMask.set_mask(handle, engine, std::array<std::string, 1>{"Nose"});
+    gun.handler.currentAnimation = AnimationRef::from_name(handle, "Idle", models);
+    gun.transitions = {
+        transition("Idle", "Shoot", "shoot", Instant, 0.0f),
+        transition("Shoot", "Idle", "", Instant, 0.0f),
+    };
+
+    animator.layers = {std::move(body), std::move(gun)};
+}
+
+void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger)
+{
+    if (var* anim = w.try_get<Animator>(model); anim && layer < anim->layers.size())
+        anim->layers[layer].queuedTriggers.push_back(std::move(trigger));
 }

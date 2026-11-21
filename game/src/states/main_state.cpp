@@ -34,7 +34,7 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     GameState::on_enter(game, engine);
 
     var splatGame = dynamic_cast<SplatGame*>(&game);
-    splatGame->load_new_state(std::make_unique<MatchScene>());
+    splatGame->load_new_state(std::make_unique<DebugState>());
 }
 
 void BootState::on_exit(GameCtrl& game, Engine& engine)
@@ -163,6 +163,7 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     scene::attach(engine.world(), playerModel, playerEntity);
     player.model = playerModel;
     playerMdl = playerModel;
+    setup_player_animator(engine, playerModel);
 
     give_player_weapon(game_, engine, playerEntity);
 
@@ -253,6 +254,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
 
     free_cam(engine, delta);
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
+    scene::run_animators(engine.world(), engine.models(), delta);
     graphics::update_camera(engine);
 }
 
@@ -334,6 +336,7 @@ void DebugState::on_enter(GameCtrl& game, Engine& engine)
     scene::attach(engine.world(), playerModel, playerEntity);
     player.model = playerModel;
     playerMdl = playerModel;
+    setup_player_animator(engine, playerModel);
 
     give_player_weapon(game_, engine, playerEntity);
 
@@ -376,6 +379,7 @@ void DebugState::on_update(GameCtrl& game, Engine& engine, float delta)
 
     free_cam(engine, delta);
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
+    scene::run_animators(engine.world(), engine.models(), delta);
     graphics::update_camera(engine);
 }
 

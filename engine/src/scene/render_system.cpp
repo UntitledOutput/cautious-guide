@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "engine.hpp"
 #include "core/components/transform.hpp"
 
 namespace
@@ -41,6 +42,78 @@ namespace
             return {q.x, q.y, q.z, q.w};
         }
         return a + (b - a) * u;
+
+
+    }
+
+
+    float advance(float t, float dt, const graphics::AnimationData& clip)
+    {
+        if (clip.duration <= 0.0f)
+            return 0.0f;
+        t += dt;
+        if (clip.loop)
+        {
+            t = std::fmod(t, clip.duration);
+            if (t < 0.0f)
+                t += clip.duration;
+        }
+        else
+            t = std::clamp(t, 0.0f, clip.duration);
+        return t;
+    }
+
+    void apply_clip(const graphics::AnimationData& clip, float time, const LayerMask& mask, float weight,
+                    std::vector<NodeTRS>& local)
+    {
+        const bool additive = mask.type == LayerMask::Additive;
+        for (const auto& c : clip.channels)
+        {
+            if (c.times.empty() || c.node >= local.size())
+                continue;
+            if (!mask.includedBones.empty() && !mask.includedBones.contains(c.node))
+                continue;
+
+            const math::vec4 v = sample(c, time);
+            auto& n = local[c.node];
+
+            if (additive)
+            {
+                const math::vec4 ref = sample(c, c.times.front());
+                switch (c.path)
+                {
+                    case graphics::AnimPath::Translation:
+                        n.t = n.t + math::vec3{v.x - ref.x, v.y - ref.y, v.z - ref.z} * weight;
+                        break;
+                    case graphics::AnimPath::Scale:
+                        n.s = {n.s.x * std::lerp(1.0f, v.x / ref.x, weight),
+                               n.s.y * std::lerp(1.0f, v.y / ref.y, weight),
+                               n.s.z * std::lerp(1.0f, v.z / ref.z, weight)};
+                        break;
+                    case graphics::AnimPath::Rotation:
+                        {
+                            const math::quat delta = math::conjugate(math::quat{ref.x, ref.y, ref.z, ref.w}) *
+                                math::quat{v.x, v.y, v.z, v.w};
+                            n.r = math::normalize(n.r * math::slerp(math::quat::identity(), delta, weight));
+                            break;
+                        }
+                }
+                continue;
+            }
+
+            switch (c.path)
+            {
+                case graphics::AnimPath::Translation:
+                    n.t = math::lerp(n.t, {v.x, v.y, v.z}, weight);
+                    break;
+                case graphics::AnimPath::Scale:
+                    n.s = math::lerp(n.s, {v.x, v.y, v.z}, weight);
+                    break;
+                case graphics::AnimPath::Rotation:
+                    n.r = math::normalize(math::slerp(n.r, math::normalize(math::quat{v.x, v.y, v.z, v.w}), weight));
+                    break;
+            }
+        }
     }
 } // namespace
 
@@ -70,52 +143,82 @@ namespace scene
         return e;
     }
 
-    void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
+        void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
     {
-        world.view<Animator, Pose>().each(
-            [&](ecs::Entity, Animator& a, Pose& pose)
+        world.view<Animator, Pose, ModelRenderer>().each(
+            [&](ecs::Entity, Animator& a, Pose& pose, ModelRenderer& renderer)
             {
-                if (a.animationModel == graphics::invalid_model)
+                if (renderer.model == graphics::invalid_model)
                     return;
-                const auto& asset = models.get(a.animationModel);
-                if (a.clip >= asset.animations.size())
-                    return;
-                const auto& clip = asset.animations[a.clip];
 
-                if (a.playing && clip.duration > 0.0f)
-                {
-                    a.time += dt * a.speed;
-                    if (a.loop)
-                    {
-                        a.time = std::fmod(a.time, clip.duration);
-                        if (a.time < 0.0f)
-                            a.time += clip.duration;
-                    }
-                    else
-                        a.time = std::clamp(a.time, 0.0f, clip.duration);
-                }
-
-                // reset to rest pose so untargeted nodes stay put
+                const auto& asset = models.get(renderer.model);
                 pose.local.resize(asset.nodes.size());
                 for (size_t i = 0; i < asset.nodes.size(); ++i)
                     pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale};
 
-                for (const auto& c : clip.channels)
+                const float step = a.playing ? dt : 0.0f;
+
+                for (auto& layer : a.layers)
                 {
-                    const math::vec4 v = sample(c, a.time);
-                    auto& n = pose.local[c.node];
-                    switch (c.path)
+                    auto& h = layer.handler;
+                    if (!layer.enabled || !h.currentAnimation.valid())
+                        continue;
+
+                    // start a transition: end-of-clip, or a queued trigger from this state
+                    if (!h.transitioning())
                     {
-                        case graphics::AnimPath::Translation:
-                            n.t = {v.x, v.y, v.z};
-                            break;
-                        case graphics::AnimPath::Scale:
-                            n.s = {v.x, v.y, v.z};
-                            break;
-                        case graphics::AnimPath::Rotation:
-                            n.r = math::normalize(math::quat{v.x, v.y, v.z, v.w});
-                            break;
+                        const auto& clip = h.currentAnimation.get(models);
+                        const bool finished =
+                            clip.duration > 0.0f && h.animationTime + step * h.animationSpeed >= clip.duration;
+
+                        for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                        {
+                            const auto& t = layer.transitions[ti];
+                            if (t.sourceName != clip.name)
+                                continue;
+
+                            const bool fire = t.trigger.empty()
+                                ? t.type == PlayThenChange && finished
+                                : std::find(layer.queuedTriggers.begin(), layer.queuedTriggers.end(), t.trigger) !=
+                                    layer.queuedTriggers.end();
+                            if (!fire)
+                                continue;
+
+                            const AnimationRef dest =
+                                AnimationRef::from_name(h.currentAnimation.model, t.destinationName, models);
+                            if (dest.valid())
+                            {
+                                h.queue_transition(int(ti), dest);
+                                break;
+                            }
+                        }
+
+                        // triggers that didn't match anything get dropped so they can't fire late
+                        layer.queuedTriggers.clear();
                     }
+
+                    h.animationTime = advance(h.animationTime, step * h.animationSpeed, h.currentAnimation.get(models));
+
+                    float fade = 0.0f;
+                    if (h.transitioning())
+                    {
+                        const auto& t = layer.transitions[size_t(h.currentTransition)];
+                        h.nextAnimationTime =
+                            advance(h.nextAnimationTime, step * t.destinationSpeed, h.nextAnimation.get(models));
+                        h.transitionTime += step;
+
+                        if (t.type == Instant || h.transitionTime >= t.duration)
+                            h.complete_transition(t);
+                        else
+                            fade = t.duration > 0.0f ? std::clamp(h.transitionTime / t.duration, 0.0f, 1.0f) : 1.0f;
+                    }
+
+                    const bool additive = layer.layerMask.type == LayerMask::Additive;
+                    apply_clip(h.currentAnimation.get(models), h.animationTime, layer.layerMask,
+                               additive ? 1.0f - fade : 1.0f, pose.local);
+
+                    if (h.transitioning())
+                        apply_clip(h.nextAnimation.get(models), h.nextAnimationTime, layer.layerMask, fade, pose.local);
                 }
 
                 pose.nodeWorld.resize(pose.local.size());
@@ -127,4 +230,55 @@ namespace scene
                     pose.nodeWorld[i] = parent < 0 ? local : pose.nodeWorld[size_t(parent)] * local;
                 }
             });
-    }}
+    }
+} // namespace scene
+
+
+void LayerMask::set_mask(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> boneNames)
+{
+    const auto& model = engine.models().get(handle);
+    for (const auto& name : boneNames)
+    {
+        for (u32 i = 0; i < model.nodes.size(); ++i)
+        {
+            if (model.nodes[i].name == name)
+            {
+                includedBones.insert(i);
+                break;
+            }
+        }
+    }
+}
+
+const graphics::AnimationData& AnimationRef::get(const graphics::ModelCache& cache) const
+{
+    return cache.get(model).animations[index];
+}
+
+AnimationRef AnimationRef::from_name(graphics::ModelHandle model, std::string_view name,
+                                     const graphics::ModelCache& cache)
+{
+    const auto& anims = cache.get(model).animations;
+    for (u32 i = 0; i < anims.size(); ++i)
+        if (anims[i].name == name)
+            return {model, i};
+    return {};
+}
+
+void AnimationHandler::complete_transition(const AnimationTransition& t)
+{
+    currentAnimation = nextAnimation;
+    animationTime = nextAnimationTime;
+    animationSpeed = t.destinationSpeed;
+    currentTransition = -1;
+    nextAnimation = {};
+}
+void AnimationHandler::queue_transition(int transitionIndex, AnimationRef destClip)
+{
+
+
+    currentTransition = transitionIndex;
+    nextAnimation = destClip;
+    transitionTime = 0.0f;
+    nextAnimationTime = 0.0f;
+}

@@ -34,42 +34,84 @@ struct LayerMask
         Additive
     };
 
-    std::unordered_set<std::string> includedBones;
-    LayerMaskType type;
+    std::unordered_set<u32> includedBones;
+    LayerMaskType type = Override;
+
+    void set_mask(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> boneNames);
 };
+
+enum TransitionType
+{
+    PlayThenChange = 0,
+    Instant,
+};
+
+struct AnimationTransition
+{
+    std::string sourceName;
+    std::string destinationName;
+
+    float destinationSpeed = 1.0f;
+    TransitionType type = PlayThenChange;
+    float duration = 0.0f;
+    
+    std::string trigger; // if empty, and the transition type is PlayThenChange, the transition is queued
+};
+
+struct AnimationRef
+{
+    graphics::ModelHandle model;
+    u32 index;
+
+    bool valid() const { return model != graphics::invalid_model; }
+    const graphics::AnimationData& get(const graphics::ModelCache& cache) const;
+    static AnimationRef from_name(graphics::ModelHandle model, std::string_view name,
+                                  const graphics::ModelCache& cache);
+
+};
+
+
+
 
 struct AnimationHandler
 {
-    enum TransitionType
-    {
-        PlayThenChange = 0,
-        Lerp,
-        Instant,
-    };
+    constexpr static AnimationRef invalid_ref = AnimationRef{graphics::invalid_model, 0};
 
     // current clip
-    graphics::AnimationData& currentAnimation;
-    float normalizedAnimationTime;
+    AnimationRef currentAnimation = invalid_ref;
+    float animationTime = 0;
+    float animationSpeed = 1.0f;
 
     // transitions
-    TransitionType transition = PlayThenChange;
-    float animationTime;
-    float animationLength;
+    u32 currentTransition = 0;
+    AnimationRef nextAnimation;
+    float transitionTime = -1;
+
+    float nextAnimationTime;
+    float nextAnimationSpeed;
+
+    bool transitioning() ret(currentTransition >= 0) 
+    void queue_transition(int transitionIndex, AnimationRef destClip);
+    void complete_transition(const AnimationTransition& t);
+
 };
+
+
 
 // layer for the animator, specifically for layer masks
 struct AnimationLayer
 {
+    AnimationHandler handler;
     LayerMask layerMask;
+    std::vector<AnimationTransition> transitions;
+
     bool enabled = true;
+    std::vector<std::string> queuedTriggers;
 };
 
 struct Animator
 {
-    graphics::ModelHandle animationModel = graphics::invalid_model;
-    u32 clip = 0;
-    float time = 0.0f;
-    float speed = 1.0f;
-    bool loop = true;
+    std::vector<AnimationLayer> layers;
+
     bool playing = true;
 };

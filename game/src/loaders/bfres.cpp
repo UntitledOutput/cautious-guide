@@ -1368,6 +1368,7 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
     graphics::AnimationData anim{};
     anim.name = fska.name;
     anim.duration = float(fska.frameCount) / anim_fps;
+    anim.loop = fska.loops();
 
     const bool euler = fska.eulerRotation();
     const u32 frameCount = fska.frameCount;

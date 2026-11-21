@@ -11,9 +11,20 @@ struct Player
     float gravity = 80.0f;
     float verticalVelocity = 0.0f;
 
+    bool swimming = false;
+
     ecs::Entity weapon;
     ecs::Entity model;
 };
+
+namespace PlayerAnim
+{
+    constexpr u32 Body = 0;
+    constexpr u32 Gun = 1;
+} // namespace PlayerAnim
+
+void setup_player_animator(Engine& engine, ecs::Entity model);
+void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 
 struct Weapon 
 {
