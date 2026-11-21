@@ -201,7 +201,10 @@ namespace fx
                     return miss();
 
                 const math::vec3 w = hit->barycentric;
-                queries.push_back({paintable, uv[a] * w.x + uv[b] * w.y + uv[c] * w.z, e});
+                const math::vec2 at = uv[a] * w.x + uv[b] * w.y + uv[c] * w.z;
+                if (at.x < 0.0f) // grates, glass: nothing to read
+                    return miss();
+                queries.push_back({paintable, at, e});
                 probe.result.hit = true;
             });
 

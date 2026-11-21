@@ -13,12 +13,16 @@ FilesystemOperator::FilesystemOperator(FilesystemConfiguration&& cfg)
 
 }
 
+void FilesystemOperator::set_local_path(std::string directory)
+{ _cfg.localPath = directory; }
+
 void FilesystemOperator::register_file_operator(std::unique_ptr<FileOperator> operator_)
 {
     file_operators.push_back(std::move(operator_));
 }
 
 std::string filesys::FilesystemOperator::read_file_str(std::string path) { 
+    path = convert_path(path);
     var fs_path = std::filesystem::path(path);
     if (!std::filesystem::exists(fs_path))
         throw_error("file does not exist: " + path);
@@ -34,6 +38,7 @@ std::string filesys::FilesystemOperator::read_file_str(std::string path) {
 }
 
 std::vector<byte> filesys::FilesystemOperator::read_file(std::string path) { 
+        path = convert_path(path);
     std::ifstream file(std::filesystem::path(path), std::ios::binary | std::ios::ate);
     if (!file)
         throw_error("failed to open file: " + path);
@@ -46,6 +51,7 @@ std::vector<byte> filesys::FilesystemOperator::read_file(std::string path) {
 }
 
 void* filesys::FilesystemOperator::read_file_auto(std::string path) {
+    path = convert_path(path);
     auto& _operator = get_file_operator(std::filesystem::path(path).extension().string());
 
     if (_operator.operationType == FileType::String)
@@ -64,6 +70,19 @@ void* FilesystemOperator::process_file(byte* data, int dataSize, std::string ext
     if (_operator.operationType == FileType::String)
         return _operator.onFileString(std::string((char*)data, size_t(dataSize)));
     return _operator.onFileBytes(data, dataSize);
+}
+
+std::string FilesystemOperator::convert_path(std::string p)
+{
+    if (p.empty())
+        return p;
+
+    // If the path starts with "G:/" then it's a relative path, so we prepend the local path
+    if (p.substr(0, 3) == "G:/")
+        p = _cfg.localPath + p.substr(3);
+
+    std::replace(p.begin(), p.end(), '\\', '/');
+    return p;
 }
 
 FileOperator& filesys::FilesystemOperator::get_file_operator(std::string ext)
