@@ -177,6 +177,7 @@ namespace graphics::gl
         rhi::SamplerId create_sampler(const rhi::SamplerDesc& desc) override;
         void destroy(rhi::SamplerId sampler) override;
 
+        bool finishes_shaders_on_draw() const override { return true; }
         u32 shader_slots() const override { return builder->slots(); }
 
         std::string begin_shader(const rhi::ShaderDesc& desc) override { return builder->begin(desc); }
