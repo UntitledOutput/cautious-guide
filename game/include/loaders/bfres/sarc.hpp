@@ -621,8 +621,13 @@ struct SarcFile
 {
     std::string name;
     std::span<const byte> data;
-    std::unique_ptr<BfresFile> bfres;
-    std::unique_ptr<SarcArchive> archive;
+
+    BfresFile* get_bfres() const;
+    const SarcArchive* get_archive() const;
+
+private:
+    mutable std::unique_ptr<BfresFile> bfres;
+    mutable std::unique_ptr<SarcArchive> archive;
 };
 
 struct SarcArchive

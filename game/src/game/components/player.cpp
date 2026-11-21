@@ -69,16 +69,16 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
         {
             var& weapon = engine.world().get<Weapon>(p.weapon);
 
-            const bool shootHeld = engine.actions().down(engine.actions().find("shoot"));
-            if (shootHeld || true)
-                weapon.shoot(engine, game, e);
-
             const bool swimHeld = engine.actions().down(engine.actions().find("swim"));
             if (swimHeld != p.swimming)
             {
                 p.swimming = swimHeld;
                 trigger_animation(engine.world(), p.model, PlayerAnim::Body, swimHeld ? "swim" : "unswim");
             }
+
+            const bool shootHeld = engine.actions().down(engine.actions().find("shoot"));
+            if (shootHeld && !p.swimming)
+                weapon.shoot(engine, game, e);
         });
 }
 
@@ -92,6 +92,18 @@ void update_player_movement(Engine& engine, float dt)
     w.view<scene::Transform, Player, physics::CharacterController>().each(
         [&](ecs::Entity e, scene::Transform& wt, Player& p, physics::CharacterController& cc)
         {
+
+            const var& probe = w.get<fx::PaintProbe>(e);
+            const int team = w.get<InkEmitter>(w.get<Weapon>(p.weapon).paintEmitter).color;
+            const bool inOwnInk = probe.result.team == team;
+            const bool inEnemyInk = probe.result.team >= 0 && !inOwnInk;
+
+            float speed = p.moveSpeed;
+            if (p.swimming)
+                speed *= inOwnInk ? 1.6f : 0.4f;
+            else if (inEnemyInk)
+                speed *= 0.5f;
+
             var move = math::vec3{};
             if (hasControl) {
                 var camForward = w.get<scene::Transform>(cameraEntity).forward();
@@ -119,7 +131,7 @@ void update_player_movement(Engine& engine, float dt)
                 p.verticalVelocity -= p.gravity * dt;
             }
 
-            const math::vec3 vel = move * p.moveSpeed + math::vec3{0, p.verticalVelocity, 0};
+            const math::vec3 vel = move * speed + math::vec3{0, p.verticalVelocity, 0};
             engine.physics().move_character(w, e, vel * dt);
         });
 }
@@ -176,23 +188,12 @@ void setup_player_animator(Engine& engine, ecs::Entity model)
     };
 
     AnimationLayer body;
-    body.handler.currentAnimation = AnimationRef::from_name(handle, "Idle", models);
+    body.handler.currentAnimation = AnimationRef::from_name(handle, "Wait", models);
     body.transitions = {
-        transition("Idle", "ToSwim", "swim", PlayThenChange, 0.05f),
-        transition("ToSwim", "FromSwim", "unswim", PlayThenChange, 0.05f),
-        transition("FromSwim", "ToSwim", "swim", PlayThenChange, 0.05f),
-        transition("FromSwim", "Idle", "", Instant, 0.0f),
-    };
-    
-    AnimationLayer gun;
-    gun.layerMask.set_mask(handle, engine, std::array<std::string, 1>{"Nose"});
-    gun.handler.currentAnimation = AnimationRef::from_name(handle, "Idle", models);
-    gun.transitions = {
-        transition("Idle", "Shoot", "shoot", Instant, 0.0f),
-        transition("Shoot", "Idle", "", Instant, 0.0f),
+
     };
 
-    animator.layers = {std::move(body), std::move(gun)};
+    animator.layers = {std::move(body)};
 }
 
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger)

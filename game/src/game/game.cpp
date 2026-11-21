@@ -68,7 +68,15 @@ void SplatGame::on_init(Engine& engine)
         {fs.read_file_str("assets/shaders/paint_bake.vert"), fs.read_file_str("assets/shaders/paint_bake.frag")});
     paintShaders.splat = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_splat.comp")});
     paintShaders.extend = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_extend.comp")});
+    paintShaders.query = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_query.comp")});
     paint = std::make_unique<fx::PaintMgr>(r, paintShaders);
+
+    paint->resolvePaintable = [&engine](ecs::Entity e) -> fx::PaintableObject*
+    {
+        var& w = engine.world();
+        const Map* m = w.try_get<Map>(e);
+        return m ? w.try_get<fx::PaintableObject>(m->model) : nullptr;
+    };
 
     fx::ParticleShaderContainer particleShaders;
     particleShaders.emit   = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_emit.comp")});

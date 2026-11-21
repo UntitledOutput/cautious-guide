@@ -34,7 +34,7 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     GameState::on_enter(game, engine);
 
     var splatGame = dynamic_cast<SplatGame*>(&game);
-    splatGame->load_new_state(std::make_unique<DebugState>());
+    splatGame->load_new_state(std::make_unique<MatchScene>());
 }
 
 void BootState::on_exit(GameCtrl& game, Engine& engine)
@@ -76,7 +76,7 @@ const SarcFile* get_sarc_file(Engine& engine,std::string path)
     if (splitPath.size() == 3)
     {
         // theres a subfile
-        var& entrySzs = archive->find(splitPath[1])->archive;
+        var entrySzs = archive->find(splitPath[1])->get_archive();
         return entrySzs->find(splitPath[2]);
     } else
     {
@@ -111,28 +111,12 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     player.weapon = weaponEntity;
 }
 
-void MatchScene::on_enter(GameCtrl& game, Engine& engine)
+ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 {
-    GameState::on_enter(game, engine);
-
-    engine.physics().events().clear();
-    engine.input().set_mouse_captured(true);
-
-    var& game_ = dynamic_cast<SplatGame&>(game);
-    var cam = engine.world().create();
-    engine.world().add<graphics::Camera>(cam);
-    engine.world().add<scene::Transform>(cam);
-    var& playerCamera = engine.world().add<PlayerCamera>(cam);
-    playerCamera.centerRadius = 30;
-    playerCamera.edgeRadius = 20;
-    playerCamera.yLookOffset = 10;
-    playerCamera.yScale = 20;
-    playerCamera.angleSensitivity = 0.15f;
-
     var playerEntity = engine.world().create();
     var& playerTransform = engine.world().add<scene::Transform>(playerEntity);
     playerTransform.position.y = 0.1f;
-    //playerTransform.position.z = -15.f;
+    // playerTransform.position.z = -15.f;
 
 
     var& player = engine.world().add<Player>(playerEntity);
@@ -152,12 +136,32 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     cc.snapDistance = 1.5f;
     cc.skin = 0.05f;
     cc.mask = L_Ground;
+    var& probe = engine.world().add<fx::PaintProbe>(playerEntity);
+    probe.offset = {0, 1.0f, 0}; // feet are at the entity origin (capsule offset 7 - halfHeight 4 - radius 3)
+    probe.distance = 2.5f;
+    probe.mask = L_Ground;
 
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("assets/Player.pack"));
 
-    var playerModelHandle = engine.models().load("assets/models/tofu.glb");
+    const SarcFile* entry = archive->find("Model/Player00.szs")->get_archive()->find("Output.bfres");
+    const SarcFile* animEntry = archive->find("Model/Player00_anim.szs")->get_archive()->find("Output.bfres");
+
+    const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
+    var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
+
+    // print all anims
+    std::cout << "animations:" << std::endl;
+    for (const auto& animation : animModel.models[0].animations)
+        std::cout << "\t" << animation.name << std::endl;
+
+    std::cout << "bones" << std::endl;
+    for (const auto& node : animModel.models[0].nodes)
+        std::cout << "\t" << node.name << std::endl;
+    
+    //var playerModelHandle = engine.models().load("assets/models/tofu.glb");
     scene::Transform t{};
-    t.scale = math::vec3{1, 1, 1} * 3.0f;
-    t.rotation = math::from_euler({0, math::radians(180), 0});
+    //t.scale = math::vec3{1, 1, 1} * 3.0f;
+    //t.rotation = math::from_euler({0, math::radians(180), 0});
     var playerModel = scene::spawn_model(engine.world(), playerModelHandle, t);
 
     scene::attach(engine.world(), playerModel, playerEntity);
@@ -166,6 +170,29 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     setup_player_animator(engine, playerModel);
 
     give_player_weapon(game_, engine, playerEntity);
+
+    return playerEntity;
+}
+
+void MatchScene::on_enter(GameCtrl& game, Engine& engine)
+{
+    GameState::on_enter(game, engine);
+
+    engine.physics().events().clear();
+    engine.input().set_mouse_captured(true);
+
+    var& game_ = dynamic_cast<SplatGame&>(game);
+    var cam = engine.world().create();
+    engine.world().add<graphics::Camera>(cam);
+    engine.world().add<scene::Transform>(cam);
+    var& playerCamera = engine.world().add<PlayerCamera>(cam);
+    playerCamera.centerRadius = 30;
+    playerCamera.edgeRadius = 20;
+    playerCamera.yLookOffset = 10;
+    playerCamera.yScale = 20;
+    playerCamera.angleSensitivity = 0.15f;
+
+    setup_player(game_, engine);
 
     // add test area for paint testing
     var map = engine.world().create();
@@ -269,8 +296,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     var& particles = *dynamic_cast<SplatGame&>(game).particles;
     var& game_ = dynamic_cast<SplatGame&>(game);
     particles.flush(engine.world(), engine.physics(), delta);
-    game_.paint->flush(engine.world()); // after: this frame's hits get painted this frame
-
+    game_.paint->flush(engine.world(), engine.physics());
 
         // window 1: top-right immediate debug menu
     debug::updateDebugMenu(engine, delta);
@@ -300,45 +326,7 @@ void DebugState::on_enter(GameCtrl& game, Engine& engine)
     engine.world().get<scene::Transform>(cam).look_at({0, 7.5f, 0});
     engine.world().add<FreeCam>(cam);
 
-
-    var playerEntity = engine.world().create();
-    var& playerTransform = engine.world().add<scene::Transform>(playerEntity);
-    playerTransform.position.y = 0.1f;
-    playerTransform.position.z = -15.f;
-
-
-
-    var& player = engine.world().add<Player>(playerEntity);
-    player.moveSpeed = 25;
-
-    var& c = engine.world().add<physics::Collider>(playerEntity);
-    c.shape = physics::ShapeType::Capsule;
-    c.capsule.radius = 3.f;
-    c.capsule.halfHeight = 4.f;
-    c.offset.y = 7.f;
-    c.layer = L_Player;
-    engine.world().add<physics::RigidBody>(playerEntity);
-    engine.world().add<physics::RigidBody>(playerEntity).type = physics::RigidBody::Type::Kinematic;
-
-    var& cc = engine.world().add<physics::CharacterController>(playerEntity);
-    cc.stepHeight = 1.5f;
-    cc.snapDistance = 1.5f;
-    cc.skin = 0.05f;
-    cc.mask = L_Ground;
-
-
-    var playerModelHandle = engine.models().load("assets/models/tofu.glb");
-    scene::Transform t{};
-    t.scale = math::vec3{1, 1, 1} * 3.0f;
-    t.rotation = math::from_euler({0, math::radians(180), 0});
-    var playerModel = scene::spawn_model(engine.world(), playerModelHandle, t);
-    
-    scene::attach(engine.world(), playerModel, playerEntity);
-    player.model = playerModel;
-    playerMdl = playerModel;
-    setup_player_animator(engine, playerModel);
-
-    give_player_weapon(game_, engine, playerEntity);
+    setup_player(game_, engine);
 
     // add test area for paint testing
     var map = engine.world().create();
@@ -394,7 +382,7 @@ void DebugState::on_render(GameCtrl& game, Engine& engine, float delta)
     var& particles = *dynamic_cast<SplatGame&>(game).particles;
     var& game_ = dynamic_cast<SplatGame&>(game);
     particles.flush(engine.world(), engine.physics(), delta);
-    game_.paint->flush(engine.world());   // after: this frame's hits get painted this frame
+    game_.paint->flush(engine.world(), engine.physics());
 
     debug::updateDebugMenu(engine, delta);
 }

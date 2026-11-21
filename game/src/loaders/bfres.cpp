@@ -361,73 +361,100 @@ std::vector<SarcFile> sarc_read(std::span<const byte> src)
 
 std::vector<byte> yaz0_decompress(std::span<const byte> src)
 {
-    filesys::ByteReader r(src, true);
-    if (!r.magic("Yaz0"))
+    if (src.size() < 16 || std::memcmp(src.data(), "Yaz0", 4) != 0)
         throw_error("not yaz0");
 
-    const u32 size = r.read<u32>();
-    r.skip(8);
+    const u32 size = u32(src[4]) << 24 | u32(src[5]) << 16 | u32(src[6]) << 8 | src[7];
+    std::vector<byte> out(size);
 
-    std::vector<byte> out;
-    out.reserve(size);
+    const byte* in = src.data() + 16;
+    const byte* inEnd = src.data() + src.size();
+    byte* dst = out.data();
+    byte* const dstBegin = dst;
+    byte* const dstEnd = dst + size;
 
-    while (out.size() < size)
+    u32 group = 0, bits = 0;
+    while (dst < dstEnd)
     {
-        const u8 group = r.read<u8>();
-        for (int bit = 7; bit >= 0 && out.size() < size; --bit)
+        if (bits == 0)
         {
-            if (group & (1 << bit))
-            {
-                out.push_back(r.read<u8>());
-                continue;
-            }
-
-            const u8 b1 = r.read<u8>();
-            const u8 b2 = r.read<u8>();
-            const size_t dist = (size_t(b1 & 0x0F) << 8 | b2) + 1;
-            size_t n = b1 >> 4;
-            n = n == 0 ? size_t(r.read<u8>()) + 0x12 : n + 2;
-
-            if (dist > out.size())
-                throw_error("yaz0 back-reference before start");
-
-            // byte by byte on purpose, runs can overlap themselves
-            const size_t from = out.size() - dist;
-            for (size_t i = 0; i < n && out.size() < size; ++i)
-                out.push_back(out[from + i]);
+            if (in >= inEnd)
+                throw_error("yaz0 truncated");
+            group = *in++;
+            bits = 8;
         }
+        --bits;
+
+        if (group & (1u << bits))
+        {
+            if (in >= inEnd)
+                throw_error("yaz0 truncated");
+            *dst++ = *in++;
+            continue;
+        }
+
+        if (inEnd - in < 2)
+            throw_error("yaz0 truncated");
+        const u32 b1 = in[0], b2 = in[1];
+        in += 2;
+        const size_t dist = ((b1 & 0x0F) << 8 | b2) + 1;
+        size_t n = b1 >> 4;
+        if (n == 0)
+        {
+            if (in >= inEnd)
+                throw_error("yaz0 truncated");
+            n = size_t(*in++) + 0x12;
+        }
+        else
+            n += 2;
+
+        if (dist > size_t(dst - dstBegin))
+            throw_error("yaz0 back-reference before start");
+        n = std::min(n, size_t(dstEnd - dst));
+
+        // runs can overlap themselves, so only memcpy when they don't
+        const byte* from = dst - dist;
+        if (dist >= n)
+        {
+            std::memcpy(dst, from, n);
+            dst += n;
+        }
+        else
+            while (n--)
+                *dst++ = *from++;
     }
     return out;
 }
 
-std::unique_ptr<SarcArchive> SARCFileOperator::loadFilePtr(byte* data, int dataSize)
+std::unique_ptr<SarcArchive> load_sarc(std::span<const byte> src)
 {
-    const std::span<const byte> src{data, size_t(dataSize)};
     auto archive = std::make_unique<SarcArchive>();
-
     if (src.size() >= 4 && std::memcmp(src.data(), "Yaz0", 4) == 0)
         archive->storage = yaz0_decompress(src);
     else
         archive->storage.assign(src.begin(), src.end());
-
     archive->files = sarc_read(archive->storage);
-    for (auto& file : archive->files)
-    {
-        var extension = std::filesystem::path(file.name).extension();
-        if (extension == ".bfres")
-        {
-            file.bfres = load_bfres(file.data);
-        }
-        else if (extension == ".szs")
-        {
-            // root back into sarc, recursively
-            file.archive = loadFilePtr(const_cast<byte*>(file.data.data()), file.data.size());
-        }
-    }
-
     return archive;
 }
 
+std::unique_ptr<SarcArchive> SARCFileOperator::loadFilePtr(byte* data, int dataSize)
+{
+    return load_sarc({data, size_t(dataSize)});
+}
+
+BfresFile* SarcFile::get_bfres() const
+{
+    if (!bfres)
+        bfres = load_bfres(data);
+    return bfres.get();
+}
+
+const SarcArchive* SarcFile::get_archive() const
+{
+    if (!archive)
+        archive = load_sarc(data);
+    return archive.get();
+}
 void* SARCFileOperator::onFileBytes(byte* data, int dataSize)
 {
     auto archive = loadFilePtr(data, dataSize);
@@ -1361,7 +1388,42 @@ BfresFile::FSKA load_skeletal_animation(filesys::ByteReader& r)
     return fska;
 }
 
-graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const bfrs::FSKL& skeleton)
+// samples a curve at increasing frames; keeps a cursor instead of binary searching every frame
+struct CurveCursor
+{
+    const bfrs::FSKA::FSKAAnimCurve* c;
+    size_t i = 0;
+
+    float at(float frame)
+    {
+        using Type = bfrs::FSKA::CurveType;
+        if (c->frames.empty())
+            return 0.0f;
+        if (c->curveType == Type::BakedFloat || c->curveType == Type::BakedInt || c->curveType == Type::BakedBool)
+            return sample_curve(*c, frame);
+
+        const size_t per = c->curveType == Type::Cubic ? 4 : c->curveType == Type::Linear ? 2 : 1;
+        const size_t last = c->frames.size() - 1;
+        if (frame <= c->frames.front())
+            return c->keys[0];
+        while (i < last && c->frames[i + 1] <= frame)
+            ++i;
+        if (i >= last)
+            return c->keys[last * per];
+
+        const float span = c->frames[i + 1] - c->frames[i];
+        const float t = span > 0.0f ? (frame - c->frames[i]) / span : 0.0f;
+        const float* k = &c->keys[i * per];
+        if (per == 4)
+            return k[0] + t * (k[1] + t * (k[2] + t * k[3]));
+        if (per == 2)
+            return k[0] + t * k[1];
+        return k[0];
+    }
+};
+
+graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const bfrs::FSKL& skeleton,
+                                                 const std::unordered_map<std::string_view, u32>& boneLookup)
 {
     using graphics::AnimPath;
 
@@ -1375,16 +1437,10 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
 
     for (const auto& boneAnim : fska.bones)
     {
-        u32 node = UINT32_MAX;
-        for (size_t b = 0; b < skeleton.bones.size(); ++b)
-            if (skeleton.bones[b].name == boneAnim.name)
-            {
-                node = u32(b);
-                break;
-            }
-        if (node == UINT32_MAX)
+        auto found = boneLookup.find(boneAnim.name);
+        if (found == boneLookup.end())
             continue;
-
+        const u32 node = found->second;
         const auto& bone = skeleton.bones[node];
 
         // 0..2 scale, 3..6 rotation, 7..9 translation
@@ -1409,18 +1465,6 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
         base[7] = t.x;
         base[8] = t.y;
         base[9] = t.z;
-
-        // base values set the pose even without curves (that's how static poses are stored)
-        bool animScale = hasScale, animRotate = hasRotate, animTranslate = hasTranslate;
-        for (const auto& c : boneAnim.curves)
-        {
-            if (c.target >= 0x04 && c.target <= 0x0C)
-                animScale = true;
-            else if (c.target >= 0x10 && c.target <= 0x18)
-                animTranslate = true;
-            else if (c.target >= 0x20 && c.target <= 0x2C)
-                animRotate = true;
-        }
 
         auto slot = [](u32 target) -> int
         {
@@ -1451,6 +1495,26 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
             }
         };
 
+        // resolve targets once, not every frame
+        std::vector<std::pair<int, CurveCursor>> curves;
+        curves.reserve(boneAnim.curves.size());
+        bool curvedScale = false, curvedRotate = false, curvedTranslate = false;
+        for (const auto& c : boneAnim.curves)
+        {
+            const int i = slot(c.target);
+            if (i < 0)
+                continue;
+            curves.push_back({i, CurveCursor{&c}});
+            curvedScale |= i <= 2;
+            curvedRotate |= i >= 3 && i <= 6;
+            curvedTranslate |= i >= 7;
+        }
+
+        // base values set the pose even without curves (that's how static poses are stored)
+        const bool animScale = hasScale || curvedScale;
+        const bool animRotate = hasRotate || curvedRotate;
+        const bool animTranslate = hasTranslate || curvedTranslate;
+
         graphics::AnimationData::Channel sc, rc, tc;
         sc.node = rc.node = tc.node = node;
         sc.path = AnimPath::Scale;
@@ -1458,34 +1522,40 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
         tc.path = AnimPath::Translation;
         sc.interp = rc.interp = tc.interp = graphics::AnimInterp::Linear;
 
-        const u32 lastFrame = boneAnim.curves.empty() ? 0 : frameCount;
-        for (u32 f = 0; f <= lastFrame; ++f)
-        {
-            float v[10];
-            std::copy(std::begin(base), std::end(base), v);
+        // a channel nothing animates only needs its base value once
+        const u32 sFrames = curvedScale ? frameCount + 1 : 1;
+        const u32 rFrames = curvedRotate ? frameCount + 1 : 1;
+        const u32 tFrames = curvedTranslate ? frameCount + 1 : 1;
+        const u32 lastFrame = std::max({sFrames, rFrames, tFrames});
+        if (animScale)
+            sc.times.reserve(sFrames), sc.values.reserve(sFrames);
+        if (animRotate)
+            rc.times.reserve(rFrames), rc.values.reserve(rFrames);
+        if (animTranslate)
+            tc.times.reserve(tFrames), tc.values.reserve(tFrames);
 
-            for (const auto& c : boneAnim.curves)
-            {
-                const int i = slot(c.target);
-                if (i >= 0)
-                    v[i] = sample_curve(c, float(f));
-            }
+        float v[10];
+        std::copy(std::begin(base), std::end(base), v);
+        for (u32 f = 0; f < lastFrame; ++f)
+        {
+            for (auto& [i, cursor] : curves)
+                v[i] = cursor.at(float(f));
 
             const float time = float(f) / anim_fps;
 
-            if (animScale)
+            if (animScale && f < sFrames)
             {
                 sc.times.push_back(time);
                 sc.values.push_back({v[0], v[1], v[2], 0.0f});
             }
-            if (animRotate)
+            if (animRotate && f < rFrames)
             {
                 const math::quat q =
                     math::normalize(euler ? euler_zyx(v[3], v[4], v[5]) : math::quat{v[3], v[4], v[5], v[6]});
                 rc.times.push_back(time);
                 rc.values.push_back({q.x, q.y, q.z, q.w});
             }
-            if (animTranslate)
+            if (animTranslate && f < tFrames)
             {
                 tc.times.push_back(time);
                 tc.values.push_back({v[7], v[8], v[9], 0.0f});
@@ -1513,8 +1583,8 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
 {
     BfresModel model{};
 
-    var models = baseFile ? baseFile->models : this->models;
-    var textures = baseFile ? baseFile->textures : this->textures;
+    var& models = baseFile ? baseFile->models : this->models;
+    var& textures = baseFile ? baseFile->textures : this->textures;
 
     std::unordered_set<std::string> used;
     for (const auto& m : models)
@@ -1526,6 +1596,11 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
         if (used.count(texture.name))
             model.textures.push_back(parse_texture(texture));
 
+    std::vector<std::unordered_map<std::string_view, u32>> boneLookups(models.size());
+    for (size_t m = 0; m < models.size(); ++m)
+        for (u32 b = 0; b < models[m].skeleton.bones.size(); ++b)
+            boneLookups[m].emplace(models[m].skeleton.bones[b].name, b);
+
     std::vector<std::vector<graphics::AnimationData>> animsPerModel(models.size());
     for (const auto& fska : skeletalAnims)
     {
@@ -1534,12 +1609,7 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
         {
             size_t matches = 0;
             for (const auto& boneAnim : fska.bones)
-                for (const auto& bone : models[m].skeleton.bones)
-                    if (bone.name == boneAnim.name)
-                    {
-                        ++matches;
-                        break;
-                    }
+                matches += boneLookups[m].count(boneAnim.name);
             if (matches > bestMatches)
             {
                 best = m;
@@ -1549,7 +1619,7 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
         if (best == SIZE_MAX)
             continue;
 
-        graphics::AnimationData anim = parse_skeletal_animation(fska, models[best].skeleton);
+        graphics::AnimationData anim = parse_skeletal_animation(fska, models[best].skeleton, boneLookups[best]);
         if (!anim.channels.empty())
             animsPerModel[best].push_back(std::move(anim));
     }

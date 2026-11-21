@@ -36,6 +36,13 @@ namespace physics
         math::vec3 bounds_min() const { return nodes_.empty() ? math::vec3{} : nodes_[0].min; }
         math::vec3 bounds_max() const { return nodes_.empty() ? math::vec3{} : nodes_[0].max; }
 
+        void triangle_indices(u32 tri, u32& a, u32& b, u32& c) const
+        {
+            a = indices_[tri * 3 + 0];
+            b = indices_[tri * 3 + 1];
+            c = indices_[tri * 3 + 2];
+        }
+
         // positions are in mesh space, deepest contact wins
         std::optional<MeshHit> collide_sphere(math::vec3 center, float radius) const;
         std::optional<MeshHit> collide_capsule(math::vec3 p0, math::vec3 p1, float radius) const;
