@@ -1,6 +1,8 @@
 #pragma once
 #include "model.hpp"
 #include "render.hpp"
+#include <unordered_map>
+#include <unordered_set>
 
 struct ModelRenderer
 {
@@ -22,6 +24,44 @@ struct Pose
 {
     std::vector<NodeTRS> local;
     std::vector<math::mat4> nodeWorld;
+};
+
+struct LayerMask
+{
+    enum LayerMaskType
+    {
+        Override = 0,
+        Additive
+    };
+
+    std::unordered_set<std::string> includedBones;
+    LayerMaskType type;
+};
+
+struct AnimationHandler
+{
+    enum TransitionType
+    {
+        PlayThenChange = 0,
+        Lerp,
+        Instant,
+    };
+
+    // current clip
+    graphics::AnimationData& currentAnimation;
+    float normalizedAnimationTime;
+
+    // transitions
+    TransitionType transition = PlayThenChange;
+    float animationTime;
+    float animationLength;
+};
+
+// layer for the animator, specifically for layer masks
+struct AnimationLayer
+{
+    LayerMask layerMask;
+    bool enabled = true;
 };
 
 struct Animator
