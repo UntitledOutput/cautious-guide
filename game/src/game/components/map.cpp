@@ -21,7 +21,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
     var mapModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
     scene::Transform gt;
-    gt.scale *= 0.8;
+    gt.scale *= 0.8ft;
     //gt.rotation = math::from_euler(math::vec3{0, math::radians(180),0});
     var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
     // the game's own collision, baked with the same transform as the visual model
