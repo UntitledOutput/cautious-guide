@@ -120,6 +120,43 @@ void apply_player_aim(Engine& engine, float dt)
         });
 }
 
+void setup_squid_animator(Engine& engine, ecs::Entity model)
+{
+    var& w = engine.world();
+    const var handle = w.get<ModelRenderer>(model).model;
+    const var& models = engine.models();
+
+    w.add<Pose>(model);
+    var& animator = w.add<Animator>(model);
+
+    AnimationLayer body;
+    body.handler.currentAnimation = AnimationRef::from_name(handle, "Sqd_Wait", models);
+    for (const var& clip : models.get(handle).animations)
+    {
+        AnimationTransition t;
+        t.sourceName = "*";
+        t.destinationName = clip.name;
+        t.trigger = clip.name;
+        t.type = PlayThenChange;
+        t.duration = 0.15f;
+        body.transitions.push_back(std::move(t));
+    }
+    animator.layers = {std::move(body)};
+}
+
+// body and its gear swap with the squid; the squid itself hides while submerged in own ink
+void update_player_visibility(ecs::World& w, const Player& p, bool submerged)
+{
+    const bool body = !p.swimming;
+    w.get<ModelRenderer>(p.model).visible = body;
+    for (ecs::Entity part : p.outfit)
+        if (var* mr = w.try_get<ModelRenderer>(part))
+            mr->visible = body;
+
+    if (var* sq = w.try_get<ModelRenderer>(p.squid))
+        sq->visible = p.swimming && !submerged;
+}
+
 void update_player(Engine& engine, SplatGame& game, float deltaTime)
 {
     // camera updating
@@ -132,17 +169,17 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
 
             if (engine.input().is_mouse_captured())
             {
-                var look = math::normalize(engine.input().mouse_delta()) +
-                    engine.actions().axis2(engine.actions().find("look"));
-
-                // make sure look isnt nan
-                look = math::vec2{std::isnan(look.x) ? 0.f : look.x, std::isnan(look.y) ? 0.f : look.y};
-
-                const float turn = _cam.sensitivity * deltaTime;
+                const var stick = engine.actions().axis2(engine.actions().find("look"));
+                const var mouse = engine.input().mouse_delta();
                 const float pitchRange = math::radians(_cam.pitchDown - _cam.pitchUp);
 
-                _cam.angle -= look.x * turn;
-                _cam.yValue = std::clamp(_cam.yValue + look.y * turn / pitchRange, 0.f, 1.f);
+                // stick is a rate, mouse is already a distance
+                const float yaw = stick.x * _cam.sensitivity * deltaTime + mouse.x * _cam.sensitivity * _cam.mouseScale;
+                const float pitch =
+                    stick.y * _cam.sensitivity * deltaTime + mouse.y * _cam.sensitivity * _cam.mouseScale;
+
+                _cam.angle -= yaw;
+                _cam.yValue = std::clamp(_cam.yValue + pitch / pitchRange, 0.f, 1.f);
             }
 
             var playerEntity = engine.world().view<Player>().first();
@@ -197,12 +234,25 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             if (swimHeld != p.swimming)
             {
                 p.swimming = swimHeld;
+                cc.mask = swimHeld ? L_Ground : L_Ground | L_Grate;
                 request(swimHeld ? "ToSquid" : "ToHuman");
             }
             else if (cc.grounded != p.wasGrounded)
                 request(jump_clip(models, modelHandle, p, cc.grounded ? "_Ed" : "_St"));
             else if (animator && !p.swimming && cc.grounded && !animator->layers[PlayerAnim::Body].busy(models))
                 request(pick_body_clip(models, modelHandle, p));
+
+            if (var* sa = engine.world().try_get<Animator>(p.squid); sa && p.swimming)
+            {
+                const std::string want = math::length(p.moveInput) > 0.1f ? "Sqd_Walk" : "Sqd_Wait";
+                if (sa->layers[0].target_clip(engine.models()) != want)
+                    trigger_animation(engine.world(), p.squid, 0, want);
+            }
+
+            const var& probe = engine.world().get<fx::PaintProbe>(e);
+            const int team = engine.world().get<InkEmitter>(weapon.paintEmitter).color;
+            const bool submerged = p.swimming && (p.climbing || (cc.grounded && probe.result.team == team));
+            update_player_visibility(engine.world(), p, submerged);
 
             p.wasGrounded = cc.grounded;
 
@@ -261,6 +311,62 @@ void update_player_movement(Engine& engine, float dt)
             };
 
             const float moveAmount = math::length(move);
+
+            // look where we're heading, or into the wall we're already on
+            const var wallDir = p.climbing ? -p.wallNormal : moveAmount > 0.05f ? move / moveAmount : wt.forward();
+            const var chest = wt.position + math::vec3{0, p.wallProbeHeight, 0};
+            const var wallHit =
+                engine.physics().raycast(w, chest, wallDir, p.wallProbeDistance, {.mask = cc.mask, .ignore = e});
+
+            bool wallInk = false;
+            if (var* wp = w.try_get<fx::PaintProbe>(p.wallProbe))
+            {
+                w.get<scene::Transform>(p.wallProbe).position = chest;
+                wp->direction = wallDir;
+                wp->distance = p.wallProbeDistance;
+                wallInk = wp->result.team == team; // a tick behind, fine for this
+            }
+
+            const bool steepWall = wallHit && std::abs(wallHit->normal.y) < 0.7f;
+            const float intoWall = steepWall ? math::dot(move, -wallHit->normal) : 0.f;
+            const bool wasClimbing = p.climbing;
+
+            if (!(p.swimming && steepWall && wallInk))
+                p.climbing = false;
+            else if (!p.climbing && intoWall > 0.3f)
+                p.climbing = true;
+            if (p.climbing && cc.grounded && intoWall < 0.f)
+                p.climbing = false; // climbed back down onto the floor
+
+            if (p.climbing)
+            {
+                const var n = p.wallNormal = wallHit->normal;
+                const var wallUp = math::normalize(math::vec3{0, 1, 0} - n * n.y);
+                const var along = move + n * intoWall;
+                const float climb = p.moveSpeed * p.climbSpeedScale;
+
+                var vel = wallUp * (intoWall * climb) + along * climb - n * p.wallStick;
+                if (moveAmount < 0.05f)
+                    vel -= wallUp * p.wallSlideSpeed;
+
+                turn_to(math::normalize(math::vec3{-n.x, 0, -n.z}), p.turnSharpness);
+                p.moveInput = {0, moveAmount};
+                p.verticalVelocity = 0.f;
+
+                if (engine.actions().pressed(engine.actions().find("jump")))
+                {
+                    p.climbing = false;
+                    p.verticalVelocity = p.jumpSpeed;
+                }
+                else
+                {
+                    engine.physics().move_character(w, e, vel * dt);
+                    return;
+                }
+            }
+            else if (wasClimbing && !wallHit && p.swimming)
+                p.verticalVelocity = p.ledgeHopSpeed; // went over the top
+
             if (p.strafing)
             {
                 turn_to(camForward, p.strafeTurnSharpness);
@@ -270,16 +376,16 @@ void update_player_movement(Engine& engine, float dt)
             {
                 if (moveAmount > 0.05f)
                     turn_to(move / moveAmount, p.turnSharpness);
-                p.moveInput = {0, moveAmount}; // body faces travel, so it's always a forward gait
+                p.moveInput = {0, moveAmount};
             }
 
             if (cc.grounded)
             {
-                p.verticalVelocity = -1.0f; // small push into the ground keeps slopes grounded
+                p.verticalVelocity = -1.0f;
                 if (engine.actions().pressed(engine.actions().find("jump")))
                     p.verticalVelocity = p.jumpSpeed;
             }
-            else
+            else if (!(wasClimbing && !p.climbing && p.verticalVelocity > 0.f && !wallHit))
             {
                 if (cc.hitCeiling && p.verticalVelocity > 0.0f)
                     p.verticalVelocity = 0.0f;

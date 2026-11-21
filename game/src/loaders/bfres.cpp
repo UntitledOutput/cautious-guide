@@ -1269,6 +1269,10 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
             if (p.name == "gsys_pass" && !p.strings.empty() && p.strings[0] == "seal")
                 m.state.decal = true;
 
+        if (auto it = material.shaderControl.options.find("enable_color_buffer");
+            it != material.shaderControl.options.end() && it->second == "1")
+            m.state.sceneColor = true;
+
         data.materials.push_back(std::move(m));
     }
 

@@ -35,7 +35,7 @@ struct SplatActions
         m.bind(move, {S::PadAxis, SDL_CONTROLLER_AXIS_LEFTX, 1.0f, 0});
         m.bind(move, {S::PadAxis, SDL_CONTROLLER_AXIS_LEFTY, -1.0f, 1});
         m.bind(look, {S::PadAxis, SDL_CONTROLLER_AXIS_RIGHTX, 1.0f, 0});
-        m.bind(look, {S::PadAxis, SDL_CONTROLLER_AXIS_RIGHTY, -1.0f, 1});
+        m.bind(look, {S::PadAxis, SDL_CONTROLLER_AXIS_RIGHTY, 1.0f, 1});
 
         m.bind(shoot, {S::MouseButton, SDL_BUTTON_LEFT});
         m.bind(shoot, {S::PadAxis, SDL_CONTROLLER_AXIS_TRIGGERRIGHT});

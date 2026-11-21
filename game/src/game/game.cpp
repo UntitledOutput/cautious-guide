@@ -101,6 +101,10 @@ void SplatGame::on_init(Engine& engine)
                 std::visit([&](const auto& v) { r.set_material_param(h, name, v); }, value);
             for (const auto& [sampler, index] : md.textures)
                 r.set_material_texture(h, sampler, textures[index]);
+
+            if (md.state.sceneColor)
+                r.set_material_texture(h, "colorBuffer", r.scene_color_texture());
+
             return h;
         });
     

@@ -56,10 +56,6 @@ void BootState::on_render(GameCtrl& game, Engine& engine, float delta)
 // match scene
 
 #include <SDL.h>
-namespace
-{
-    constexpr u32 L_Ground = 1 << 0, L_Player = 1 << 1, L_Paint = 1 << 2;
-}
 #include "physics/world.hpp"
 #include <imgui.h>
 #include <random>
@@ -68,10 +64,21 @@ namespace
 
 const SarcFile* get_sarc_file(Engine& engine,std::string path)
 { 
+    // check for if the path starts w/ G:/ and remove it then prepend it for the reader
+    var gStart = false;
+    if (path.substr(0, 3) == "G:/")
+    {
+        gStart = true;
+        path = path.substr(3);
+    }
+
     var splitPath = util::split(path, ':');
     var main_path = splitPath[0];
 
-    var archive = (SarcArchive*)engine.filesystem().read_file_auto(main_path);
+    if (gStart)
+        main_path = "G:/" + main_path;
+
+    var archive = (SarcArchive*)engine.filesystem().read_file_auto( main_path);
 
     if (splitPath.size() == 3)
     {
@@ -92,7 +99,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     var& pe = engine.world().add<fx::ParticleEmitter>(emitter, game_.particles->create_emitter(10000));
     pe.size = 0.5f;
     pe.lifetime = 60.f;
-    pe.collisionMask = 1 << 0;
+    pe.collisionMask = L_Ground;
     pe.bounce = 0.0f;
     pe.maxBounces = 99;
     pe.collide = true;
@@ -113,6 +120,35 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     player.moveSpeed = 50;
     player.jumpSpeed = 100;
     player.gravity = 400;
+}
+
+ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body)
+{
+    var& w = engine.world();
+    var e = scene::spawn_model(w, handle);
+    scene::attach(w, e, body);
+    scene::bind_pose_follower(w, engine.models(), e, body);
+    return e;
+}
+
+graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, const std::string& name,
+                                      const std::string& animName = "")
+{
+    const SarcFile* entry = pack.find("Model/" + name + ".szs")->get_archive()->find("Output.bfres");
+    const SarcFile* anim =
+        animName.empty() ? nullptr : pack.find("Model/" + animName + ".szs")->get_archive()->find("Output.bfres");
+
+    const BfresModel data = anim ? anim->get_bfres()->parse(entry->get_bfres()) : entry->get_bfres()->parse();
+    // keyed by file name: Player_Squid and Rival_Squid both call their model "Squid"
+    return engine.models().generate(name, data.models[0]);
+}
+
+graphics::ModelHandle load_model(Engine& engine, const std::string& path, const std::string& animPath = "")
+{
+    var entry = get_sarc_file(engine, path);
+    var anim = animPath.empty() ? nullptr : get_sarc_file(engine, animPath);
+    const BfresModel data = anim ? anim->get_bfres()->parse(entry->get_bfres()) : entry->get_bfres()->parse();
+    return engine.models().generate(entry->get_bfres()->models[0].name, data.models[0]);
 }
 
 ecs::Entity setup_player(SplatGame& game_, Engine& engine)
@@ -139,13 +175,21 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     cc.stepHeight = 1.5f;
     cc.snapDistance = 1.5f;
     cc.skin = 0.05f;
-    cc.mask = L_Ground;
+    cc.mask = L_Ground | L_Grate;
     var& probe = engine.world().add<fx::PaintProbe>(playerEntity);
     probe.offset = {0, 1.0f, 0}; // feet are at the entity origin (capsule offset 7 - halfHeight 4 - radius 3)
     probe.distance = 2.5f;
     probe.mask = L_Paint;
 
-    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("assets/Player.pack"));
+    var wallProbe = engine.world().create();
+    engine.world().add<scene::Transform>(wallProbe);
+    engine.world().add<fx::PaintProbe>(wallProbe).mask = L_Paint;
+    player.wallProbe = wallProbe;
+
+    engine.filesystem().set_local_path(
+        "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
+    
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
 
     const SarcFile* entry = archive->find("Model/Player00.szs")->get_archive()->find("Output.bfres");
     const SarcFile* animEntry = archive->find("Model/Player00_anim.szs")->get_archive()->find("Output.bfres");
@@ -153,29 +197,27 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
     var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
-    /*
-    // print all anims
-    std::cout << "animations:" << std::endl;
-    for (const auto& animation : animModel.models[0].animations)
-        std::cout << "\t" << animation.name << std::endl;
-
-    std::cout << "bones" << std::endl;
-    for (const auto& node : animModel.models[0].nodes)
-        std::cout << "\t" << node.name << std::endl;
-    */
-
-    //var playerModelHandle = engine.models().load("assets/models/tofu.glb");
     scene::Transform t{};
-    //t.scale = math::vec3{1, 1, 1} * 3.0f;
-    //t.rotation = math::from_euler({0, math::radians(180), 0});
     var playerModel = scene::spawn_model(engine.world(), playerModelHandle, t);
 
     scene::attach(engine.world(), playerModel, playerEntity);
     player.model = playerModel;
     playerMdl = playerModel;
     setup_player_animator(engine, playerModel);
+    var squidHandle = load_pack_model(engine, *archive, "Player_Squid", "Player_Squid_anim");
+    var squid = scene::spawn_model(engine.world(), squidHandle, t);
+    scene::attach(engine.world(), squid, playerEntity); // facing is on the player entity, same as the body
+    engine.world().get<ModelRenderer>(squid).visible = false;
+    setup_squid_animator(engine, squid);
+    player.squid = squid;
+
+    var hlf = spawn_on_skeleton(engine, load_pack_model(engine, *archive, "Player00_Hlf"), playerModel);
+    engine.world().get<ModelRenderer>(hlf).visible = false;
+
+    player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Clt_SHT000.szs"), playerModel));
 
     give_player_weapon(game_, engine, playerEntity);
+
 
     return playerEntity;
 }
@@ -203,7 +245,7 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     var map = engine.world().create();
     setup_map(engine, map, *game_.paint);
 
-
+    engine.filesystem().set_local_path("");
 }
 
 void MatchScene::on_exit(GameCtrl& game, Engine& engine)
@@ -288,6 +330,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
     scene::run_animators(engine.world(), engine.models(), delta);
     apply_player_aim(engine, delta);
+    scene::follow_poses(engine.world(), engine.models());
     graphics::update_camera(engine);
 }
 
@@ -322,6 +365,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     ImGui::DragFloat("grav", &player.gravity);
 
     var camEntity = engine.world().view<PlayerCamera>().first();
+
     if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))
     {
         var& pc = engine.world().get<PlayerCamera>(camEntity);
@@ -336,6 +380,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         ImGui::DragFloat("fov", &gc.fov, 0.1f, 20.f, 110.f);
         ImGui::SliderFloat("yValue", &pc.yValue, 0.f, 1.f);
         ImGui::DragFloat("sensitivity", &pc.sensitivity, 0.01f);
+        ImGui::DragFloat("mouse scale", &pc.mouseScale);
     }
 
     ImGui::End();

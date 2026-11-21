@@ -56,6 +56,8 @@ layout(std140) uniform Material
     int tex_idx_team;
     int tex_idx_emission;
     int tex_idx_multi_a;
+    int alpha_test;
+    int enable_color_buffer;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -69,6 +71,7 @@ uniform sampler2D _g2;
 uniform sampler2D _g3;
 uniform sampler2D _g4;
 uniform sampler2D paintMap;
+uniform sampler2D colorBuffer; // copy of the scene behind, for glass
 
 // demo light rig, move these into a uniform block once scenes have real lights
 const vec3 SUN_DIR = normalize(vec3(0.4, 1.0, 0.3));
@@ -83,6 +86,7 @@ const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
 const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
+const float REFRACTION_STRENGTH = 0.03;
 const float PI = 3.14159265;
 
 vec2 sample_paint(sampler2D tex, vec2 uv)
@@ -185,7 +189,7 @@ vec3 tonemap(vec3 c)
 void main()
 {
     vec4 albedo = texture(_a0, vUV);
-    if (albedo.a < ALPHA_CUTOFF)
+    if (alpha_test != 0 && albedo.a < ALPHA_CUTOFF)
         discard;
     albedo.a *= transparency;
 
@@ -283,7 +287,19 @@ void main()
         transmit = transmit_color * transmit_intensity * t * (back + rim) * TRANSMIT_SCALE;
     }
 
-    vec3 color = albedo.rgb * (ambient + SUN_COLOR * diff)
+    vec3 diffuseLit = albedo.rgb * (ambient + SUN_COLOR * diff);
+
+    // glass: see the scene behind through the tint, bent a little by the normal map
+    if (enable_color_buffer != 0)
+    {
+        mat3 v = mat3(view);
+        vec2 offset = ((v * N).xy - (v * Ngeo).xy) * REFRACTION_STRENGTH;
+        vec2 screenUV = gl_FragCoord.xy / vec2(textureSize(colorBuffer, 0));
+        vec3 behind = texture(colorBuffer, screenUV + offset).rgb;
+        diffuseLit = mix(behind * albedo.rgb, diffuseLit, clamp(transparency, 0.0, 1.0));
+    }
+
+    vec3 color = diffuseLit
                + spec * SUN_COLOR
                + envSpec
                + lightFres

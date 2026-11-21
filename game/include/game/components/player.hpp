@@ -30,8 +30,20 @@ struct Player
     float aimPitchBias = 0.f; // degrees, cancels pitch already baked into the clips
     std::vector<std::pair<std::string, float>> aimBones = {{"spine1", 0.5f}, {"spine2", 0.3f}, {"neck", 0.2f}};
 
+    ecs::Entity wallProbe = ecs::null_entity;
+    bool climbing = false;
+    math::vec3 wallNormal{};
+    float wallProbeHeight = 4.f;
+    float wallProbeDistance = 5.f; // capsule radius is 3
+    float climbSpeedScale = 1.6f; // same as swimming in own ink
+    float wallStick = 5.f;
+    float wallSlideSpeed = 0.f;
+    float ledgeHopSpeed = 80.f;
+
     ecs::Entity weapon;
     ecs::Entity model;
+    std::vector<ecs::Entity> outfit; // gear following the body, hidden with it
+    ecs::Entity squid = ecs::null_entity;
 };
 
 namespace PlayerAnim
@@ -40,6 +52,7 @@ namespace PlayerAnim
     constexpr u32 Throw = 1;
 } // namespace PlayerAnim
 
+void setup_squid_animator(Engine& engine, ecs::Entity model);
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass = "Nrml");
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 void apply_player_aim(Engine& engine, float dt);
@@ -81,7 +94,8 @@ struct PlayerCamera
     float pivotHeight = 10.f; 
     float screenOffsetY = -0.3f; 
 
-    float sensitivity = 0.5f;
+    float sensitivity = 2.5f; // rad/s at full stick, mouse scales off it too
+    float mouseScale = 0.002f; // fixed, tuned once so mouse and stick feel matched
 
     ecs::Entity player = ecs::null_entity;
 };
