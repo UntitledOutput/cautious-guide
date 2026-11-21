@@ -122,15 +122,15 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     player.gravity = 400;
 }
 
-ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body)
+ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body,
+std::vector<std::pair<std::string, std::string>> remap = {})
 {
     var& w = engine.world();
     var e = scene::spawn_model(w, handle);
     scene::attach(w, e, body);
-    scene::bind_pose_follower(w, engine.models(), e, body);
+    scene::bind_pose_follower(w, engine.models(), e, body, remap);
     return e;
 }
-
 graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, const std::string& name,
                                       const std::string& animName = "")
 {
@@ -143,11 +143,11 @@ graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, c
     return engine.models().generate(name, data.models[0]);
 }
 
-graphics::ModelHandle load_model(Engine& engine, const std::string& path, const std::string& animPath = "")
+graphics::ModelHandle load_model(Engine& engine, const std::string& path)
 {
-    var entry = get_sarc_file(engine, path);
-    var anim = animPath.empty() ? nullptr : get_sarc_file(engine, animPath);
-    const BfresModel data = anim ? anim->get_bfres()->parse(entry->get_bfres()) : entry->get_bfres()->parse();
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
+    var entry = archive->find("Output.bfres");
+    const BfresModel data = entry->get_bfres()->parse();
     return engine.models().generate(entry->get_bfres()->models[0].name, data.models[0]);
 }
 
@@ -214,7 +214,17 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     var hlf = spawn_on_skeleton(engine, load_pack_model(engine, *archive, "Player00_Hlf"), playerModel);
     engine.world().get<ModelRenderer>(hlf).visible = false;
 
-    player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Clt_SHT000.szs"), playerModel));
+    player.outfit.push_back(
+        spawn_on_skeleton(engine, load_model(engine, "G:/Model/Hed_First.szs"), playerModel, {{"root", "head"}}));
+    player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Clt_First_F.szs"), playerModel));
+    player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Shs_First.szs"), playerModel));
+
+    var wpnArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Weapon.pack"));
+
+    var weaponModel = scene::spawn_model(engine.world(), load_pack_model(engine, *wpnArchive, "Wmn_Shot_First"));
+    scene::attach(engine.world(), weaponModel, playerModel,
+                  scene::find_node(engine.models(), playerModelHandle, "weapon"));
+    player.outfit.push_back(weaponModel);
 
     give_player_weapon(game_, engine, playerEntity);
 

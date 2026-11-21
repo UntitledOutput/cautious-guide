@@ -281,20 +281,33 @@ namespace scene
             });
     }
 
-        void bind_pose_follower(ecs::World& w, const graphics::ModelCache& models, ecs::Entity follower, ecs::Entity source)
+    void bind_pose_follower(ecs::World& w, const graphics::ModelCache& models, ecs::Entity follower, ecs::Entity source,
+                            const std::vector<std::pair<std::string, std::string>>& remap)
     {
-        const auto& mine = models.get(w.get<ModelRenderer>(follower).model).nodes;
-        const auto& theirs = models.get(w.get<ModelRenderer>(source).model).nodes;
+        const auto& mine = models.get(w.get<ModelRenderer>(follower).model);
+        const auto& theirs = models.get(w.get<ModelRenderer>(source).model);
 
         std::unordered_map<std::string_view, u32> lookup;
-        for (u32 i = 0; i < theirs.size(); ++i)
-            lookup.emplace(theirs[i].name, i);
+        for (u32 i = 0; i < theirs.nodes.size(); ++i)
+            lookup.emplace(theirs.nodes[i].name, i);
 
         PoseFollower f{source};
-        f.sourceNode.resize(mine.size(), UINT32_MAX);
-        for (u32 i = 0; i < mine.size(); ++i)
-            if (auto it = lookup.find(mine[i].name); it != lookup.end())
-                f.sourceNode[i] = it->second;
+        f.sourceNode.resize(mine.nodes.size(), UINT32_MAX);
+        f.offset.resize(mine.nodes.size(), math::mat4::identity());
+        for (u32 i = 0; i < mine.nodes.size(); ++i)
+        {
+            std::string_view name = mine.nodes[i].name;
+            for (const auto& [from, to] : remap)
+                if (from == name)
+                    name = to;
+
+            auto it = lookup.find(name);
+            if (it == lookup.end())
+                continue;
+            f.sourceNode[i] = it->second;
+            // identity when the bind poses match (clothes, Hlf), the rest offset otherwise (headgear)
+            f.offset[i] = math::inverse_affine(theirs.restWorld[it->second]) * mine.restWorld[i];
+        }
 
         w.add<PoseFollower>(follower, std::move(f));
         if (!w.contains<Pose>(follower))
@@ -319,7 +332,7 @@ namespace scene
                     const u32 s = f.sourceNode[i];
                     if (s < src->nodeWorld.size())
                     {
-                        pose.nodeWorld[i] = src->nodeWorld[s];
+                        pose.nodeWorld[i] = src->nodeWorld[s] * f.offset[i];
                         continue;
                     }
                     const auto& n = nodes[i];

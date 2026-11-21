@@ -88,12 +88,58 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
 
     BfresModel mapData = entry->get_bfres()->parse();
     exclude_grates_from_paint(mapData.models[0], *kcl);
-    var mapModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, mapData.models[0]);
 
     scene::Transform gt;
     gt.scale *= 0.8f;
     //gt.rotation = math::from_euler(math::vec3{0, math::radians(180),0});
-    var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
+
+    ecs::Entity mainMapModel;
+    graphics::ModelHandle mainMapModelHandle;
+    var bfres = entry->get_bfres();
+    for (int i = 0; i < bfres->models.size(); ++i)
+    {
+
+        // hide drc model
+        if (bfres->models[i].name.ends_with("_drcmap"))
+        {
+            continue; // todo: maybe use it in a secondary fra
+        }
+
+        var mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
+        var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
+
+        // set main model
+        if (bfres->models[i].name == mapId)
+        {
+            mainMapModel = model;
+            mainMapModelHandle = mapModelHandle;
+        }
+
+        if (mapData.models[i].animations.size() > 0)
+        {
+
+            engine.world().add<Pose>(model);
+            var& animator = engine.world().add<Animator>(model);
+            for (const auto& skeletal_anim : bfres->skeletalAnims)
+            {
+                if (skeletal_anim.name.starts_with(bfres->models[i].name))
+                {
+                    // we have an animation
+
+                    if (skeletal_anim.name.ends_with("_auto"))
+                    {
+                        // add it to a layer
+                        AnimationLayer layer;
+                        layer.handler.currentAnimation =
+                            AnimationRef::from_name(mapModelHandle, skeletal_anim.name, engine.models());
+
+                        animator.layers.push_back(std::move(layer));
+                    }
+                }
+            }
+        }
+    }
+
 
     // grates go on their own layer so squid form and ink can skip them with a mask
     const math::mat4 m = gt.matrix();
@@ -123,11 +169,11 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
         kc.mesh.id = engine.physics().meshes().add(std::move(verts[g]), std::move(indices[g]), std::move(attrs[g]));
         kc.layer = layers[g];
         if (g == 0)
-            engine.world().add<Map>(collider).model = model; // grates get no Map, so ink hits never paint them
+            engine.world().add<Map>(collider).model = mainMapModel; // grates get no Map, so ink hits never paint them
     }
 
-    const var& asset = engine.models().get(mapModelHandle);
-    var& paintable = engine.world().add<fx::PaintableObject>(model, paint.create_paintable(asset));
+    const var& asset = engine.models().get(mainMapModelHandle);
+    var& paintable = engine.world().add<fx::PaintableObject>(mainMapModel, paint.create_paintable(asset));
 
     // collider from the render mesh so probe triangles line up with the paint UVs
     if (asset.collision)
@@ -142,7 +188,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
         pc.shape = physics::ShapeType::Mesh;
         pc.mesh.id = engine.physics().create_mesh(std::move(paintVerts), asset.collision->indices);
         pc.layer = 1 << 2; // L_Paint
-        engine.world().add<Map>(paintCol).model = model; // resolvePaintable looks for Map
+        engine.world().add<Map>(paintCol).model = mainMapModel; // resolvePaintable looks for Map
     }
 
 
