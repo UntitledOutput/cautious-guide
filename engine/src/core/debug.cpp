@@ -13,7 +13,7 @@
 namespace
 {
     bool isDebugMenuOpen = true;
-    bool showPhysicsDebug = true;
+    bool showPhysicsDebug = false;
     graphics::MaterialHandle debugMaterial = UINT32_MAX;
 
     math::mat4 trs(math::vec3 p, math::vec3 s) { return math::translate(p) * math::scale(s); }

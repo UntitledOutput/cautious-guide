@@ -83,12 +83,12 @@ struct AnimationHandler
     float animationSpeed = 1.0f;
 
     // transitions
-    u32 currentTransition = 0;
+    int currentTransition = -1;
     AnimationRef nextAnimation;
     float transitionTime = -1;
 
-    float nextAnimationTime;
-    float nextAnimationSpeed;
+    float nextAnimationTime = 0;
+    float nextAnimationSpeed = 0;
 
     bool transitioning() ret(currentTransition >= 0) 
     void queue_transition(int transitionIndex, AnimationRef destClip);
@@ -101,8 +101,8 @@ struct AnimationHandler
 // layer for the animator, specifically for layer masks
 struct AnimationLayer
 {
-    AnimationHandler handler;
-    LayerMask layerMask;
+    AnimationHandler handler = {};
+    LayerMask layerMask = {};
     std::vector<AnimationTransition> transitions;
 
     bool enabled = true;
