@@ -345,6 +345,7 @@ namespace
             {
                 AnimationData a;
                 a.name = anim.name;
+                a.loop = anim.name.ends_with("_Loop");
                 for (const auto& ch : anim.channels)
                 {
                     if (ch.sampler < 0 || size_t(ch.sampler) >= anim.samplers.size())

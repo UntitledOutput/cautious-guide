@@ -109,6 +109,7 @@ namespace graphics
         };
         std::string name;
         float duration = 0.0f;
+        bool loop = true;
         std::vector<Channel> channels;
     };
 
