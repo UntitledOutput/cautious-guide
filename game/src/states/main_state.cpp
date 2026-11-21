@@ -58,7 +58,7 @@ void BootState::on_render(GameCtrl& game, Engine& engine, float delta)
 #include <SDL.h>
 namespace
 {
-    constexpr u32 L_Ground = 1 << 0, L_Player = 1 << 1;
+    constexpr u32 L_Ground = 1 << 0, L_Player = 1 << 1, L_Paint = 1 << 2;
 }
 #include "physics/world.hpp"
 #include <imgui.h>
@@ -120,7 +120,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
 
     var& player = engine.world().add<Player>(playerEntity);
-    player.moveSpeed = 25;
+    player.moveSpeed = 65;
 
     var& c = engine.world().add<physics::Collider>(playerEntity);
     c.shape = physics::ShapeType::Capsule;
@@ -139,7 +139,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     var& probe = engine.world().add<fx::PaintProbe>(playerEntity);
     probe.offset = {0, 1.0f, 0}; // feet are at the entity origin (capsule offset 7 - halfHeight 4 - radius 3)
     probe.distance = 2.5f;
-    probe.mask = L_Ground;
+    probe.mask = L_Paint;
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("assets/Player.pack"));
 
@@ -149,6 +149,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
     var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
+    /*
     // print all anims
     std::cout << "animations:" << std::endl;
     for (const auto& animation : animModel.models[0].animations)
@@ -157,7 +158,8 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     std::cout << "bones" << std::endl;
     for (const auto& node : animModel.models[0].nodes)
         std::cout << "\t" << node.name << std::endl;
-    
+    */
+
     //var playerModelHandle = engine.models().load("assets/models/tofu.glb");
     scene::Transform t{};
     //t.scale = math::vec3{1, 1, 1} * 3.0f;
@@ -324,7 +326,7 @@ void DebugState::on_enter(GameCtrl& game, Engine& engine)
     engine.world().add<scene::Transform>(cam);
     engine.world().get<scene::Transform>(cam).position = {30, 7.5f, 0};
     engine.world().get<scene::Transform>(cam).look_at({0, 7.5f, 0});
-    engine.world().add<FreeCam>(cam);
+    //engine.world().add<FreeCam>(cam);
 
     setup_player(game_, engine);
 
@@ -383,6 +385,15 @@ void DebugState::on_render(GameCtrl& game, Engine& engine, float delta)
     var& game_ = dynamic_cast<SplatGame&>(game);
     particles.flush(engine.world(), engine.physics(), delta);
     game_.paint->flush(engine.world(), engine.physics());
+
+    ImGui::Begin("player movement testing");
+
+    var playerEntity = engine.world().view<Player>().first();
+    var& player = engine.world().get<Player>(playerEntity);
+
+    ImGui::DragFloat("move", &player.moveSpeed);
+
+    ImGui::End();
 
     debug::updateDebugMenu(engine, delta);
 }

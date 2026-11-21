@@ -449,6 +449,7 @@ BfresFile* SarcFile::get_bfres() const
     return bfres.get();
 }
 
+
 const SarcArchive* SarcFile::get_archive() const
 {
     if (!archive)
@@ -1103,6 +1104,25 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
         mesh.tangents = read_attribute<math::vec4>(vb, "_t0");
         mesh.uvs[0] = read_attribute<math::vec2>(vb, "_u0");
         mesh.uvs[1] = read_attribute<math::vec2>(vb, "_u1");
+
+        if (shape.materialIndex < mdl.materials.size())
+        {
+            const bfrs::FMAT& mat = mdl.materials[shape.materialIndex];
+            const bool baked = std::any_of(mat.textureAttributeSelectors.begin(), mat.textureAttributeSelectors.end(),
+                                           [](const auto& s) { return s.name == "_b0"; });
+            if (!baked)
+                mesh.uvs[1].clear();
+            else
+                for (const auto& p : mat.materialParameters)
+                    if (p.name == "gsys_bake_st0")
+                    {
+                        const math::vec4 st = p.vector4Value;
+                        for (auto& uv : mesh.uvs[1])
+                            uv = {uv.x * st.x + st.z, uv.y * st.y + st.w};
+                        break;
+                    }
+        }
+
         mesh.colors = read_attribute<math::vec4>(vb, "_c0");
         mesh.material = shape.materialIndex;
 

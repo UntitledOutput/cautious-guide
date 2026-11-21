@@ -7,31 +7,35 @@
 #include "core/components/hierarchy.hpp"
 #include <core/hierarchy.hpp>
 
+#include "loaders/bfres/sarc.hpp"
+
 void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
 
-    var mapModelHandle = engine.models().load("assets/models/map.glb");
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("assets/Fld_Crank00.szs"));
+
+    const SarcFile* entry = archive->find("Output.bfres");
+
+    const BfresModel animModel = entry->get_bfres()->parse();
+    var mapModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
     scene::Transform gt;
-    gt.scale *= 20;
+    //gt.scale *= 20;
     //gt.rotation = math::from_euler(math::vec3{0, math::radians(180),0});
     var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
+    // the game's own collision, baked with the same transform as the visual model
+    const KclFile* kcl = archive->find("Fld_Crank00.kcl")->get_kcl();
+    const math::mat4 m = gt.matrix();
+    std::vector<math::vec3> kclVerts = kcl->positions;
+    for (auto& v : kclVerts)
+        v = math::transform_point(m, v);
 
-
-    var material = engine.renderer().create_material(graphics::ShaderHandle{0});
-    engine.renderer().set_material_param<math::vec4>(material,"paintColor0", math::vec4{1.0f,0.0f,0.0f,1.0f});
-    engine.renderer().set_material_param<math::vec4>(material,"baseColor", math::vec4{1.0f,1.0f,1.0f,1.0f});
-
-    var& gc = engine.world().add<physics::Collider>(map);
-    gc.shape = physics::ShapeType::Mesh;
-    gc.mesh.id = engine.collision_mesh(mapModelHandle,gt.scale);
-    gc.layer = 1 << 0; // L_Ground
-    engine.world().get<ecs::Name>(map).value = "Map";
-    engine.world().add<scene::Transform>(map);
-
-    scene::attach(engine.world(),model,map);
-    //engine.world().get<ModelRenderer>(model).overrides.push_back(material);
-
-    engine.world().add<Map>(map).model = model;
+    var ground = engine.world().create();
+    engine.world().add<scene::Transform>(ground);
+    var& kc = engine.world().add<physics::Collider>(ground);
+    kc.shape = physics::ShapeType::Mesh;
+    kc.mesh.id = engine.physics().meshes().add(std::move(kclVerts), kcl->indices, kcl->attributes);
+    kc.layer = 1 << 0; // L_Ground
+    engine.world().add<Map>(ground).model = model;
 
     const var& asset = engine.models().get(mapModelHandle);
     var& paintable = engine.world().add<fx::PaintableObject>(model, paint.create_paintable(asset));

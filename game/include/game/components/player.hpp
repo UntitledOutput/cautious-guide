@@ -13,6 +13,11 @@ struct Player
 
     bool swimming = false;
 
+    math::vec2 moveInput{}; // stick, x = right, y = forward
+    bool shooting = false;
+    bool wasGrounded = true;
+    std::string weaponClass = "Nrml"; // clip suffix: Nrml, Chrg, Rllr, Glng, BBll
+
     ecs::Entity weapon;
     ecs::Entity model;
 };
@@ -20,10 +25,10 @@ struct Player
 namespace PlayerAnim
 {
     constexpr u32 Body = 0;
-    constexpr u32 Gun = 1;
+    constexpr u32 Throw = 1;
 } // namespace PlayerAnim
 
-void setup_player_animator(Engine& engine, ecs::Entity model);
+void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass = "Nrml");
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 
 struct Weapon 

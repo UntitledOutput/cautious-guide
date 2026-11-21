@@ -319,7 +319,7 @@ namespace
                 binding = nextSsbo++;
 
             if (GLint(binding) >= maxSsbo)
-                throw_error("shader uses more storage blocks than the GPU has bindings");
+                throw_error("shader uses more storage blocks than the GPU Fhas bindings");
 
             glShaderStorageBlockBinding(program, GLuint(i), binding);
             layout.storageBlocks[std::move(name)] = binding;
@@ -469,7 +469,7 @@ MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
 MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
 {
     if (descriptor.vertices.empty() || descriptor.indices.empty())
-        throw_error("mesh has no vertices or indices");
+        throw_error("mesh Fhas no vertices or indices");
 
     FormatPool& pool = get_pool(descriptor.format);
 
@@ -523,7 +523,7 @@ TextureHandle RenderMgr::create_texture(const TextureDescriptor& descriptor)
 RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor& descriptor)
 {
     if (descriptor.colorFormats.empty() && !descriptor.depthFormat)
-        throw_error("render target has no attachments");
+        throw_error("render target Fhas no attachments");
 
     uint fbo = 0;
     glGenFramebuffers(1, &fbo);
@@ -709,7 +709,7 @@ void RenderMgr::submit_dispatch(ComputeDispatch d)
             throw_error(std::format("compute dispatch never bound image '{}'", name));
 
     if (d.groups.x > maxGroups.x || d.groups.y > maxGroups.y || d.groups.z > maxGroups.z)
-        throw_error("dispatch has more work groups than the GPU allows");
+        throw_error("dispatch Fhas more work groups than the GPU allows");
 
     dispatches.push_back(std::move(d));
 }
@@ -999,9 +999,9 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
     if (auto it = pools.find(fmt); it != pools.end())
         return it->second;
 
-    if (!has(fmt, VertexFormat::Position))
-        throw_error("vertex format has no position");
-    if (has(fmt, VertexFormat::UV2))
+    if (!Fhas(fmt, VertexFormat::Position))
+        throw_error("vertex format Fhas no position");
+    if (Fhas(fmt, VertexFormat::UV2))
         throw_error("UV2 isn't in Vertex yet");
 
     FormatPool pool;
@@ -1016,7 +1016,7 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
     for (GLuint loc = 0; loc < std::size(attribs); ++loc)
     {
         const AttribInfo& a = attribs[loc];
-        if (!has(fmt, a.flag))
+        if (!Fhas(fmt, a.flag))
             continue;
 
         glEnableVertexAttribArray(loc);

@@ -38,6 +38,8 @@ struct LayerMask
     LayerMaskType type = Override;
 
     void set_mask(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> boneNames);
+    void set_mask_hierarchy(graphics::ModelHandle handle, Engine& engine, std::span<const std::string> roots,
+                            std::span<const std::string> excluded = {});
 };
 
 enum TransitionType
@@ -54,6 +56,7 @@ struct AnimationTransition
     float destinationSpeed = 1.0f;
     TransitionType type = PlayThenChange;
     float duration = 0.0f;
+    bool syncTime = false;
     
     std::string trigger; // if empty, and the transition type is PlayThenChange, the transition is queued
 };
@@ -107,6 +110,13 @@ struct AnimationLayer
 
     bool enabled = true;
     std::vector<std::string> queuedTriggers;
+
+    float weight = 1.0f;
+    float targetWeight = 1.0f;
+    float weightFadeTime = 0.15f;
+
+    const std::string& target_clip(const graphics::ModelCache& models) const;
+    bool busy(const graphics::ModelCache& models) const; // a non-looping clip is still playing
 };
 
 struct Animator

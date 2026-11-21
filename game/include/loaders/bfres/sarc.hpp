@@ -487,12 +487,12 @@ struct BfresFile
     enum class SkeletalAnimFlags : uint
     {
         /// <summary>
-        /// The stored curve data has been baked.
+        /// The stored curve data Fhas been baked.
         /// </summary>
         BakedCurve = 1 << 0,
 
         /// <summary>
-        /// The animation repeats from the start after the last frame has been played.
+        /// The animation repeats from the start after the last frame Fhas been played.
         /// </summary>
         Looping = 1 << 2
     };
@@ -617,15 +617,25 @@ struct BfresFile
     BfresModel parse(BfresFile* baseFile = nullptr);
 };
 
+struct KclFile
+{
+    std::vector<math::vec3> positions;
+    std::vector<u32> indices;
+    std::vector<u16> attributes;
+    math::vec3 min, max;
+};
+
 struct SarcFile
 {
     std::string name;
     std::span<const byte> data;
 
     BfresFile* get_bfres() const;
+    const KclFile* get_kcl() const;
     const SarcArchive* get_archive() const;
 
 private:
+    mutable std::unique_ptr<KclFile> kcl;
     mutable std::unique_ptr<BfresFile> bfres;
     mutable std::unique_ptr<SarcArchive> archive;
 };
@@ -643,3 +653,4 @@ struct SarcArchive
 };
 
 std::unique_ptr<BfresFile> load_bfres(std::span<const byte> data);
+std::unique_ptr<KclFile> load_kcl(std::span<const byte> data);
