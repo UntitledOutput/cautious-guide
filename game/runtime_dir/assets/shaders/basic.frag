@@ -58,6 +58,15 @@ layout(std140) uniform Material
     int tex_idx_multi_a;
     int alpha_test;
     int enable_color_buffer;
+    int enable_bake_texture;
+    int bake_shadow_type;
+    int bake_light_type;
+
+    vec4 gsys_bake_st0;            // shadow/ao atlas rect, already baked into uv1 by the loader
+    vec4 gsys_bake_st1;            // light atlas
+    vec3 gsys_bake_light_scale;    float gsys_bake_opacity;
+    float ao_density;
+    float shadow_density;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -65,6 +74,7 @@ uniform sampler2D _a0;
 uniform sampler2D _n0;
 uniform sampler2D _s0;
 uniform sampler2D _e0; // gltf emissive
+uniform sampler2D _b0; // baked shadow/ao, the baked light goes through _g0
 uniform sampler2D _g0;
 uniform sampler2D _g1;
 uniform sampler2D _g2;
@@ -78,7 +88,7 @@ const vec3 SUN_DIR = normalize(vec3(0.4, 1.0, 0.3));
 const vec3 SUN_COLOR = vec3(1.0, 0.97, 0.9) * 2.0;
 const vec3 SKY_COLOR = vec3(0.42, 0.52, 0.68);
 const vec3 GROUND_COLOR = vec3(0.28, 0.26, 0.24);
-const vec3 FOG_COLOR = vec3(0.62, 0.7, 0.8);
+const vec3 FOG_COLOR = vec3(0.62, 0.7, 1.0);
 const float FOG_START = 300.0;
 const float FOG_END = 2500.0;
 const float EXPOSURE = 1.0;
@@ -87,6 +97,7 @@ const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
 const float REFRACTION_STRENGTH = 0.03;
+const float BAKE_INDIRECT_SCALE = 0.25; // set to 0 to compare against switch toolbox, which skips the light bake
 const float PI = 3.14159265;
 
 vec2 sample_paint(sampler2D tex, vec2 uv)
@@ -188,6 +199,7 @@ vec3 tonemap(vec3 c)
 
 void main()
 {
+
     vec4 albedo = texture(_a0, vUV);
     if (alpha_test != 0 && albedo.a < ALPHA_CUTOFF)
         discard;
@@ -201,6 +213,11 @@ void main()
 
     if (gambit_enable_team_color != 0 && tex_idx_team >= 0)
         albedo.rgb = mix(albedo.rgb, team_color, sample_g(tex_idx_team, vUV).r);
+
+    if (enable_color_buffer != 0)
+    {
+        albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, vUV).r);
+    }
 
     vec3 Ngeo = normalize(vNormal);
     vec3 N = Ngeo;
@@ -256,18 +273,42 @@ void main()
     float VdotH = max(dot(V, H), 0.0);
     float hemi = N.y * 0.5 + 0.5;
 
+    // baked lighting for the map. the loader already applies gsys_bake_st0 to uv1 (the paint map relies on that),
+    // so vUV1 is in shadow-atlas space and the light atlas uv is rebuilt from it
+    float bakeShadow = 1.0;
+    float bakeAO = 1.0;
+    vec3 bakeLight = vec3(0.0);
+    if (enable_bake_texture != 0)
+    {
+        if (bake_shadow_type >= 0)
+        {
+            // type 0 = ao in r, 1 = shadow in r, 2 = ao in r + shadow in g
+            vec2 sa = texture(_b0, vUV1).rg;
+            float ao = bake_shadow_type == 1 ? 1.0 : sa.r;
+            float sh = bake_shadow_type == 1 ? sa.r : (bake_shadow_type == 2 ? sa.g : 1.0);
+            bakeAO = 1.0 - (1.0 - ao) * ao_density * gsys_bake_opacity;
+            bakeShadow = 1.0 - (1.0 - sh) * shadow_density * gsys_bake_opacity;
+        }
+        if (bake_light_type == 0)
+        {
+            vec2 rawUV = (vUV1 - gsys_bake_st0.zw) / max(abs(gsys_bake_st0.xy), vec2(1e-6)) * sign(gsys_bake_st0.xy);
+            vec4 bl = texture(_g0, rawUV * gsys_bake_st1.xy + gsys_bake_st1.zw);
+            bakeLight = bl.rgb * bl.a * gsys_bake_light_scale * BAKE_INDIRECT_SCALE;
+        }
+    }
+
     // slightly wrapped diffuse for the soft, bright look
-    float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0);
-    vec3 ambient = mix(GROUND_COLOR, SKY_COLOR, hemi);
+    float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * bakeShadow;
+    vec3 ambient = mix(GROUND_COLOR, SKY_COLOR, hemi) * bakeAO + bakeLight;
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
-    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc;
+    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * bakeShadow;
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(GROUND_COLOR, SKY_COLOR * 1.4, smoothstep(-0.2, 0.4, R.y));
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
-    vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7);
+    vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
 
     vec3 lightFres = vec3(0.0);
     if (gambit_enable_light_fresnel != 0)

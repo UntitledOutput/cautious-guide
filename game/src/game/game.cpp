@@ -11,6 +11,86 @@
 #include "game/components/map.hpp"
 #include "game/components/paint.hpp"
 
+#include <filesystem>
+#include <functional>
+
+struct WatchedShader
+{
+    std::vector<std::string> paths;
+    std::function<bool(std::string*)> reload;
+    std::filesystem::file_time_type stamp{};
+};
+static std::vector<WatchedShader> watchedShaders;
+static double shaderWatchTimer = 0.0;
+
+static std::filesystem::file_time_type newest_write(Engine& engine, const std::vector<std::string>& paths)
+{
+    std::filesystem::file_time_type t{};
+    for (const auto& p : paths)
+    {
+        std::error_code ec;
+        const auto w = std::filesystem::last_write_time(engine.filesystem().resolve_path(p), ec);
+        if (!ec && w > t)
+            t = w;
+    }
+    return t;
+}
+
+static void watch_shader(Engine& engine, graphics::ShaderHandle h, std::string vert, std::string frag)
+{
+    WatchedShader w;
+    w.paths = {vert, frag};
+    w.reload = [&engine, h, vert, frag](std::string* err)
+    {
+        var& fs = engine.filesystem();
+        return engine.renderer().reload_shader(h, {fs.read_file_str(vert), fs.read_file_str(frag)}, err);
+    };
+    w.stamp = newest_write(engine, w.paths);
+    watchedShaders.push_back(std::move(w));
+}
+
+static void watch_compute_shader(Engine& engine, graphics::ComputeShaderHandle h, std::string path)
+{
+    WatchedShader w;
+    w.paths = {path};
+    w.reload = [&engine, h, path](std::string* err)
+    { return engine.renderer().reload_compute_shader(h, {engine.filesystem().read_file_str(path)}, err); };
+    w.stamp = newest_write(engine, w.paths);
+    watchedShaders.push_back(std::move(w));
+}
+
+static void poll_shaders(Engine& engine, double dt)
+{
+    shaderWatchTimer += dt;
+    if (shaderWatchTimer < 0.5)
+        return;
+    shaderWatchTimer = 0.0;
+
+    for (auto& w : watchedShaders)
+    {
+        const auto t = newest_write(engine, w.paths);
+        if (t == w.stamp)
+            continue;
+        w.stamp = t;
+
+        std::string err;
+        bool ok = false;
+        try
+        {
+            ok = w.reload(&err);
+        }
+        catch (const std::exception& e)
+        {
+            err = e.what();
+        } // file mid-save etc
+
+        if (ok)
+            std::printf("[shader] reloaded %s\n", w.paths.back().c_str());
+        else
+            std::printf("[shader] reload failed, keeping the old one:\n%s\n", err.c_str());
+    }
+}
+
 static graphics::ShaderHandle defaultShader;
 
 void SplatGame::on_init(Engine& engine)
@@ -20,27 +100,13 @@ void SplatGame::on_init(Engine& engine)
     actions.default_bindings(engine.actions());
     engine.filesystem().register_file_operator( SARCFileOperator::initialize(engine) );
 
-    enum Layer : u32
-    {
-        L_World = 1 << 0,
-        L_Player = 1 << 1,
-        L_Ink = 1 << 2,
-        L_Zone = 1 << 3
-    };
-
-    engine.physics().events().subscribe(L_Player, L_Zone,
-                                        [&](const physics::CollisionEvent& ev)
-                                        {
-                                            //if (ev.phase == physics::ContactPhase::Begin)
-                                                //enter_zone(ev.a, ev.b); // ev.a is always the player here
-                                        });
-
     var shader_descriptor = graphics::ShaderDescriptor{};
     shader_descriptor.vertexSource = engine.filesystem().read_file_str("assets/shaders/basic.vert");
     shader_descriptor.fragmentSource = engine.filesystem().read_file_str("assets/shaders/basic.frag");
     currentGameState = (std::make_unique<BootState>());
 
     defaultShader = engine.renderer().create_shader(shader_descriptor);
+    watch_shader(engine, defaultShader, "assets/shaders/basic.vert", "assets/shaders/basic.frag");
 
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
@@ -125,6 +191,7 @@ void SplatGame::on_init(Engine& engine)
     paintShaders.query = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_query.comp")});
     paint = std::make_unique<fx::PaintMgr>(r, paintShaders);
 
+
     paint->resolvePaintable = [&engine](ecs::Entity e) -> fx::PaintableObject*
     {
         var& w = engine.world();
@@ -153,6 +220,9 @@ void SplatGame::on_init(Engine& engine)
             paint->apply_paint(w.get<fx::PaintableObject>(m->model), h.position, h.normal, ink->color, ink->splatSize);
     };
 
+    watch_shader(engine, paintShaders.bake, "assets/shaders/paint_bake.vert", "assets/shaders/paint_bake.frag");
+    watch_compute_shader(engine, paintShaders.splat, "assets/shaders/paint_splat.comp");
+    watch_compute_shader(engine, particleShaders.update, "assets/shaders/particle_update.comp");
 
 }
 
@@ -160,7 +230,7 @@ void SplatGame::on_init(Engine& engine)
 
 void SplatGame::on_update(Engine& engine, double dt)
 {
-
+    poll_shaders(engine, dt);
     if (cachedGameState)
     {
         currentGameState->on_exit(*this, engine);

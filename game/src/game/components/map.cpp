@@ -200,4 +200,12 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
         for (int i = 0; i < 4; ++i)
             r.set_material_param(mat, "paintColor" + std::to_string(i), paint.paintColors[i]);
     }
+
+    // setup sky
+    var skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/VR_SkyDaytime00.szs"));
+
+    const SarcFile* skyEntry = skyArchive->find("Output.bfres");
+    var skyBfres = skyEntry->get_bfres();
+    var skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyBfres->parse().models[0]);
+    var model = scene::spawn_model(engine.world(), skyModelHandle);
 }

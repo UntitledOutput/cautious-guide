@@ -86,6 +86,8 @@ namespace filesys
         void* read_file_auto(std::string path);
         void* process_file(byte* data, int dataSize, std::string ext);
         
+        std::string resolve_path(std::string p) { return convert_path(std::move(p)); }
+
     private:
         std::string convert_path(std::string p);
         FilesystemConfiguration _cfg;

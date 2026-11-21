@@ -28,7 +28,6 @@ add_custom_target(copy_runtime
 add_dependencies(game copy_runtime)
 
 set_target_properties(game PROPERTIES
-    VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:game>"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/runtime_dir"
 )
-
 target_link_libraries(game PRIVATE engine SDL2::SDL2main)
