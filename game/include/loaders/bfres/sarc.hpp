@@ -224,6 +224,9 @@ struct BfresFile
             std::vector<std::string> fragmentShaderInputs;
 
             std::vector<std::string> parameters;
+
+            std::unordered_map<std::string, std::string> samplerAssign;
+            std::unordered_map<std::string, std::string> options;
         };
 
         struct FMATShadowParameter

@@ -26,6 +26,7 @@ layout(std430, binding = 3) readonly buffer Joints
 };
 
 out vec3 vNormal;
+out vec3 vWorldPos;
 out vec2 vUV;
 out vec2 vUV1;
 
@@ -40,8 +41,10 @@ void main()
            + aWeights.w * joints[skin.x + aJoints.w];
     }
 
+    vec4 wp = m * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
     vNormal = mat3(m) * aNormal;
     vUV = aUV;
     vUV1 = aUV1;
-    gl_Position = viewProj * m * vec4(aPos, 1.0);
+    gl_Position = viewProj * wp;
 }

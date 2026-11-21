@@ -115,7 +115,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 {
     var playerEntity = engine.world().create();
     var& playerTransform = engine.world().add<scene::Transform>(playerEntity);
-    playerTransform.position.y = 0.1f;
+    playerTransform.position.y = 10.1f;
     // playerTransform.position.z = -15.f;
 
 

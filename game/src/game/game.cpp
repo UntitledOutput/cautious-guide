@@ -47,6 +47,53 @@ void SplatGame::on_init(Engine& engine)
         {
             var& r = engine.renderer();
             var h = r.create_material(defaultShader);
+
+            // defaults for models that don't come with gambit params
+            const math::vec3 white{1.0f, 1.0f, 1.0f};
+            r.set_material_param(h, "albedo_tex_color", white);
+            r.set_material_param(h, "transparency", 1.0f);
+            r.set_material_param(h, "specular_color", white);
+            r.set_material_param(h, "specular_intensity", 0.5f);
+            r.set_material_param(h, "specular_roughness", 0.5f);
+            r.set_material_param(h, "specular_fresnel_i", 1.0f);
+            r.set_material_param(h, "emission_color", white);
+            r.set_material_param(h, "edge_light_color", white);
+            r.set_material_param(h, "edge_light_sharpness", 0.3f);
+            r.set_material_param(h, "edge_light_rim_i", 1.0f);
+            r.set_material_param(h, "transmit_edge_power", 1.5f);
+            r.set_material_param(h, "albedo_emission_power", 1.0f);
+            r.set_material_param(h, "light_fresnel_power", 2.0f);
+            r.set_material_param(h, "normal_map_weight", 1.0f);
+            r.set_material_param(h, "team_color", math::vec3{1.0f, 0.45f, 0.1f});
+            r.set_material_param(h, "enable_specular", 1);
+            r.set_material_param(h, "enable_fog", 1);
+            for (const char* idx : {"tex_idx_transmit", "tex_idx_team", "tex_idx_emission", "tex_idx_multi_a"})
+                r.set_material_param(h, idx, -1);
+
+            // gltf names
+            if (auto it = md.params.find("baseColor"); it != md.params.end())
+            {
+                const auto c = std::get<math::vec4>(it->second);
+                r.set_material_param(h, "albedo_tex_color", math::vec3{c.x, c.y, c.z});
+                r.set_material_param(h, "transparency", c.w);
+            }
+            if (auto it = md.params.find("roughness"); it != md.params.end())
+                r.set_material_param(h, "specular_roughness", std::get<float>(it->second));
+            if (auto it = md.params.find("emissive"); it != md.params.end())
+            {
+                const auto e = std::get<math::vec3>(it->second);
+                if (e.x + e.y + e.z > 0.0f)
+                {
+                    r.set_material_param(h, "enable_emission", 1);
+                    r.set_material_param(h, "emission_intensity", 1.0f);
+                    r.set_material_param(h, "emission_color", e);
+                    r.set_material_param(h, "enable_emission_map", md.textures.contains("_e0") ? 1 : 0);
+                }
+            }
+            if (md.textures.contains("_n0"))
+                r.set_material_param(h, "enable_normal_map", 1);
+
+            // bfres params/options override the defaults
             for (const auto& [name, value] : md.params)
                 std::visit([&](const auto& v) { r.set_material_param(h, name, v); }, value);
             for (const auto& [sampler, index] : md.textures)

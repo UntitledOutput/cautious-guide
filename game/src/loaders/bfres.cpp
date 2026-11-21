@@ -814,14 +814,19 @@ BfresFile::FMAT load_material(filesys::ByteReader& r)
             mat.shaderControl.vertexShaderInputs.push_back(node.name);
 
         var frgShaderInputGroup = load_dictionary_at(r, fragmentShaderInputIndexGroupOffset);
-
-        for (auto& node : frgShaderInputGroup.nodes)
-            mat.shaderControl.fragmentShaderInputs.push_back(node.name);
-
         var parameterInputGroup = load_dictionary_at(r, parameterIndexGroupOffset);
 
+        for (auto& node : frgShaderInputGroup.nodes)
+        {
+            mat.shaderControl.fragmentShaderInputs.push_back(node.name);
+            mat.shaderControl.samplerAssign[node.name] = r.string_at(node.dataOffset);
+        }
+
         for (auto& node : parameterInputGroup.nodes)
+        {
             mat.shaderControl.parameters.push_back(node.name);
+            mat.shaderControl.options[node.name] = r.string_at(node.dataOffset);
+        }
     }
 
     // shadow parameters
@@ -1195,6 +1200,47 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
                 data.textures.push_back(*found);
             }
             m.textures[material.textureAttributeSelectors[i].name] = it->second;
+        }
+
+        // also key textures by the shader-side sampler name (_g0.._g4 etc)
+        for (const auto& [shaderSampler, matSampler] : material.shaderControl.samplerAssign)
+            if (auto it = m.textures.find(matSampler); it != m.textures.end())
+            {
+                const u32 idx = it->second;
+                m.textures[shaderSampler] = idx;
+            }
+
+        using PT = BfresFile::FMAT::FmatMaterialParameterType;
+        for (const auto& p : material.materialParameters)
+        {
+            switch (p.type)
+            {
+                case PT::Int32:
+                    m.params[p.name] = p.intValue;
+                    break;
+                case PT::Single:
+                    m.params[p.name] = p.singleValue;
+                    break;
+                case PT::Vector2F:
+                    m.params[p.name] = p.vector2Value;
+                    break;
+                case PT::Vector3F:
+                    m.params[p.name] = p.vector3Value;
+                    break;
+                case PT::Vector4F:
+                    m.params[p.name] = p.vector4Value;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // shader options are strings like "1" or "-1"
+        for (const auto& [name, value] : material.shaderControl.options)
+        {
+            int v = 0;
+            if (std::from_chars(value.data(), value.data() + value.size(), v).ec == std::errc{})
+                m.params[name] = v;
         }
 
         data.materials.push_back(std::move(m));
