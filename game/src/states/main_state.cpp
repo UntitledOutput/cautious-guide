@@ -108,7 +108,10 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     pe.gravity = {0, -1, 0, 0};
     pe.renderType = fx::Mesh;
     pe.mesh = get_primitive_mesh(PrimitiveType::Sphere, engine);
-    engine.world().add<InkEmitter>(emitter, InkEmitter{.color = 0, .splatSize = 0.5f});
+    var& ink = engine.world().add<InkEmitter>(emitter, InkEmitter{.color = 0, .splatSize = 0.5f});
+    for (int i = 1; i <= 6; ++i)
+        if (int s = game_.paint->stamp_index("Shot01_" + std::to_string(i)); s >= 0)
+            ink.stamps.push_back(s);
 
     var weaponEntity = engine.world().create();
     var& weapon = engine.world().add<Weapon>(weaponEntity);
@@ -188,9 +191,14 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     engine.filesystem().set_local_path(
         "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
-    
-    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
 
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
+    if (const SarcFile* szs = archive->find("Model/PaintTexture.szs"))
+        if (const SarcFile* res = szs->get_archive()->find("Output.bfres"))
+        {
+            var __bfres = res->get_bfres()->parse();
+            game_.paint->set_stamps(__bfres.textures);
+        }
     const SarcFile* entry = archive->find("Model/Player00.szs")->get_archive()->find("Output.bfres");
     const SarcFile* animEntry = archive->find("Model/Player00_anim.szs")->get_archive()->find("Output.bfres");
 

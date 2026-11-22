@@ -14,6 +14,8 @@
 #include <filesystem>
 #include <functional>
 
+#include "core/components/transform.hpp"
+
 struct WatchedShader
 {
     std::vector<std::string> paths;
@@ -217,7 +219,14 @@ void SplatGame::on_init(Engine& engine)
             return;
 
         if (const Map* m = w.try_get<Map>(h.hitEntity))
-            paint->apply_paint(w.get<fx::PaintableObject>(m->model), h.position, h.normal, ink->color, ink->splatSize);
+        {
+            const int stamp = ink->stamps.empty() ? -1 : ink->stamps[std::rand() % ink->stamps.size()];
+            math::vec3 dir{};
+            if (const auto* wt = w.try_get<scene::WorldTransform>(h.emitter))
+                dir = math::transform_dir(wt->matrix, {0, 0, 1});
+            paint->apply_paint(w.get<fx::PaintableObject>(m->model), h.position, h.normal, ink->color, ink->splatSize,
+                               stamp, dir, ink->heightRange);
+        }
     };
 
     watch_shader(engine, paintShaders.bake, "assets/shaders/paint_bake.vert", "assets/shaders/paint_bake.frag");

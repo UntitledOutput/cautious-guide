@@ -79,7 +79,7 @@ namespace
 
 void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
 
-    std::string mapId = "Maze00";
+    std::string mapId = "Crank00";
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_"+mapId+".szs"));
 
@@ -90,7 +90,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
     exclude_grates_from_paint(mapData.models[0], *kcl);
 
     scene::Transform gt;
-    gt.scale *= 0.8f;
+    //gt.scale *= 0.8f;
     //gt.rotation = math::from_euler(math::vec3{0, math::radians(180),0});
 
     ecs::Entity mainMapModel;

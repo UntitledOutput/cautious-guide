@@ -1689,7 +1689,7 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
                 used.insert(sel.name);
 
     for (auto& texture : textures)
-        if (used.count(texture.name))
+        if (used.count(texture.name) || models.size() == 0)
             model.textures.push_back(parse_texture(texture));
 
     std::vector<std::unordered_map<std::string_view, u32>> boneLookups(models.size());
