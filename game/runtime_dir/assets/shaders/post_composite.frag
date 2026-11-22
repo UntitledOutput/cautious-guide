@@ -32,24 +32,26 @@ layout(std140) uniform Scene
     vec4 postParams;
     vec4 inkHighlightDir[5];
     vec4 inkHighlightColor[5];
+    vec4 charaSkyColor;
+    vec4 charaGroundColor;
+    vec4 charaHemiDir;
 };
 
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform sampler2D uDof;
 uniform sampler2D uDepth;
+uniform sampler2D ccCurve;
 uniform vec4 uPost;
 uniform float uDofLevel;
 
-const float EXPOSURE = 1.0;
+const float EXPOSURE = 1.38;
 
 vec3 tonemap(vec3 c)
 {
-    c *= EXPOSURE;
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float k = l - 0.6;
-    float lm = l < 0.6 ? l : 0.6 + k / (1.0 + k / 0.4);
-    return clamp(c * (lm / max(l, 1e-4)), 0.0, 1.0);
+    c = max(c, vec3(0.0));
+    vec3 g = (c * (6.2 * c + 0.5)) / (c * (6.2 * c + 1.7) + 0.06);
+    return pow(g, vec3(2.2));
 }
 
 vec3 color_correct(vec3 linearColor)
@@ -61,6 +63,11 @@ vec3 color_correct(vec3 linearColor)
     c = mix(vec3(l), c, ccParams.x);
     c *= ccParams.y * ccTint.rgb;
     c = (c - 0.5) * ccTint.a + 0.5;
+    if (postParams.y != 0.0)
+    {
+        vec3 lc = clamp(c, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0;
+        c = vec3(texture(ccCurve, vec2(lc.r, 0.5)).r, texture(ccCurve, vec2(lc.g, 0.5)).g, texture(ccCurve, vec2(lc.b, 0.5)).b);
+    }
     c = pow(max(c, vec3(0.0)), vec3(1.0 / max(ccParams.z, 1e-3)));
     return pow(clamp(c, 0.0, 1.0), vec3(2.2));
 }
@@ -75,6 +82,7 @@ void main()
         float coc = clamp(smoothstep(uPost.z, uPost.w, dist) * uDofLevel, 0.0, 1.0);
         c = mix(c, texture(uDof, vUV).rgb, coc);
     }
+    c *= EXPOSURE;
     if (uPost.x > 0.0)
         c += texture(uBloom, vUV).rgb * uPost.x;
     FragColor = vec4(color_correct(tonemap(c)), 1.0);

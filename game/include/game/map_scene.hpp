@@ -3,6 +3,7 @@
 #include "loaders/byaml.hpp"
 #include "loaders/text_params.hpp"
 
+#include <array>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -51,6 +52,12 @@ struct MapLighting
     math::vec4 skyColor{1, 1, 1, 1};
     math::vec4 groundColor{0, 0, 0, 1};
     float hemisphereIntensity = 1.0f;
+    math::vec4 charaSkyColor{1, 1, 1, 1};
+    math::vec4 charaGroundColor{0, 0, 0, 1};
+    float charaHemisphereIntensity = 1.0f;
+    math::vec3 charaHemisphereDir{0, 1, 0};
+    bool hasCharaHemisphere = false;
+    float specularShadowEffect = 1.0f;
     math::vec4 fogColor{1, 1, 1, 0};
     float fogStart = 0.0f;
     float fogEnd = 0.0f;
@@ -85,6 +92,16 @@ struct MapLighting
     float dofStart = 250.0f;
     float dofEnd = 5000.0f;
     float dofLevel = 1.0f;
+
+    struct Curve
+    {
+        u32 numUse = 0;
+        u32 type = 0;
+        std::array<float, 30> f{};
+    };
+    std::array<Curve, 4> ccCurves{};
+    bool ccHasCurves = false;
+    std::vector<byte> cc_lut(int size = 256) const;
 
     bool ccEnabled = false;
     float ccSaturation = 1.0f;

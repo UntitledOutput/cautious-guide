@@ -6,6 +6,10 @@ out vec4 FragColor;
 uniform sampler2D uSource;
 uniform float uThreshold;
 
+const vec3 BRIGHT_WEIGHTS = vec3(0.0299, 0.0587, 0.0114);
+const float BRIGHT_OFFSET = 0.8;
+const float BRIGHT_SCALE = 0.5;
+
 void main()
 {
     vec2 texel = 1.0 / vec2(textureSize(uSource, 0));
@@ -13,8 +17,7 @@ void main()
            + texture(uSource, vUV + texel * vec2(0.5, -0.5)).rgb
            + texture(uSource, vUV + texel * vec2(-0.5, 0.5)).rgb
            + texture(uSource, vUV + texel * vec2(0.5, 0.5)).rgb;
-    c *= 0.25;
-    float l = max(c.r, max(c.g, c.b));
-    float k = max(l - uThreshold, 0.0) / max(l, 1e-4);
-    FragColor = vec4(c * k, 1.0);
+    c = clamp(c * 0.25, vec3(0.0), vec3(10000.0));
+    float k = clamp(dot(c, BRIGHT_WEIGHTS) - BRIGHT_OFFSET, 0.0, 1.0);
+    FragColor = vec4(c * k * BRIGHT_SCALE, 1.0);
 }

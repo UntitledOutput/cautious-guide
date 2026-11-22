@@ -71,6 +71,7 @@ layout(std140) uniform Material
     int color_buffer_as_albedo;
     int gambit_paintable;
     int gambit_wall_paintable;
+    int use_chara_ambient;
     float refraction_intensity;
 
     int gambit_enable_team_color_transmit;
@@ -110,6 +111,9 @@ layout(std140) uniform Scene
     vec4 postParams;
     vec4 inkHighlightDir[5];
     vec4 inkHighlightColor[5];
+    vec4 charaSkyColor;
+    vec4 charaGroundColor;
+    vec4 charaHemiDir;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -128,7 +132,8 @@ uniform sampler2D colorBuffer;
 uniform samplerCube envCube;
 uniform samplerCube envCubeInk;
 uniform sampler2D shadowMap;
-uniform sampler2D cloudMap; // copy of the scene behind, for glass
+uniform sampler2D cloudMap;
+uniform sampler2D ccCurve; // copy of the scene behind, for glass
 
 const float EXPOSURE = 1.0;
 const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
@@ -137,7 +142,7 @@ const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
 const float INK_BUMP = 1.5;
 const float REFRACTION_STRENGTH = 0.03;
-const float BAKE_INDIRECT_SCALE = 0.25; // set to 0 to compare against switch toolbox, which skips the light bake
+const float BAKE_INDIRECT_SCALE = 1.0; // set to 0 to compare against switch toolbox, which skips the light bake
 const float PI = 3.14159265;
 
 vec2 sample_paint(sampler2D tex, vec2 uv)
@@ -208,6 +213,11 @@ vec3 color_correct(vec3 linearColor)
     c = mix(vec3(l), c, ccParams.x);
     c *= ccParams.y * ccTint.rgb;
     c = (c - 0.5) * ccTint.a + 0.5;
+    if (postParams.y != 0.0)
+    {
+        vec3 lc = clamp(c, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0;
+        c = vec3(texture(ccCurve, vec2(lc.r, 0.5)).r, texture(ccCurve, vec2(lc.g, 0.5)).g, texture(ccCurve, vec2(lc.b, 0.5)).b);
+    }
     c = pow(max(c, vec3(0.0)), vec3(1.0 / max(ccParams.z, 1e-3)));
     return pow(clamp(c, 0.0, 1.0), vec3(2.2));
 }
@@ -294,11 +304,10 @@ float vis_smith(float NdotV, float NdotL, float a)
 // keeps midtones as-is and rolls off highlights
 vec3 tonemap(vec3 c)
 {
-    c *= EXPOSURE;
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float k = l - 0.6;
-    float lm = l < 0.6 ? l : 0.6 + k / (1.0 + k / 0.4);
-    return clamp(c * (lm / max(l, 1e-4)), 0.0, 1.0);
+    c = max(c * EXPOSURE, vec3(0.0));
+    vec3 k = max(c - 0.6, vec3(0.0));
+    vec3 shoulder = 0.6 + k / (1.0 + k / 0.4);
+    return clamp(mix(c, shoulder, step(vec3(0.6), c)), 0.0, 1.0);
 }
 
 void main()
@@ -415,15 +424,18 @@ void main()
 
     // slightly wrapped diffuse for the soft, bright look
     float dynShadow = enable_dynamic_depth_shadow != 0 ? sample_shadow(vWorldPos, NdotL) : 1.0;
-    float lightShadow = min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos);
+    float lightShadow = mix(postParams.w, 1.0, min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos));
     float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * lightShadow;
     vec3 ambient = mix(groundColor.rgb, skyColor.rgb, hemi) * bakeAO + bakeLight;
+    if (use_chara_ambient != 0)
+        ambient = mix(charaGroundColor.rgb, charaSkyColor.rgb, dot(N, charaHemiDir.xyz) * 0.5 + 0.5) * bakeAO;
+    ambient *= postParams.z;
     if (gambit_paint_indirect_illumination != 0)
         ambient += paint_indirect_color.rgb * paint_indirect_color.a * paint_indirect_illumination_eff * (1.0 - hemi);
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
-    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * lightShadow;
+    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * mix(1.0, lightShadow, charaHemiDir.w);
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));

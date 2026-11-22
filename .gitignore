@@ -67,6 +67,7 @@ vcpkg_installed/
 Testing/
 .cache/
 .ignore/
+rdc_dump/
 
 *.szs
 *.pack

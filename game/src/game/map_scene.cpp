@@ -67,6 +67,29 @@ namespace
         return out;
     }
 
+    float eval_curve(const MapLighting::Curve& c, float x)
+    {
+        if (c.numUse < 6 || (c.type != 7 && c.type != 10))
+            return x;
+        const u32 keys = std::min<u32>(c.numUse / 3, 10);
+        const auto at = [&](u32 i, int k) { return c.f[i * 3 + k]; };
+        if (x <= at(0, 0))
+            return at(0, 1);
+        for (u32 i = 0; i + 1 < keys; ++i)
+        {
+            const float x0 = at(i, 0), x1 = at(i + 1, 0);
+            if (x > x1)
+                continue;
+            const float dx = std::max(x1 - x0, 1e-6f);
+            const float u = (x - x0) / dx;
+            const float scale = c.type == 10 ? dx : 1.0f;
+            const float u2 = u * u, u3 = u2 * u;
+            return at(i, 1) * (2 * u3 - 3 * u2 + 1) + at(i, 2) * scale * (u3 - 2 * u2 + u) +
+                at(i + 1, 1) * (-2 * u3 + 3 * u2) + at(i + 1, 2) * scale * (u3 - u2);
+        }
+        return at(keys - 1, 1);
+    }
+
     MapObject read_object(const ByamlNode& n)
     {
         MapObject o;
@@ -232,6 +255,22 @@ MapLighting MapScene::lighting() const
         out.hemisphereIntensity = hemi->get_float("Intensity", out.hemisphereIntensity);
     }
 
+    if (const aamp::List* hemis = aglenv->root.list("HemisphereLight"))
+        for (const auto& h : hemis->objects)
+            if (h.get_bool("enable", true) && h.get_string("name") == "Chara_Amb")
+            {
+                out.hasCharaHemisphere = true;
+                out.charaSkyColor = h.get_vec4("SkyColor", out.charaSkyColor);
+                out.charaGroundColor = h.get_vec4("GroundColor", out.charaGroundColor);
+                out.charaHemisphereIntensity = h.get_float("Intensity", 1.0f);
+                out.charaHemisphereDir = h.get_vec3("Direction", {0, 1, 0});
+                break;
+            }
+
+    if (const aamp::File* lght = env.get("bglght"))
+        if (const aamp::Object* msl = lght->root.object("model_scene_light"))
+            out.specularShadowEffect = msl->get_float("specular_shadow_effect", 1.0f);
+
     if (const aamp::List* fogs = aglenv->root.list("Fog"))
     {
         int index = 0;
@@ -351,6 +390,17 @@ MapLighting MapScene::lighting() const
             out.ccSaturation = cc->get_float("saturation", 1.0f);
             out.ccBrightness = cc->get_float("brightness", 1.0f);
             out.ccGamma = cc->get_float("gamma", 1.0f);
+            if (const aamp::Param* level = cc->find("level"); level && level->raw.size() >= 4 * 128)
+            {
+                for (size_t i = 0; i < 4; ++i)
+                {
+                    const byte* src = level->raw.data() + i * 128;
+                    std::memcpy(&out.ccCurves[i].numUse, src, 4);
+                    std::memcpy(&out.ccCurves[i].type, src + 4, 4);
+                    std::memcpy(out.ccCurves[i].f.data(), src + 8, 30 * sizeof(float));
+                }
+                out.ccHasCurves = true;
+            }
             if (cc->get_bool("toycam_enable", false))
             {
                 const math::vec4 level = cc->get_vec4("toycam_level1", {1, 1, 1, 1});
@@ -361,6 +411,22 @@ MapLighting MapScene::lighting() const
                 out.ccSaturation *= cc->get_float("toycam_saturation1", 1.0f);
             }
         }
+    }
+    return out;
+}
+
+std::vector<byte> MapLighting::cc_lut(int size) const
+{
+    std::vector<byte> out(size_t(size) * 4);
+    for (int i = 0; i < size; ++i)
+    {
+        const float x = float(i) / float(size - 1);
+        for (int ch = 0; ch < 3; ++ch)
+        {
+            const float v = ccHasCurves ? eval_curve(ccCurves[3], eval_curve(ccCurves[ch], x)) : x;
+            out[size_t(i) * 4 + ch] = byte(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+        out[size_t(i) * 4 + 3] = 255;
     }
     return out;
 }

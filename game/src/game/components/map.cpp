@@ -345,6 +345,15 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         var mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
         var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
+        bool bakedSun = false;
+        for (const auto& mat : mapData.models[i].materials)
+        {
+            const auto it = mat.params.find("bake_shadow_type");
+            if (it != mat.params.end())
+                if (const int* v = std::get_if<int>(&it->second); v && (*v == 1 || *v == 2))
+                    bakedSun = true;
+        }
+        engine.world().get<ModelRenderer>(model).castShadow = !bakedSun;
 
         // set main model
         if (bfres->models[i].name == "Fld_"+mapId)
@@ -474,6 +483,28 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
 
     sl.ccParams = {light.ccSaturation, light.ccBrightness, light.ccGamma, light.ccEnabled ? 1.0f : 0.0f};
     sl.ccTint = {light.ccTint.x, light.ccTint.y, light.ccTint.z, light.ccContrast};
+
+    if (light.hasCharaHemisphere)
+    {
+        sl.charaSkyColor = linear(light.charaSkyColor, light.charaHemisphereIntensity);
+        sl.charaGroundColor = linear(light.charaGroundColor, light.charaHemisphereIntensity);
+    }
+    else
+    {
+        sl.charaSkyColor = sl.skyColor;
+        sl.charaGroundColor = sl.groundColor;
+    }
+    const math::vec3 cd = math::normalize(light.charaHemisphereDir);
+    sl.charaHemiDir = {cd.x, cd.y, cd.z, light.specularShadowEffect};
+
+    if (light.ccHasCurves)
+    {
+        const std::vector<byte> lut = light.cc_lut();
+        const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, 0x1908u, false, false});
+        r.set_global_texture("ccCurve", curveTex);
+    }
+    sl.postParams = {0.0f, light.ccHasCurves ? 1.0f : 0.0f, 1.3f, 0.2f};
+
     r.set_scene_lighting(sl);
 
     for (size_t i = 0; i < 5; ++i)
@@ -493,6 +524,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     post.bloom = light.bloomEnabled;
     post.bloomIntensity = light.bloomIntensity;
     post.bloomIterations = light.bloomIterations;
+    post.bloomThreshold = 0.75f;
     post.dof = light.dofEnabled;
     post.dofStart = light.dofStart;
     post.dofEnd = light.dofEnd;
