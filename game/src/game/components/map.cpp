@@ -9,6 +9,10 @@
 
 #include "game/game.hpp"
 #include "loaders/bfres/sarc.hpp"
+#include "game/map_scene.hpp"
+#include <cctype>
+#include <filesystem>
+#include <unordered_map>
 
 namespace
 {
@@ -75,12 +79,144 @@ namespace
                     m.uvs[1].clear();
             }
     }
+
+        struct ObjectAsset
+    {
+        graphics::ModelHandle model = graphics::invalid_model;
+        const KclFile* kcl = nullptr;
+    };
+
+    std::vector<std::string> model_candidates(const MapObject& o)
+    {
+        std::vector<std::string> out;
+        if (!o.modelName.empty())
+            out.push_back(o.modelName);
+        out.push_back(o.unitName);
+        const size_t us = o.unitName.rfind('_');
+        if (us != std::string::npos && us + 1 < o.unitName.size() &&
+            std::all_of(o.unitName.begin() + us + 1, o.unitName.end(), [](unsigned char c) { return std::isdigit(c); }))
+            out.push_back(o.unitName.substr(0, us));
+        return out;
+    }
+
+    const SarcArchive* find_model_archive(Engine& engine, const std::string& name)
+    {
+        static std::unordered_map<std::string, SarcArchive*> packs;
+        const std::string loose = "G:/Model/" + name + ".szs";
+        if (std::filesystem::exists(engine.filesystem().resolve_path(loose)))
+            return static_cast<SarcArchive*>(engine.filesystem().read_file_auto(loose));
+        for (const char* path : {"G:/Pack/Obj.pack", "G:/Pack/ObjSmall.pack", "G:/Pack/Enemy.pack"})
+        {
+            var& pack = packs[path];
+            if (!pack)
+                pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
+            if (const SarcFile* f = pack->find("Model/" + name + ".szs"))
+                return f->get_archive();
+        }
+        return nullptr;
+    }
+
+    ObjectAsset load_object_asset(Engine& engine, const MapObject& o)
+    {
+        for (const auto& name : model_candidates(o))
+        {
+            const SarcArchive* archive = find_model_archive(engine, name);
+            if (!archive)
+                continue;
+            const SarcFile* entry = archive->find("Output.bfres");
+            if (!entry)
+                continue;
+
+            var bfres = entry->get_bfres();
+            BfresModel data = bfres->parse();
+            if (data.models.empty())
+                continue;
+
+            size_t pick = 0;
+            for (size_t i = 0; i < bfres->models.size(); ++i)
+                if (bfres->models[i].name == o.unitName)
+                {
+                    pick = i;
+                    break;
+                }
+
+            ObjectAsset asset;
+            asset.model = engine.models().generate(o.unitName, data.models[pick]);
+            if (const SarcFile* k = archive->find(o.unitName + ".kcl"))
+                asset.kcl = k->get_kcl();
+            else if (const SarcFile* k2 = archive->find(name + ".kcl"))
+                asset.kcl = k2->get_kcl();
+            return asset;
+        }
+        return {};
+    }
+
+    void add_object_collision(Engine& engine, const KclFile& kcl, const math::mat4& m)
+    {
+        std::vector<math::vec3> verts;
+        std::vector<u32> idx;
+        std::vector<u16> attrs;
+        for (size_t t = 0; t < kcl.attributes.size(); ++t)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                idx.push_back(u32(verts.size()));
+                verts.push_back(math::transform_point(m, kcl.positions[kcl.indices[t * 3 + k]]));
+            }
+            attrs.push_back(kcl.attributes[t]);
+        }
+        var collider = engine.world().create();
+        engine.world().add<scene::Transform>(collider);
+        var& kc = engine.world().add<physics::Collider>(collider);
+        kc.shape = physics::ShapeType::Mesh;
+        kc.mesh.id = engine.physics().meshes().add(std::move(verts), std::move(idx), std::move(attrs));
+        kc.layer = L_Ground;
+    }
+
+    void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initializer_list<std::string_view> layers)
+    {
+        std::unordered_map<std::string, ObjectAsset> cache;
+        for (const MapObject* o : mapScene.objects_in(layers))
+        {
+            if (o->unitName.starts_with("Fld_"))
+                continue;
+
+            var it = cache.find(o->unitName);
+            if (it == cache.end())
+            {
+                ObjectAsset asset;
+                try
+                {
+                    asset = load_object_asset(engine, *o);
+                }
+                catch (const std::exception& e)
+                {
+                    std::cout << "map: " << o->unitName << " failed: " << e.what() << "\n";
+                }
+                if (asset.model == graphics::invalid_model)
+                    std::cout << "map: no model for " << o->unitName << "\n";
+                it = cache.emplace(o->unitName, asset).first;
+            }
+            if (it->second.model == graphics::invalid_model)
+                continue;
+
+            scene::Transform t;
+            t.position = o->position;
+            t.rotation = math::from_euler(
+                {math::radians(o->rotationDeg.x), math::radians(o->rotationDeg.y), math::radians(o->rotationDeg.z)});
+            t.scale = o->scale;
+            scene::spawn_model(engine.world(), it->second.model, t);
+            if (it->second.kcl)
+                add_object_collision(engine, *it->second.kcl, t.matrix());
+        }
+    }
+
 } // namespace
 
-void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
-
-    std::string mapId = "Crank00";
-
+MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile)
+{
+    MapScene mapScene = load_map_scene(engine, mapFile);
+    std::string mapId = mapScene.fieldName.substr(4);
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_"+mapId+".szs"));
 
     const SarcFile* entry = archive->find("Output.bfres");
@@ -140,6 +276,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
         }
     }
 
+    spawn_map_objects(engine, mapScene, {"Cmn", "Tmp", "Pnt", "Day"});
 
     // grates go on their own layer so squid form and ink can skip them with a mask
     const math::mat4 m = gt.matrix();
@@ -201,11 +338,26 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
             r.set_material_param(mat, "paintColor" + std::to_string(i), paint.paintColors[i]);
     }
 
+    const MapLighting light = mapScene.lighting();
+    for (var mat : asset.materials)
+    {
+        r.set_material_param(mat, "sunDirection", light.sunDirection);
+        r.set_material_param(mat, "sunColor", math::vec3{light.sunColor.x, light.sunColor.y, light.sunColor.z});
+        r.set_material_param(mat, "sunIntensity", light.sunIntensity);
+        r.set_material_param(mat, "hemiSky", math::vec3{light.skyColor.x, light.skyColor.y, light.skyColor.z});
+        r.set_material_param(mat, "hemiGround",
+                             math::vec3{light.groundColor.x, light.groundColor.y, light.groundColor.z});
+        r.set_material_param(mat, "hemiIntensity", light.hemisphereIntensity);
+    }
+
     // setup sky
-    var skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/VR_SkyDaytime00.szs"));
+    const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
+    var skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));
 
     const SarcFile* skyEntry = skyArchive->find("Output.bfres");
     var skyBfres = skyEntry->get_bfres();
     var skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyBfres->parse().models[0]);
     var model = scene::spawn_model(engine.world(), skyModelHandle);
+
+    return mapScene;
 }

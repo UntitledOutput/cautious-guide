@@ -87,6 +87,7 @@ void PaintMgr::set_stamps(std::span<const graphics::TextureData> stamps)
         math::vec4 stampData{0, 0, 0, -1};
         if (stamp >= 0 && stamp < int(stampAspects.size()))
         {
+            size *= stampScale;
             const float len = math::length(direction);
             const math::vec3 dir = len > 1e-5f ? direction * (size * stampAspects[stamp] / len) : math::vec3{};
             stampData = {dir.x, dir.y, dir.z, float(stamp)};

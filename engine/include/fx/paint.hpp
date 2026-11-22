@@ -73,6 +73,7 @@ namespace fx
         int stampColumns = 8;
         float floorCos = 0.7071f;
         float wallCos = 0.0872f;
+        float stampScale = 10.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 

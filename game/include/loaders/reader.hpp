@@ -6,6 +6,9 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include "math/vector.hpp"
+#include "math/matrix.hpp"
+#include "math/quaternion.hpp"
 
 namespace filesys
 {

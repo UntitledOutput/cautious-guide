@@ -126,12 +126,12 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
 }
 
 ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body,
-std::vector<std::pair<std::string, std::string>> remap = {})
+                              const std::vector<std::pair<std::string, std::string>>& remap = {}, bool mirrorX = false)
 {
     var& w = engine.world();
     var e = scene::spawn_model(w, handle);
     scene::attach(w, e, body);
-    scene::bind_pose_follower(w, engine.models(), e, body, remap);
+    scene::bind_pose_follower(w, engine.models(), e, body, remap, mirrorX);
     return e;
 }
 graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, const std::string& name,
@@ -146,12 +146,45 @@ graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, c
     return engine.models().generate(name, data.models[0]);
 }
 
-graphics::ModelHandle load_model(Engine& engine, const std::string& path)
+// right-hand copy of a one-sided model (shoes): flips x, fixes winding, keeps the bone names
+void mirror_model_x(graphics::ModelData& data)
+{
+    const math::mat4 flip = math::scale(math::vec3{-1.0f, 1.0f, 1.0f});
+    for (auto& m : data.meshes)
+    {
+        for (auto& p : m.positions)
+            p.x = -p.x;
+        for (auto& n : m.normals)
+            n.x = -n.x;
+        for (auto& t : m.tangents)
+            t = {-t.x, t.y, t.z, -t.w};
+        for (size_t i = 0; i + 2 < m.indices.size(); i += 3)
+            std::swap(m.indices[i + 1], m.indices[i + 2]);
+    }
+    // reflecting x keeps a rotation's x axis and negates the other two
+    for (auto& n : data.nodes)
+    {
+        n.translation.x = -n.translation.x;
+        n.rotation = {n.rotation.x, -n.rotation.y, -n.rotation.z, n.rotation.w};
+    }
+    for (auto& s : data.skins)
+        for (auto& ib : s.inverseBind)
+            ib = flip * ib * flip;
+}
+
+graphics::ModelHandle load_model(Engine& engine, const std::string& path, bool mirrorX = false)
 {
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
     var entry = archive->find("Output.bfres");
-    const BfresModel data = entry->get_bfres()->parse();
-    return engine.models().generate(entry->get_bfres()->models[0].name, data.models[0]);
+    BfresModel data = entry->get_bfres()->parse();
+
+    std::string key = entry->get_bfres()->models[0].name;
+    if (mirrorX)
+    {
+        mirror_model_x(data.models[0]);
+        key += "_mirrored";
+    }
+    return engine.models().generate(key, data.models[0]);
 }
 
 ecs::Entity setup_player(SplatGame& game_, Engine& engine)
@@ -191,6 +224,8 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     engine.filesystem().set_local_path(
         "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
+    engine.filesystem().add_overlay_path(
+        "D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
     if (const SarcFile* szs = archive->find("Model/PaintTexture.szs"))
@@ -225,7 +260,12 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     player.outfit.push_back(
         spawn_on_skeleton(engine, load_model(engine, "G:/Model/Hed_First.szs"), playerModel, {{"root", "head"}}));
     player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Clt_First_F.szs"), playerModel));
+
+    // shoes are a single left foot; the right one is a mirrored copy riding the _R bones
     player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Shs_First.szs"), playerModel));
+    player.outfit.push_back(spawn_on_skeleton(engine, load_model(engine, "G:/Model/Shs_First.szs", true), playerModel,
+                                              {{"leg2sub_L", "leg2sub_R"}, {"foot_L", "foot_R"}, {"toe_L", "toe_R"}},
+                                              true));
 
     var wpnArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Weapon.pack"));
 
@@ -257,11 +297,15 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     playerCamera.distanceDown = 20;
     playerCamera.pivotHeight = 10;
 
-    setup_player(game_, engine);
+    var plr = setup_player(game_, engine);
 
     // add test area for paint testing
     var map = engine.world().create();
-    setup_map(engine, map, *game_.paint);
+    var mapScene = setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
+
+    engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
+
+
 
     engine.filesystem().set_local_path("");
 }
@@ -424,7 +468,7 @@ void DebugState::on_enter(GameCtrl& game, Engine& engine)
 
     // add test area for paint testing
     var map = engine.world().create();
-    setup_map(engine, map, *game_.paint);
+    setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
 
 }
 

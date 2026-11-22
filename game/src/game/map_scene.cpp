@@ -1,0 +1,296 @@
+#include "game/map_scene.hpp"
+
+#include "engine.hpp"
+#include "loaders/bfres/sarc.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+
+namespace
+{
+    std::string lower(std::string s)
+    {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return s;
+    }
+
+    std::string extension_of(std::string_view file)
+    {
+        const size_t dot = file.rfind('.');
+        return dot == std::string_view::npos ? std::string{} : std::string(file.substr(dot + 1));
+    }
+
+    std::string field_name_of(const std::string& mapFile)
+    {
+        const size_t last = mapFile.rfind('_');
+        const size_t first = mapFile.find('_');
+        return last != first && last != std::string::npos ? mapFile.substr(0, last) : mapFile;
+    }
+
+    std::string env_archive_of(const std::string& fieldName)
+    {
+        std::string s = fieldName.starts_with("Fld_") ? fieldName.substr(4) : fieldName;
+        while (!s.empty() && std::isdigit(static_cast<unsigned char>(s.back())))
+            s.pop_back();
+        return s;
+    }
+
+    const SarcFile* find_suffix(const SarcArchive& archive, std::string_view suffix)
+    {
+        for (const auto& f : archive.files)
+            if (f.name.ends_with(suffix))
+                return &f;
+        return nullptr;
+    }
+
+    std::vector<std::string> text_lines(std::span<const byte> data)
+    {
+        std::vector<std::string> out;
+        std::string line;
+        for (byte c : data)
+        {
+            if (c == '\n' || c == '\r')
+            {
+                if (!line.empty())
+                    out.push_back(std::move(line));
+                line.clear();
+            }
+            else
+                line.push_back(char(c));
+        }
+        if (!line.empty())
+            out.push_back(std::move(line));
+        return out;
+    }
+
+    MapObject read_object(const ByamlNode& n)
+    {
+        MapObject o;
+        o.id = n["Id"].as_string();
+        o.unitName = n["UnitConfigName"].as_string();
+        o.modelName = n["ModelName"].as_string();
+        o.layer = n["LayerConfigName"].as_string();
+        o.position = n["Translate"].as_vec3();
+        o.rotationDeg = n["Rotate"].as_vec3();
+        o.scale = n["Scale"].as_vec3({1, 1, 1});
+        o.team = n["Team"].as_int(-1);
+        o.node = n;
+        return o;
+    }
+
+    MapRail read_rail(const ByamlNode& n)
+    {
+        MapRail r;
+        r.id = n["Id"].as_string();
+        r.layer = n["LayerConfigName"].as_string();
+        r.closed = n["IsClosed"].as_bool();
+        for (const auto& p : n["RailPoints"].items)
+            r.points.push_back(p["Translate"].as_vec3());
+        r.node = n;
+        return r;
+    }
+
+    void load_env(Engine& engine, MapScene& scene)
+    {
+        const std::string setting = std::string(scene.info["SceneEnvSetName"].as_string());
+        if (!setting.empty())
+        {
+            const size_t comma = setting.find(',');
+            scene.env.archive = setting.substr(0, comma);
+            scene.env.name = comma == std::string::npos ? "Common" : setting.substr(comma + 1);
+        }
+        else
+        {
+            scene.env.archive = env_archive_of(scene.fieldName);
+            scene.env.name = "Common";
+        }
+
+        var pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
+        const SarcFile* szs = pack->find("Env/" + scene.env.archive + ".szs");
+        if (!szs)
+        {
+            std::cout << "map: no env archive " << scene.env.archive << "\n";
+            return;
+        }
+
+        const SarcFile* genvbFile = find_suffix(*szs->get_archive(), ".genvb");
+        if (!genvbFile)
+            return;
+        const SarcArchive& genvb = *genvbFile->get_archive();
+
+        const SarcFile* bgenv = find_suffix(genvb, ".bgenv");
+        if (!bgenv)
+            return;
+        const aamp::File envDef = aamp::load(bgenv->data);
+
+        const aamp::List* sets = envDef.root.list("set_array");
+        if (!sets)
+            return;
+
+        for (const auto& set : sets->lists)
+        {
+            const aamp::Object* param = set.object("param");
+            if (!param || param->get_string("name") != scene.env.name)
+                continue;
+
+            const aamp::List* refer = set.list("refer");
+            if (!refer)
+                break;
+
+            for (const auto& ref : refer->objects)
+            {
+                const std::string file = ref.get_string("file");
+                const SarcFile* data = genvb.find(file);
+                if (!data)
+                    data = genvb.find(lower(file));
+                if (!data)
+                {
+                    std::cout << "map: env file missing " << file << "\n";
+                    continue;
+                }
+
+                const std::string ext = extension_of(file);
+                if (ext == "txt")
+                {
+                    const std::string chosen = ref.get_string("name");
+                    if (!chosen.empty())
+                        scene.env.skyModels.push_back(chosen);
+                    for (auto& line : text_lines(data->data))
+                        if (!vcontains(scene.env.skyModels, line))
+                            scene.env.skyModels.push_back(std::move(line));
+                }
+                else if (data->data.size() >= 4 && std::memcmp(data->data.data(), "AAMP", 4) == 0)
+                    scene.env.files[ext] = aamp::load(data->data);
+            }
+            break;
+        }
+    }
+}
+
+const aamp::File* MapEnvSet::get(std::string_view ext) const
+{
+    const auto it = files.find(std::string(ext));
+    return it == files.end() ? nullptr : &it->second;
+}
+
+std::vector<const MapObject*> MapScene::objects_in(std::initializer_list<std::string_view> layers) const
+{
+    std::vector<const MapObject*> out;
+    for (const auto& o : objects)
+        if (std::find(layers.begin(), layers.end(), o.layer) != layers.end())
+            out.push_back(&o);
+    return out;
+}
+
+std::vector<const MapObject*> MapScene::objects_named(std::string_view unitName) const
+{
+    std::vector<const MapObject*> out;
+    for (const auto& o : objects)
+        if (o.unitName == unitName)
+            out.push_back(&o);
+    return out;
+}
+
+MapLighting MapScene::lighting() const
+{
+    MapLighting out;
+    const aamp::File* aglenv = env.get("baglenv");
+    if (!aglenv)
+        return out;
+
+    const auto first_enabled = [&](std::string_view listName) -> const aamp::Object*
+    {
+        const aamp::List* l = aglenv->root.list(listName);
+        if (!l)
+            return nullptr;
+        for (const auto& o : l->objects)
+            if (o.get_bool("enable", true))
+                return &o;
+        return nullptr;
+    };
+
+    if (const aamp::Object* sun = first_enabled("DirectionalLight"))
+    {
+        out.sunDirection = sun->get_vec3("Direction", out.sunDirection);
+        out.sunColor = sun->get_vec4("DiffuseColor", out.sunColor);
+        out.sunIntensity = sun->get_float("Intensity", out.sunIntensity);
+    }
+
+    if (const aamp::Object* hemi = first_enabled("HemisphereLight"))
+    {
+        out.skyColor = hemi->get_vec4("SkyColor", out.skyColor);
+        out.groundColor = hemi->get_vec4("GroundColor", out.groundColor);
+        out.hemisphereIntensity = hemi->get_float("Intensity", out.hemisphereIntensity);
+    }
+
+    if (const aamp::Object* fog = first_enabled("Fog"))
+    {
+        out.fogColor = fog->get_vec4("Color", out.fogColor);
+        out.fogStart = fog->get_float("Start", out.fogStart);
+        out.fogEnd = fog->get_float("End", out.fogEnd);
+    }
+    return out;
+}
+
+MapScene load_map_scene(Engine& engine, const std::string& mapFileName)
+{
+    MapScene scene;
+    scene.fileName = mapFileName;
+    scene.fieldName = field_name_of(mapFileName);
+
+    var statics = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Static.pack"));
+
+    if (const SarcFile* mapInfo = statics->find("Mush/MapInfo.byaml"))
+    {
+        const ByamlNode all = load_byaml(mapInfo->data);
+        for (const auto& entry : all.items)
+            if (entry["MapFileName"].as_string() == mapFileName)
+            {
+                scene.info = entry;
+                break;
+            }
+    }
+    if (scene.info.is_null())
+        std::cout << "map: " << mapFileName << " not in MapInfo\n";
+
+    const SarcFile* mapSzs = statics->find("Map/" + mapFileName + ".szs");
+    if (!mapSzs)
+        throw_error("map: no placement data for " + mapFileName);
+    const SarcFile* placementFile = mapSzs->get_archive()->find(mapFileName + ".byaml");
+    if (!placementFile)
+        throw_error("map: no byaml in " + mapFileName + ".szs");
+
+    const ByamlNode placement = load_byaml(placementFile->data);
+    for (const auto& o : placement["Objs"].items)
+        scene.objects.push_back(read_object(o));
+    for (const auto& r : placement["Rails"].items)
+        scene.rails.push_back(read_rail(r));
+
+    for (const auto& o : scene.objects)
+        if (o.unitName.starts_with("Fld_") && o.layer == "Cmn")
+            scene.fieldModels.push_back(o.unitName);
+    for (const auto& name : scene.fieldModels)
+        if (!name.ends_with("_DV"))
+        {
+            scene.fieldName = name;
+            break;
+        }
+
+    for (const std::string& candidate : {scene.fieldName, field_name_of(mapFileName)})
+    {
+        const std::string path = "G:/Model/" + candidate + ".szs";
+        if (!std::filesystem::exists(engine.filesystem().resolve_path(path)))
+            continue;
+        var field = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
+        if (const SarcFile* paintFile = field->find("paintSetting.params"))
+        {
+            scene.paint = load_text_params(paintFile->data);
+            break;
+        }
+    }
+
+    load_env(engine, scene);
+    return scene;
+}

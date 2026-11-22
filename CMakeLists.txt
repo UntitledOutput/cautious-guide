@@ -11,7 +11,8 @@ else()
 endif()
 
 if (MSVC)
-    add_link_options($<$<CONFIG:Debug>:/INCREMENTAL> $<$<CONFIG:Debug>:/DEBUG:FASTLINK>)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug>:EditAndContinue>$<$<NOT:$<CONFIG:Debug>>:ProgramDatabase>")
+    add_link_options($<$<CONFIG:Debug>:/INCREMENTAL> $<$<CONFIG:Debug>:/DEBUG:FULL>)
 endif()
 
 add_subdirectory(third_party/glad)

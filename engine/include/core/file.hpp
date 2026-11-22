@@ -72,6 +72,7 @@ namespace filesys
 
     struct FilesystemConfiguration {
         std::string localPath;
+        std::vector<std::string> overlayPaths;
         std::vector<std::unique_ptr<FileOperator>> fileOperators;
     };
 
@@ -80,6 +81,7 @@ namespace filesys
 
         void set_local_path(std::string directory);
         void register_file_operator(std::unique_ptr<FileOperator> operator_);
+        void add_overlay_path(std::string directory) { _cfg.overlayPaths.push_back(std::move(directory)); }
 
         std::string read_file_str(std::string path);
         std::vector<byte> read_file(std::string path);
