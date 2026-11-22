@@ -16,6 +16,7 @@ namespace
     constexpr GLuint material_binding = 0;
     constexpr GLuint camera_binding = 1;
     constexpr GLuint object_binding = 2;
+    constexpr GLuint scene_binding = 5;
 
     struct AttribInfo
     {
@@ -302,7 +303,7 @@ namespace
         };
         bind_block("Camera", camera_binding);
         bind_block("Object", object_binding);
-
+        bind_block("Scene", scene_binding);
         
         GLint maxSsbo = 0;
         glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &maxSsbo);
@@ -391,6 +392,9 @@ RenderMgr::RenderMgr(const RenderConfiguration& cfg)
     cameraBuffer = make_buffer(sizeof(CameraData));
     glBindBufferBase(GL_UNIFORM_BUFFER, camera_binding, cameraBuffer);
 
+    sceneBuffer = make_buffer(sizeof(SceneLighting));
+    glBindBufferBase(GL_UNIFORM_BUFFER, scene_binding, sceneBuffer);
+
     auto solid = [&](byte r, byte g, byte b)
     {
         const byte px[4] = {r, g, b, 255};
@@ -406,6 +410,12 @@ RenderMgr::RenderMgr(const RenderConfiguration& cfg)
     for (GLuint i = 0; i < 3; ++i)
         glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, i, &g[i]);
     maxGroups = {u32(g[0]), u32(g[1]), u32(g[2])};
+
+
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    blackCube = create_cubemap(1);
+    const float zero[4] = {0, 0, 0, 0};
+    glClearTexImage(textures[blackCube].handle, 0, GL_RGBA, GL_FLOAT, zero);
 }
 
 RenderMgr::~RenderMgr()
@@ -928,6 +938,7 @@ void RenderMgr::flush()
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     upload(cameraBuffer, 0, sizeof(CameraData), &camera_);
+    upload(sceneBuffer, 0, sizeof(SceneLighting), &lighting_);
     upload_materials();
     std::sort(drawCalls.begin(), drawCalls.end(),
               [this](const DrawCall& a, const DrawCall& b)
@@ -937,7 +948,7 @@ void RenderMgr::flush()
                   const auto pass = [this](const DrawCall& d)
                   {
                       const RenderState& s = materials[d.material].state;
-                      return s.decal ? 1 : (s.sceneColor ? 2 : (s.blend ? 3 : 0));
+                      return s.background ? -1 : (s.decal ? 1 : (s.blend ? 2 : (s.sceneColor ? 3 : 0)));
                   };
                   if (const int pa = pass(a), pb = pass(b); pa != pb)
                       return pa < pb;
@@ -1052,8 +1063,9 @@ void RenderMgr::flush()
 
             for (u32 unit = 0; unit < m.textures.size(); ++unit)
             {
+                const GpuTexture& t = textures[m.textures[unit]];
                 glActiveTexture(GL_TEXTURE0 + unit);
-                glBindTexture(GL_TEXTURE_2D, textures[m.textures[unit]].handle);
+                glBindTexture(t.target, t.handle);
             }
 
             curMaterial = dc.material; 
@@ -1096,8 +1108,83 @@ void RenderMgr::flush()
     jointStaging.clear();
 }
 
+TextureHandle RenderMgr::create_cubemap(int size)
+{
+    const int levels = 1 + int(std::floor(std::log2(float(size))));
+    uint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
+    glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA16F, size, size);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    for (GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, wrap, GL_CLAMP_TO_EDGE);
+
+    GpuTexture t(tex);
+    t.format = GL_RGBA16F;
+    t.target = GL_TEXTURE_CUBE_MAP;
+    t.size = size;
+    textures.push_back(std::move(t));
+    return TextureHandle(textures.size() - 1);
+}
+
+void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
+                                const std::function<void()>& submit)
+{
+    const int size = textures[cube].size;
+    if (cubeCaptureTarget == invalid_handle || cubeCaptureSize != size)
+    {
+        cubeCaptureTarget = create_render_target({size, size, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0, 0, 0, 1}});
+        cubeCaptureSize = size;
+    }
+
+    static const math::vec3 dirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const math::vec3 ups[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+
+    const CameraData saved = camera_;
+    const math::mat4 proj = math::perspective(math::radians(90.0f), 1.0f, zNear, zFar);
+    const uint src = textures[targets[cubeCaptureTarget].colors[0]].handle;
+
+    for (int f = 0; f < 6; ++f)
+    {
+        camera_.view = math::look_at(position, position + dirs[f], ups[f]);
+        camera_.projection = proj;
+        camera_.viewProjection = proj * camera_.view;
+        camera_.position = {position.x, position.y, position.z, 1.0f};
+
+        drawCalls.clear();
+        jointStaging.clear();
+        submit();
+        for (auto& dc : drawCalls)
+            dc.target = cubeCaptureTarget;
+        flush();
+
+        glCopyImageSubData(src, GL_TEXTURE_2D, 0, 0, 0, 0, textures[cube].handle, GL_TEXTURE_CUBE_MAP, 0, 0, 0, f, size,
+                           size, 1);
+    }
+
+    camera_ = saved;
+    glBindTexture(GL_TEXTURE_CUBE_MAP, textures[cube].handle);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+}
+
+void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
+{
+    globalTextures[std::string(sampler)] = texture;
+    for (auto& m : materials)
+    {
+        const auto& samplers = shaders[m.shader].layout.samplers;
+        if (auto it = samplers.find(std::string(sampler)); it != samplers.end())
+            m.textures[it->second] = texture;
+    }
+}
+
 TextureHandle RenderMgr::default_texture(std::string_view sampler) const
 {
+    if (auto it = globalTextures.find(std::string(sampler)); it != globalTextures.end())
+        return it->second;
+    if (sampler.starts_with("env"))
+        return blackCube;
     if (sampler.starts_with("_n"))
         return normalTexture;
     if (sampler.starts_with("_e"))

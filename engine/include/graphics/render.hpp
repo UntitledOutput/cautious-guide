@@ -118,6 +118,16 @@ namespace graphics
         
     };
 
+    struct SceneLighting
+    {
+        math::vec4 sunDirection{0.4f, 1.0f, 0.3f, 0.0f};
+        math::vec4 sunColor{2.0f, 1.94f, 1.8f, 0.0f};
+        math::vec4 skyColor{0.42f, 0.52f, 0.68f, 0.0f};
+        math::vec4 groundColor{0.28f, 0.26f, 0.24f, 0.0f};
+        math::vec4 fogColor{0.62f, 0.7f, 1.0f, 0.6f};
+        math::vec4 fogParams{300.0f, 2500.0f, 0.0f, 0.0f};
+    };
+
     struct RenderConfiguration
     {
         u32 maxDrawCalls = UINT32_MAX;
@@ -168,6 +178,10 @@ namespace graphics
         MaterialHandle create_material(const ShaderHandle& shader);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
         TextureHandle create_texture(const TextureDescriptor& descriptor);
+        TextureHandle create_cubemap(int size);
+        void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
+                             const std::function<void()>& submit);
+        void set_global_texture(std::string_view sampler, TextureHandle texture);
 
         RenderTargetHandle create_render_target(const RenderTargetDescriptor& descriptor);
         TextureHandle render_target_texture(RenderTargetHandle h, u32 attachment = 0) ret(targets[h].colors[attachment])
@@ -198,6 +212,8 @@ namespace graphics
             std::memcpy(d.params.data() + it->second.offset, &value, sizeof(T));
         }
 
+        void set_scene_lighting(const SceneLighting& l) { lighting_ = l; }
+        const SceneLighting& scene_lighting() const { return lighting_; }
 
         void submit_draw_call(const DrawCall& drawCall);
 
@@ -251,6 +267,9 @@ namespace graphics
         std::vector<byte> computeParamsStaging;
         DispatchSize maxGroups{};
 
+        SceneLighting lighting_{};
+        uint sceneBuffer = 0;
+
         TextureHandle sceneColorTexture = 0;
         int sceneColorW = 0, sceneColorH = 0;
         void copy_scene_color(int x, int y, int w, int h);
@@ -275,6 +294,10 @@ namespace graphics
         std::vector<GpuShader> shaders;
         std::vector<GpuTexture> textures;
         std::vector<GpuRenderTarget> targets;
+        std::unordered_map<std::string, TextureHandle> globalTextures;
+        RenderTargetHandle cubeCaptureTarget = invalid_handle;
+        int cubeCaptureSize = 0;
+        TextureHandle blackCube = 0;
 
         TextureHandle whiteTexture = 0, blackTexture = 0, normalTexture = 0;
 
