@@ -303,7 +303,7 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
     // add test area for paint testing
     var map = engine.world().create();
-    var mapScene = setup_map(engine, map, *game_.paint, "Fld_UpDown00_Vss");
+    var mapScene = setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
 
     engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
 
