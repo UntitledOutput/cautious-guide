@@ -107,6 +107,9 @@ layout(std140) uniform Scene
     vec4 blobParams;
     vec4 ccParams;
     vec4 ccTint;
+    vec4 postParams;
+    vec4 inkHighlightDir[5];
+    vec4 inkHighlightColor[5];
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -132,6 +135,7 @@ const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
 const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
+const float INK_BUMP = 1.5;
 const float REFRACTION_STRENGTH = 0.03;
 const float BAKE_INDIRECT_SCALE = 0.25; // set to 0 to compare against switch toolbox, which skips the light bake
 const float PI = 3.14159265;
@@ -208,6 +212,23 @@ vec3 color_correct(vec3 linearColor)
     return pow(clamp(c, 0.0, 1.0), vec3(2.2));
 }
 
+vec3 ink_highlights(vec3 R, float rough)
+{
+    float a = rough * rough;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 5; ++i)
+    {
+        float intensity = inkHighlightDir[i].w;
+        if (intensity <= 0.0)
+            continue;
+        float r = inkHighlightColor[i].w;
+        float w = max(r * r, a * a);
+        float lobe = exp((dot(R, inkHighlightDir[i].xyz) - 1.0) / w);
+        sum += inkHighlightColor[i].rgb * intensity * (r * r / w) * lobe;
+    }
+    return sum;
+}
+
 vec4 sample_g(int idx, vec2 uv)
 {
     switch (idx)
@@ -252,7 +273,7 @@ vec3 ink_normal(vec3 N, vec3 p, vec2 uv)
     vec3 r2 = cross(N, dpdx);
     float det = dot(dpdx, r1);
     vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
-    return normalize(abs(det) * N - 4.0 * grad);
+    return normalize(abs(det) * N - INK_BUMP * grad);
 }
 
 float D_GGX(float NdotH, float a)
@@ -302,7 +323,7 @@ void main()
 
     if (unlit != 0)
     {
-        FragColor = vec4(color_correct(albedo.rgb), albedo.a);
+        FragColor = postParams.x != 0.0 ? albedo : vec4(color_correct(albedo.rgb), albedo.a);
         return;
     }
 
@@ -414,6 +435,8 @@ void main()
         if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
             env = mix(env, textureLod(envCubeInk, R, lod).rgb, ink);
     }
+    if (ink > 0.0)
+        env += ink * ink_highlights(R, roughness);
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
     vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
 
@@ -474,5 +497,5 @@ void main()
     }
 
     // framebuffer is GL_FRAMEBUFFER_SRGB, so output stays linear
-    FragColor = vec4(color_correct(tonemap(color)), albedo.a);
+    FragColor = postParams.x != 0.0 ? vec4(color, albedo.a) : vec4(color_correct(tonemap(color)), albedo.a);
 }

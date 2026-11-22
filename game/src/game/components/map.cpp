@@ -351,8 +351,6 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         {
             mainMapModel = model;
             mainMapModelHandle = mapModelHandle;
-
-            engine.world().get<ModelRenderer>(model).castShadow = false;
         } else
         {
             
@@ -477,6 +475,28 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     sl.ccParams = {light.ccSaturation, light.ccBrightness, light.ccGamma, light.ccEnabled ? 1.0f : 0.0f};
     sl.ccTint = {light.ccTint.x, light.ccTint.y, light.ccTint.z, light.ccContrast};
     r.set_scene_lighting(sl);
+
+    for (size_t i = 0; i < 5; ++i)
+    {
+        if (i < light.inkIlluminants.size())
+        {
+            const auto& il = light.inkIlluminants[i];
+            sl.inkHighlightDir[i] = {il.toLight.x, il.toLight.y, il.toLight.z, il.intensity};
+            sl.inkHighlightColor[i] = {il.color.x, il.color.y, il.color.z, il.radius};
+        }
+        else
+            sl.inkHighlightDir[i] = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+
+    var& post = r.post_settings();
+    post.enabled = true;
+    post.bloom = light.bloomEnabled;
+    post.bloomIntensity = light.bloomIntensity;
+    post.bloomIterations = light.bloomIterations;
+    post.dof = light.dofEnabled;
+    post.dofStart = light.dofStart;
+    post.dofEnd = light.dofEnd;
+    post.dofLevel = light.dofLevel;
 
 const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
     var skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));

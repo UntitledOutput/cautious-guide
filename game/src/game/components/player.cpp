@@ -204,21 +204,40 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             const var playerPosition = target->position;
             const float pitchDeg = math::lerp(_cam.pitchUp, _cam.pitchDown, _cam.yValue);
             const float pitch = math::radians(pitchDeg);
-            const float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
+            float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
 
             const math::vec3 flatForward{-std::sin(_cam.angle), 0.f, -std::cos(_cam.angle)};
             var pivot = playerPosition + math::vec3{0, _cam.pivotHeight, 0} + flatForward * _cam.lookAhead;
 
             var dir = math::vec3{-std::sin(_cam.angle) * std::cos(pitch), -std::sin(pitch),
                                  -std::cos(_cam.angle) * std::cos(pitch)};
-            wt.rotation = math::look_rotation(dir, math::vec3{0, 1, 0});
-            wt.position = pivot - dir * dist;
 
-            // slide the camera sideways to avoid walls, but don't let it get closer than the pivot
+            wt.rotation = math::look_rotation(dir, math::vec3{0, 1, 0});
+
+            // cast from the head, not the look-ahead pivot, which can sit inside a wall you're facing
+            const var head = playerPosition + math::vec3{0, _cam.pivotHeight, 0};
+            const var desired = pivot - dir * dist;
+            const var toCam = desired - head;
+            const float fullLen = math::length(toCam);
+
             physics::CastFilter filter;
             filter.ignore = playerEntity;
+            filter.mask = _cam.collisionMask;
+            float wanted = 1.f; // fraction of the way from head to the desired spot
+            if (fullLen > 1e-4f)
+                if (var hit = engine.physics().sphere_cast(engine.world(), head, _cam.collisionRadius, toCam / fullLen,
+                                                           fullLen, filter))
+                    wanted = std::max(0.f, hit->distance / fullLen);
 
-    });
+            // snap in, ease out
+            if (_cam.currentDist < 0.f || wanted < _cam.currentDist)
+                _cam.currentDist = wanted;
+            else
+                _cam.currentDist =
+                    math::lerp(_cam.currentDist, wanted, 1.f - std::exp(-_cam.returnSharpness * deltaTime));
+
+            wt.position = head + toCam * _cam.currentDist;
+        });
 
     // basic player controller
     engine.world().view<Weapon>().each(

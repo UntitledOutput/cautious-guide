@@ -68,6 +68,24 @@ struct MapLighting
     math::vec4 sealColor{0.75f, 0.75f, 0.75f, 1.0f};
     float sealAlphaMax = 0.25f;
 
+    struct Illuminant
+    {
+        math::vec3 toLight{0, 1, 0};
+        math::vec3 color{1, 1, 1};
+        float intensity = 0.0f;
+        float radius = 0.01f;
+    };
+    std::vector<Illuminant> inkIlluminants;
+
+    bool bloomEnabled = false;
+    float bloomIntensity = 0.0f;
+    int bloomIterations = 5;
+
+    bool dofEnabled = false;
+    float dofStart = 250.0f;
+    float dofEnd = 5000.0f;
+    float dofLevel = 1.0f;
+
     bool ccEnabled = false;
     float ccSaturation = 1.0f;
     float ccBrightness = 1.0f;

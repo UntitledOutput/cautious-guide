@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <string>
 
 namespace
 {
@@ -167,6 +168,11 @@ namespace
             }
             break;
         }
+
+        if (const SarcFile* cmnSzs = pack->find("Env/Cmn.szs"))
+            if (const SarcFile* cmnGenvb = find_suffix(*cmnSzs->get_archive(), ".genvb"))
+                if (const SarcFile* cmnEnv = cmnGenvb->get_archive()->find("cmn/cmn.baglenv"))
+                    scene.env.files["cmn.baglenv"] = aamp::load(cmnEnv->data);
     }
 } // namespace
 
@@ -272,6 +278,70 @@ MapLighting MapScene::lighting() const
             out.sealAlphaMax = seal->get_float("alpha_clamp_max", out.sealAlphaMax);
         }
     }
+
+    if (const aamp::List* blooms = aglenv->root.list("BloomObj"))
+        for (const auto& b : blooms->objects)
+            if (b.get_bool("enable", true))
+            {
+                out.bloomEnabled = true;
+                out.bloomIntensity = b.get_float("intensity", 0.5f);
+                out.bloomIterations = b.get_int("ex_iteration", 5);
+                break;
+            }
+
+    if (const aamp::List* dofs = aglenv->root.list("DepthOfFieldObj"))
+        for (const auto& d : dofs->objects)
+            if (d.get_bool("enable", true))
+            {
+                out.dofEnabled = d.get_bool("far_enable", false);
+                out.dofStart = d.get_float("start", out.dofStart);
+                out.dofEnd = d.get_float("end", out.dofEnd);
+                out.dofLevel = d.get_float("level", out.dofLevel);
+                break;
+            }
+
+    const auto light_direction = [&](const std::string& name, math::vec3& toLight) -> bool
+    {
+        for (const aamp::File* f : {aglenv, env.get("cmn.baglenv")})
+        {
+            if (!f)
+                continue;
+            const aamp::List* lights = f->root.list("DirectionalLight");
+            if (!lights)
+                continue;
+            for (const auto& l : lights->objects)
+                if (l.get_string("name") == name)
+                {
+                    const math::vec3 d = l.get_vec3("Direction", {0, -1, 0});
+                    toLight = {-d.x, -d.y, -d.z};
+                    return true;
+                }
+        }
+        return false;
+    };
+
+    if (const aamp::File* cube = env.get("baglcube"))
+        for (const auto& unitList : cube->root.lists)
+        {
+            const aamp::Object* unit = unitList.object("cubemap_unit");
+            if (!unit || unit->get_string("name") != "DefaultInk")
+                continue;
+            for (size_t i = 0; i < 16; ++i)
+            {
+                const aamp::Object* info = unitList.object("illuminantinfo_" + std::to_string(i));
+                if (!info || !info->get_bool("enable", true) || info->get_string("refer_tex") != "gambit_sun" ||
+                    info->get_int("blend_type", 0) != 0)
+                    continue;
+                MapLighting::Illuminant il;
+                if (!light_direction(info->get_string("refer_entity"), il.toLight))
+                    continue;
+                const math::vec4 c = info->get_vec4("color", {1, 1, 1, 1});
+                il.color = {c.x, c.y, c.z};
+                il.intensity = info->get_float("intensity", 0.0f);
+                il.radius = info->get_float("scale", 0.1f) / std::max(info->get_float("distance", 20.0f), 1e-3f);
+                out.inkIlluminants.push_back(il);
+            }
+        }
 
     if (const aamp::File* ccr = env.get("baglccr"))
     {

@@ -120,5 +120,10 @@ struct PlayerCamera
     float sensitivity = 3.7f; // rad/s at full stick, mouse scales off it too
     float mouseScale = 0.002f; // fixed, tuned once so mouse and stick feel matched
 
+    float collisionRadius = 1.f;
+    float returnSharpness = 6.f; // easing back out after a wall clears
+    float currentDist = -1.f;
+    u32 collisionMask = 1 << 0; // ground only
+
     ecs::Entity player = ecs::null_entity;
 };

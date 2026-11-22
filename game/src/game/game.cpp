@@ -117,6 +117,12 @@ void SplatGame::on_init(Engine& engine)
     rr.set_material_render_params(shadowMat, {.blend = false, .depthWrite = true, .cullBack = false});
     rr.set_shadow_material(shadowMat);
 
+    const var postVert = engine.filesystem().read_file_str("assets/shaders/post.vert");
+    rr.set_post_shaders(
+        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_bright.frag")}),
+        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_blur.frag")}),
+        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_composite.frag")}));
+
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
         {

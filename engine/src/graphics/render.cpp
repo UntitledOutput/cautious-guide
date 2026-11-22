@@ -434,19 +434,151 @@ RenderMgr::~RenderMgr()
 
 }
 
-void RenderMgr::copy_scene_color(int x, int y, int w, int h)
+void RenderMgr::copy_scene_color(int x, int y, int w, int h, uint internalFormat)
 {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, textures[sceneColorTexture].handle);
-    if (w != sceneColorW || h != sceneColorH)
+    if (w != sceneColorW || h != sceneColorH || internalFormat != sceneColorFormat)
     {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, w, h, 0, GL_RGBA,
+                     internalFormat == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         sceneColorW = w;
         sceneColorH = h;
+        sceneColorFormat = internalFormat;
     }
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, w, h);
+}
+
+void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite)
+{
+    postBright = bright;
+    postBlur = blur;
+    postComposite = composite;
+    if (!postVao)
+        glGenVertexArrays(1, &postVao);
+}
+
+void RenderMgr::ensure_post_targets(int w, int h)
+{
+    if (hdrTarget != invalid_handle && w == postW && h == postH)
+        return;
+    const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
+    hdrTarget = create_render_target({w, h, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0.1f, 0.1f, 0.12f, 1.0f}});
+    bloomA = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+    bloomB = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+    dofA = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+    dofB = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+    for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
+    {
+        glBindTexture(GL_TEXTURE_2D, textures[targets[t].colors[0]].handle);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+    postW = w;
+    postH = h;
+}
+
+void RenderMgr::bind_main_target(const int* vp)
+{
+    if (postActive)
+    {
+        const GpuRenderTarget& t = targets[hdrTarget];
+        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        glViewport(0, 0, t.width, t.height);
+        glDepthMask(GL_TRUE);
+        glClearBufferfv(GL_COLOR, 0, &t.clearColor.x);
+        const float one = 1.0f;
+        glClearBufferfv(GL_DEPTH, 0, &one);
+    }
+    else
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(vp[0], vp[1], vp[2], vp[3]);
+    }
+}
+
+void RenderMgr::run_post(const int* vp)
+{
+    const auto use = [&](ShaderHandle h)
+    {
+        const uint p = shaders[h].handle;
+        glUseProgram(p);
+        return p;
+    };
+    const auto bind_tex = [&](uint unit, TextureHandle t)
+    {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, textures[t].handle);
+    };
+    const auto draw_to = [&](RenderTargetHandle t)
+    {
+        const GpuRenderTarget& rt = targets[t];
+        glBindFramebuffer(GL_FRAMEBUFFER, rt.fbo);
+        glViewport(0, 0, rt.width, rt.height);
+    };
+    const auto blur = [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations)
+    {
+        const uint p = use(postBlur);
+        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
+        const GLint dir = glGetUniformLocation(p, "uDirection");
+        TextureHandle in = src;
+        for (int i = 0; i < iterations; ++i)
+        {
+            draw_to(tmp);
+            bind_tex(0, in);
+            glUniform2f(dir, 1.0f, 0.0f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            draw_to(dst);
+            bind_tex(0, targets[tmp].colors[0]);
+            glUniform2f(dir, 0.0f, 1.0f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            in = targets[dst].colors[0];
+        }
+    };
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glBindVertexArray(postVao);
+
+    const TextureHandle sceneTex = targets[hdrTarget].colors[0];
+    const bool doBloom = post_.bloom && post_.bloomIntensity > 0.0f;
+
+    if (doBloom)
+    {
+        draw_to(bloomA);
+        const uint p = use(postBright);
+        glUniform1i(glGetUniformLocation(p, "uSource"), 0);
+        glUniform1f(glGetUniformLocation(p, "uThreshold"), post_.bloomThreshold);
+        bind_tex(0, sceneTex);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations));
+    }
+    if (post_.dof)
+        blur(sceneTex, dofA, dofB, 2);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    const uint p = use(postComposite);
+    glUniform1i(glGetUniformLocation(p, "uScene"), 0);
+    glUniform1i(glGetUniformLocation(p, "uBloom"), 1);
+    glUniform1i(glGetUniformLocation(p, "uDof"), 2);
+    glUniform1i(glGetUniformLocation(p, "uDepth"), 3);
+    glUniform4f(glGetUniformLocation(p, "uPost"), doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f,
+                post_.dofStart, post_.dofEnd);
+    glUniform1f(glGetUniformLocation(p, "uDofLevel"), post_.dofLevel);
+    bind_tex(0, sceneTex);
+    bind_tex(1, targets[bloomA].colors[0]);
+    bind_tex(2, targets[dofB].colors[0]);
+    bind_tex(3, targets[hdrTarget].depth);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
 }
 
 u32 RenderMgr::push_joints(std::span<const math::mat4> joints)
@@ -956,6 +1088,7 @@ bool RenderMgr::reload_compute_shader(ComputeShaderHandle h, const ComputeShader
 
 void RenderMgr::flush()
 {
+    lighting_.postParams.x = (post_.enabled && postComposite != invalid_handle) ? 1.0f : 0.0f;
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE); 
     glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
@@ -1017,6 +1150,10 @@ void RenderMgr::flush()
     GLint windowViewport[4];
     glGetIntegerv(GL_VIEWPORT, windowViewport);
 
+    postActive = post_.enabled && postComposite != invalid_handle && windowViewport[2] > 0 && windowViewport[3] > 0;
+    if (postActive)
+        ensure_post_targets(windowViewport[2], windowViewport[3]);
+
     uint curProgram = 0;
     uint curVao = 0;
     u32 curMaterial = UINT32_MAX;
@@ -1025,6 +1162,7 @@ void RenderMgr::flush()
     bool firstState = true;
     bool dispatched = false;
     bool sceneCopied = false;
+    bool mainBound = false;
 
     for (u32 i = 0; i < count; ++i)
     {
@@ -1034,15 +1172,13 @@ void RenderMgr::flush()
         
         if (dc.target == invalid_handle && !dispatched)
         {
-            if (curTarget != invalid_handle)
-            {
-                glBindFramebuffer(GL_FRAMEBUFFER, 0);
-                glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
-                curTarget = invalid_handle;
-            }
             run_dispatches();
             dispatched = true;
             curProgram = 0;
+            bind_main_target(windowViewport);
+            mainBound = true;
+            curTarget = invalid_handle;
+            firstState = true;
         }
 
         if (dc.target != curTarget)
@@ -1066,7 +1202,11 @@ void RenderMgr::flush()
 
         if (dc.target == invalid_handle && !sceneCopied && materials[dc.material].state.sceneColor)
         {
-            copy_scene_color(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
+            if (postActive)
+                copy_scene_color(0, 0, postW, postH, GL_RGBA16F);
+            else
+                copy_scene_color(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3],
+                                 GL_SRGB8_ALPHA8);
             sceneCopied = true;
             curMaterial = UINT32_MAX; // unit 0 got rebound, force the material textures back
         }
@@ -1120,7 +1260,9 @@ void RenderMgr::flush()
 
     glBindVertexArray(0);
 
-    if (curTarget != invalid_handle)
+    if (mainBound && postActive)
+            run_post(windowViewport);
+    else if (curTarget != invalid_handle)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);

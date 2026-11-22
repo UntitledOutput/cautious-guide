@@ -136,6 +136,22 @@ namespace graphics
         math::vec4 blobParams{0.0f, 0.0f, 0.0f, 0.0f};
         math::vec4 ccParams{1.0f, 1.0f, 1.0f, 0.0f};
         math::vec4 ccTint{1.0f, 1.0f, 1.0f, 1.0f};
+        math::vec4 postParams{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 inkHighlightDir[5]{};
+        math::vec4 inkHighlightColor[5]{};
+    };
+
+    struct PostSettings
+    {
+        bool enabled = false;
+        bool bloom = true;
+        float bloomThreshold = 1.0f;
+        float bloomIntensity = 0.5f;
+        int bloomIterations = 5;
+        bool dof = false;
+        float dofStart = 250.0f;
+        float dofEnd = 5000.0f;
+        float dofLevel = 1.5f;
     };
 
     struct RenderConfiguration
@@ -182,6 +198,9 @@ namespace graphics
         
         void set_shadow_material(MaterialHandle h) { shadowMaterial = h; }
         int material_int(MaterialHandle h, std::string_view name) const;
+
+        void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
+        PostSettings& post_settings() { return post_; }
 
         void set_camera(const CameraData& cam) { camera_ = cam; }
 
@@ -296,7 +315,21 @@ namespace graphics
 
         TextureHandle sceneColorTexture = 0;
         int sceneColorW = 0, sceneColorH = 0;
-        void copy_scene_color(int x, int y, int w, int h);
+        PostSettings post_{};
+        ShaderHandle postBright = invalid_handle;
+        ShaderHandle postBlur = invalid_handle;
+        ShaderHandle postComposite = invalid_handle;
+        uint postVao = 0;
+        RenderTargetHandle hdrTarget = invalid_handle;
+        RenderTargetHandle bloomA = invalid_handle, bloomB = invalid_handle;
+        RenderTargetHandle dofA = invalid_handle, dofB = invalid_handle;
+        int postW = 0, postH = 0;
+        bool postActive = false;
+        uint sceneColorFormat = 0;
+        void ensure_post_targets(int w, int h);
+        void bind_main_target(const int* vp);
+        void run_post(const int* vp);
+        void copy_scene_color(int x, int y, int w, int h, uint internalFormat);
 
         FormatPool& get_pool(VertexFormat fmt);
 
