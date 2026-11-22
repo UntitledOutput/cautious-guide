@@ -448,6 +448,26 @@ std::vector<MapCubemap> MapScene::cubemaps() const
     return out;
 }
 
+TeamColors load_team_colors(Engine& engine, std::string_view set)
+{
+    TeamColors out;
+    var statics = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Static.pack"));
+    const SarcFile* file = statics ? statics->find("Parameter/GfxSetting_" + std::string(set) + ".params") : nullptr;
+    if (!file)
+        return out;
+
+    const TextParams p = load_text_params(file->data);
+    const auto color = [&](std::string_view name, math::vec4 fallback)
+    {
+        const math::vec3 c = p.get_vec3(name, {fallback.x, fallback.y, fallback.z});
+        return math::vec4{c.x, c.y, c.z, 1.0f};
+    };
+    out.a = color("mTeamAColor", out.a);
+    out.b = color("mTeamBColor", out.b);
+    out.neutral = color("mTeamNeutralColor", out.neutral);
+    return out;
+}
+
 MapScene load_map_scene(Engine& engine, const std::string& mapFileName)
 {
     MapScene scene;

@@ -444,6 +444,12 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         engine.world().add<Map>(paintCol).model = mainMapModel; // resolvePaintable looks for Map
     }
 
+        const TeamColors teams = load_team_colors(engine);
+    paint.paintColors[0] = teams.a;
+    paint.paintColors[1] = teams.b;
+    paint.paintColors[3] = teams.neutral;
+
+        paint.paintColors[0] = {0.851f, 0.302f, 0.0005f, 1.0f};
 
     var& r = engine.renderer();
     for (var mat : asset.materials)
@@ -457,10 +463,11 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     const MapLighting light = mapScene.lighting();
     const auto linear = [](math::vec4 c, float k)
     { return math::vec4{std::pow(c.x, 2.2f) * k, std::pow(c.y, 2.2f) * k, std::pow(c.z, 2.2f) * k, 0.0f}; };
+    const auto raw = [](math::vec4 c, float k) { return math::vec4{c.x * k, c.y * k, c.z * k, 0.0f}; };
 
     graphics::SceneLighting sl;
     sl.sunDirection = {-light.sunDirection.x, -light.sunDirection.y, -light.sunDirection.z, 0.0f};
-    sl.sunColor = linear(light.sunColor, light.sunIntensity);
+    sl.sunColor = raw(light.sunColor, light.sunIntensity);
     sl.skyColor = linear(light.skyColor, light.hemisphereIntensity);
     sl.groundColor = linear(light.groundColor, light.hemisphereIntensity);
     sl.fogColor = linear(light.fogColor, 1.0f);
@@ -486,8 +493,8 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
 
     if (light.hasCharaHemisphere)
     {
-        sl.charaSkyColor = linear(light.charaSkyColor, light.charaHemisphereIntensity);
-        sl.charaGroundColor = linear(light.charaGroundColor, light.charaHemisphereIntensity);
+        sl.charaSkyColor = raw(light.charaSkyColor, light.charaHemisphereIntensity * 0.675f);
+        sl.charaGroundColor = raw(light.charaGroundColor, light.charaHemisphereIntensity * 0.675f);
     }
     else
     {

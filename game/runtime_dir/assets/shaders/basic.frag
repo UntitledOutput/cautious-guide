@@ -88,6 +88,9 @@ layout(std140) uniform Material
     vec4 tex_mtx0_r0;
     vec4 tex_mtx0_r1;
     vec4 paint_indirect_color;
+    float team_color_offset_hue;
+    float team_color_offset_saturation;
+    float team_color_offset_brightness;
 };
 
 layout(std140) uniform Scene
@@ -114,6 +117,7 @@ layout(std140) uniform Scene
     vec4 charaSkyColor;
     vec4 charaGroundColor;
     vec4 charaHemiDir;
+    vec4 debugParams;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -144,6 +148,12 @@ const float INK_BUMP = 1.5;
 const float REFRACTION_STRENGTH = 0.03;
 const float BAKE_INDIRECT_SCALE = 1.0; // set to 0 to compare against switch toolbox, which skips the light bake
 const float PI = 3.14159265;
+const float CHARA_INK_ROUGHNESS = 0.025;
+const float CHARA_INK_FLATTEN = 0.978;
+const float CHARA_MIN_ROUGHNESS = 0.1;
+const float CHARA_INK_FRESNEL_SCALE = 0.02;
+const float CHARA_INK_FRESNEL_POWER = 0.2;
+const vec3 CHARA_AO_COLOR = vec3(0.1725, 0.1765, 0.251);
 
 vec2 sample_paint(sampler2D tex, vec2 uv)
 {
@@ -239,6 +249,31 @@ vec3 ink_highlights(vec3 R, float rough)
     return sum;
 }
 
+vec3 offset_team_color(vec3 c)
+{
+    if (team_color_offset_hue == 0.0 && team_color_offset_saturation == 0.0 && team_color_offset_brightness == 0.0)
+        return c;
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float d = mx - mn;
+    float h = 0.0;
+    if (d > 1e-5)
+    {
+        if (mx == c.r)
+            h = mod((c.g - c.b) / d, 6.0);
+        else if (mx == c.g)
+            h = (c.b - c.r) / d + 2.0;
+        else
+            h = (c.r - c.g) / d + 4.0;
+    }
+    float sat = mx > 1e-5 ? d / mx : 0.0;
+    h = mod(h + team_color_offset_hue, 6.0);
+    sat = clamp(sat + team_color_offset_saturation, 0.0, 1.0);
+    float v = max(mx * (1.0 + team_color_offset_brightness), 0.0);
+    vec3 k = clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    return v * mix(vec3(1.0), k, sat);
+}
+
 vec4 sample_g(int idx, vec2 uv)
 {
     switch (idx)
@@ -327,11 +362,23 @@ void main()
     else
         albedo.rgb *= albedo_tex_color;
 
+    bool chara = use_chara_ambient != 0;
+    float charaInk = 0.0;
     if (gambit_enable_team_color != 0 && tex_idx_team >= 0)
-        albedo.rgb = mix(albedo.rgb, team_color, sample_g(tex_idx_team, uv0).r);
+    {
+        float teamMask = sample_g(tex_idx_team, uv0).r;
+        albedo.rgb = mix(albedo.rgb, offset_team_color(team_color), teamMask);
+        if (chara)
+            charaInk = teamMask;
+    }
 
     if (unlit != 0)
     {
+        if (debugParams.x == 1.0)
+        {
+            FragColor = vec4(albedo.rgb, albedo.a);
+            return;
+        }
         FragColor = postParams.x != 0.0 ? albedo : vec4(color_correct(albedo.rgb), albedo.a);
         return;
     }
@@ -351,6 +398,8 @@ void main()
         vec3 nt = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
         N = normalize(cotangent_frame(Ngeo, vWorldPos, uv0) * nt);
     }
+    if (chara)
+        N = normalize(mix(N, Ngeo, CHARA_INK_FLATTEN * charaInk));
 
     float specMask = enable_specular_mask != 0 ? texture(_s0, uv0).r : 1.0;
     vec3 specColor = enable_specular != 0 ? specular_color * specular_intensity * specMask : vec3(0.0);
@@ -359,6 +408,11 @@ void main()
     bool glass = enable_color_buffer != 0 && color_buffer_as_albedo != 0;
     if (glass)
         f0 = 0.04;
+    if (chara)
+    {
+        roughness = mix(max(roughness, CHARA_MIN_ROUGHNESS), CHARA_INK_ROUGHNESS, charaInk);
+        specColor = mix(specColor, vec3(1.0), charaInk);
+    }
 
     vec3 emission = vec3(0.0);
     if (enable_emission != 0)
@@ -427,15 +481,20 @@ void main()
     float lightShadow = mix(postParams.w, 1.0, min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos));
     float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * lightShadow;
     vec3 ambient = mix(groundColor.rgb, skyColor.rgb, hemi) * bakeAO + bakeLight;
-    if (use_chara_ambient != 0)
-        ambient = mix(charaGroundColor.rgb, charaSkyColor.rgb, dot(N, charaHemiDir.xyz) * 0.5 + 0.5) * bakeAO;
-    ambient *= postParams.z;
+    float charaShadow = 1.0 - dynShadow * cloud_shadow(vWorldPos);
+    if (chara)
+    {
+        ambient = mix(charaGroundColor.rgb, charaSkyColor.rgb, dot(N, charaHemiDir.xyz) * 0.5 + 0.5);
+        diff = NdotLc * (1.0 - charaShadow);
+    }
+    else
+        ambient *= postParams.z;
     if (gambit_paint_indirect_illumination != 0)
         ambient += paint_indirect_color.rgb * paint_indirect_color.a * paint_indirect_illumination_eff * (1.0 - hemi);
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
-    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * mix(1.0, lightShadow, charaHemiDir.w);
+    vec3 spec = chara ? vec3(0.0) : PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * mix(1.0, lightShadow, charaHemiDir.w);
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));
@@ -447,13 +506,22 @@ void main()
         if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
             env = mix(env, textureLod(envCubeInk, R, lod).rgb, ink);
     }
+    if (chara && charaInk > 0.0 && envLevels > 1 && textureQueryLevels(envCubeInk) > 1)
+        env = mix(env, textureLod(envCubeInk, R, roughness * float(envLevels - 1)).rgb, charaInk);
     if (ink > 0.0)
         env += ink * ink_highlights(R, roughness);
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
     vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
+    if (chara)
+    {
+        float rim = clamp(1.0 - NdotV, 0.0, 1.0);
+        float fres = mix(specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
+                         CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), charaInk);
+        envSpec = env * specColor * fres * clamp(1.0 - roughness, 0.0, 1.0) * (1.0 - charaShadow * charaHemiDir.w);
+    }
 
     vec3 lightFres = vec3(0.0);
-    if (gambit_enable_light_fresnel != 0 && !glass)
+    if (gambit_enable_light_fresnel != 0 && !glass && !chara)
         lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35 * lightShadow;
 
     vec3 edge = vec3(0.0);
@@ -465,7 +533,7 @@ void main()
     if (enable_opa_trans != 0)
     {
         float t = (enable_opa_trans_tex != 0 && tex_idx_transmit >= 0) ? sample_g(tex_idx_transmit, uv0).r : 1.0;
-        vec3 tc = gambit_enable_team_color_transmit != 0 ? team_color : transmit_color;
+        vec3 tc = gambit_enable_team_color_transmit != 0 ? offset_team_color(team_color) : transmit_color;
         float sh = mix(1.0, lightShadow, transmit_shadow_intensity);
         float back = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * sh;
         float rim = enable_opa_trans_edge_eff != 0 ? pow(1.0 - NdotV, transmit_edge_power) * transmit_edge_intensity : 0.0;
@@ -476,7 +544,7 @@ void main()
     vec3 diffuseLit = albedo.rgb * (ambient + sunColor.rgb * diff);
     if (usePaintMap != 0)
         diffuseLit *= blob_shadow(vWorldPos);
-    if (gambit_enable_conservation_spec_energy != 0)
+    if (gambit_enable_conservation_spec_energy != 0 && !chara)
         diffuseLit *= 1.0 - Fa;
 
     // glass: see the scene behind through the tint, bent a little by the normal map
@@ -500,12 +568,37 @@ void main()
                + edge
                + transmit
                + emission;
+    if (chara)
+        color *= mix(vec3(1.0), CHARA_AO_COLOR, 1.0 - bakeAO);
 
     if (enable_fog != 0 && !glass)
     {
         float d = length(camPos.xyz - vWorldPos);
         color = mix(color, fogColor.rgb, smoothstep(fogParams.x, fogParams.y, d) * fogColor.a);
         color = mix(color, fog2Color.rgb, smoothstep(fog2Params.x, fog2Params.y, d) * fog2Color.a);
+    }
+
+    int view = int(debugParams.x + 0.5);
+    if (view != 0)
+    {
+        float shadowView = chara ? 1.0 - charaShadow : lightShadow;
+        vec3 dbg = color;
+        if (view == 1) dbg = albedo.rgb;
+        if (view == 2) dbg = N * 0.5 + 0.5;
+        if (view == 3) dbg = vec3(roughness);
+        if (view == 4) dbg = specColor;
+        if (view == 5) dbg = env;
+        if (view == 6) dbg = envSpec + spec * sunColor.rgb;
+        if (view == 7) dbg = diffuseLit;
+        if (view == 8) dbg = ambient + sunColor.rgb * diff;
+        if (view == 9) dbg = emission;
+        if (view == 10) dbg = edge + transmit + lightFres;
+        if (view == 11) dbg = vec3(shadowView);
+        if (view == 12) dbg = vec3(bakeAO);
+        if (view == 13) dbg = vec3(max(ink, charaInk));
+        if (view == 14) dbg = bakeLight;
+        FragColor = vec4(dbg, albedo.a);
+        return;
     }
 
     // framebuffer is GL_FRAMEBUFFER_SRGB, so output stays linear

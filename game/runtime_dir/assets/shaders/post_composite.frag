@@ -35,6 +35,7 @@ layout(std140) uniform Scene
     vec4 charaSkyColor;
     vec4 charaGroundColor;
     vec4 charaHemiDir;
+    vec4 debugParams;
 };
 
 uniform sampler2D uScene;
@@ -45,7 +46,7 @@ uniform sampler2D ccCurve;
 uniform vec4 uPost;
 uniform float uDofLevel;
 
-const float EXPOSURE = 1.38;
+const float EXPOSURE = 0.8;
 
 vec3 tonemap(vec3 c)
 {
@@ -75,6 +76,11 @@ vec3 color_correct(vec3 linearColor)
 void main()
 {
     vec3 c = texture(uScene, vUV).rgb;
+    if (debugParams.x != 0.0)
+    {
+        FragColor = vec4(c, 1.0);
+        return;
+    }
     if (uPost.y != 0.0)
     {
         float d = texture(uDepth, vUV).r;

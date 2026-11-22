@@ -464,5 +464,30 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         ImGui::DragFloat("mouse scale", &pc.mouseScale);
     }
 
+        if (ImGui::CollapsingHeader("chara lighting"))
+    {
+        var& r = engine.renderer();
+        graphics::SceneLighting sl = r.scene_lighting();
+        bool changed = false;
+
+        changed |= ImGui::DragFloat3("sun color", &sl.sunColor.x, 0.01f);
+        ImGui::TextDisabled("target 3.52 3.52 2.80");
+        changed |= ImGui::DragFloat3("sun dir", &sl.sunDirection.x, 0.01f);
+        ImGui::TextDisabled("target 0.37 0.71 -0.60 (or negated)");
+
+        changed |= ImGui::DragFloat3("chara sky", &sl.charaSkyColor.x, 0.005f);
+        ImGui::TextDisabled("target 0.315 0.366 0.231");
+        changed |= ImGui::DragFloat3("chara ground", &sl.charaGroundColor.x, 0.005f);
+        ImGui::TextDisabled("target 0.270 0.164 0.053");
+        changed |= ImGui::DragFloat3("chara hemi dir", &sl.charaHemiDir.x, 0.01f);
+        ImGui::TextDisabled("target 0.01 0.89 -0.45");
+
+        changed |= ImGui::DragFloat("ambient scale (postParams.z)", &sl.postParams.z, 0.01f);
+        ImGui::TextDisabled("target 1.0");
+
+        if (changed)
+            r.set_scene_lighting(sl);
+    }
+
     ImGui::End();
 }

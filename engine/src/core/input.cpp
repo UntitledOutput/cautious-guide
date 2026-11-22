@@ -71,6 +71,8 @@ void Input::handle_event(const SDL_Event& e)
                     break;
 
                 const bool down = e.type == SDL_MOUSEBUTTONDOWN;
+                if (down && !mouse_captured && ImGui::GetIO().WantCaptureMouse)
+                    break;
                 if (down && !mouseButtons[b])
                     mousePressed[b] = true;
                 if (!down && mouseButtons[b])
@@ -80,6 +82,8 @@ void Input::handle_event(const SDL_Event& e)
             }
 
         case SDL_MOUSEMOTION:
+            if (!mouse_captured && ImGui::GetIO().WantCaptureMouse)
+                break;
             mouseDelta.x += float(e.motion.xrel);
             mouseDelta.y += float(e.motion.yrel);
             break;
@@ -150,10 +154,7 @@ void Input::set_mouse_captured(bool captured)
     mouse_captured = captured;
 }
 
-void Input::toggle_mouse_captured()
-{
-    set_mouse_captured(!mouse_captured);
-}
+void Input::toggle_mouse_captured() { set_mouse_captured(!mouse_captured); }
 
 void Input::open_pad(int deviceIndex)
 {

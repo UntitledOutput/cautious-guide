@@ -136,4 +136,13 @@ struct MapScene
     std::vector<MapCubemap> cubemaps() const;
 };
 
+struct TeamColors
+{
+    math::vec4 a{0.812f, 0.345f, 0.110f, 1.0f};
+    math::vec4 b{0.078f, 0.078f, 0.580f, 1.0f};
+    math::vec4 neutral{1.0f, 1.0f, 0.0f, 1.0f};
+};
+
+TeamColors load_team_colors(Engine& engine, std::string_view set = "Vss_Regular_OrangeBlue_Default");
+
 MapScene load_map_scene(Engine& engine, const std::string& mapFileName);

@@ -142,6 +142,7 @@ namespace graphics
         math::vec4 charaSkyColor{1.0f, 1.0f, 1.0f, 1.0f};
         math::vec4 charaGroundColor{0.0f, 0.0f, 0.0f, 1.0f};
         math::vec4 charaHemiDir{0.0f, 1.0f, 0.0f, 1.0f};
+        math::vec4 debugParams{0.0f, 0.0f, 0.0f, 0.0f};
     };
 
     struct PostSettings
@@ -263,6 +264,7 @@ namespace graphics
         void submit_draw_call(const DrawCall& drawCall);
 
         void screenshot(std::string filename);
+        void request_screenshot(std::string filename) { pendingScreenshot = std::move(filename); }
 
         void flush(); 
         
@@ -302,6 +304,8 @@ namespace graphics
         };
 
         void run_dispatches();
+
+                std::string pendingScreenshot;
 
         std::vector<GpuBuffer> buffers;
         std::vector<GpuShader> compute_shaders;
