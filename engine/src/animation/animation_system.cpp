@@ -200,6 +200,39 @@ namespace
                 base[i].compensate = layer[i].compensate;
         }
     }
+
+    void step_blend(AnimationLayer& layer, const std::vector<NodeTRS>& shown, float step)
+    {
+        PoseBlend& b = layer.blend;
+        if (b.pending)
+        {
+            b.pending = false;
+            b.from = shown;
+        }
+        if (b.from.empty())
+            return;
+        b.time += step;
+        if (b.time >= b.seconds)
+            b.from.clear();
+    }
+
+    void blend_from(const AnimationLayer& layer, const std::vector<NodeTRS>& to, std::vector<NodeTRS>& out)
+    {
+        const PoseBlend& b = layer.blend;
+        if (b.from.size() != to.size())
+            return;
+        std::vector<NodeTRS> pose = to;
+        const float progress = b.progress();
+        for (size_t i = 0; i < pose.size(); ++i)
+        {
+            pose[i].t = math::lerp(b.from[i].t, to[i].t, progress);
+            pose[i].s = math::lerp(b.from[i].s, to[i].s, progress);
+            pose[i].r = math::normalize(math::slerp(b.from[i].r, to[i].r, progress));
+            if (progress < 0.5f)
+                pose[i].compensate = b.from[i].compensate;
+        }
+        blend_layer(out, pose, layer.layerMask, 1.0f);
+    }
 }
 
 
@@ -227,9 +260,149 @@ namespace animation
             chain_node(pose, asset, u32(i));
     }
 
+    void run_layers(Animator& animator, Pose& pose, const graphics::ModelAsset& asset, const ModelClips& clips,
+                    bool evaluate, float step)
+    {
+        std::vector<NodeTRS> scratch, mixed;
+        const auto clip_of = [&](const AnimationRef& ref) -> const graphics::AnimationData&
+        { return clips(ref.model)[ref.index]; };
+        const auto find_clip = [&](graphics::ModelHandle model, std::string_view name)
+        {
+            const int i = find_named(clips(model), name);
+            return i >= 0 ? AnimationRef{model, u32(i)} : AnimationHandler::invalid_ref;
+        };
+
+        pose.local.resize(asset.nodes.size());
+        for (size_t i = 0; evaluate && i < asset.nodes.size(); ++i)
+            pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale,
+                             asset.nodes[i].segmentScaleCompensate};
+
+        for (auto& layer : animator.layers)
+        {
+            auto& h = layer.handler;
+
+            if (layer.weightFadeTime > 0.0f)
+            {
+                const float rate = step / layer.weightFadeTime;
+                layer.weight += std::clamp(layer.targetWeight - layer.weight, -rate, rate);
+            }
+            else
+                layer.weight = layer.targetWeight;
+
+            step_blend(layer, animator.shown, step);
+
+            if (layer.stopped && layer.enabled)
+            {
+                layer.queuedTriggers.clear();
+                if (evaluate && layer.blend.active())
+                    blend_from(layer, pose.local, pose.local);
+                continue;
+            }
+
+            if (!layer.enabled || !h.currentAnimation.valid())
+            {
+                layer.queuedTriggers.clear();
+                continue;
+            }
+
+            if (!h.transitioning())
+            {
+                const auto& clip = clip_of(h.currentAnimation);
+                const bool finished =
+                    clip.duration > 0.0f && h.animationTime + step * h.animationSpeed >= clip.duration;
+
+                auto from_here = [&](const AnimationTransition& t)
+                {
+                    return t.sourceName == clip.name || (t.sourceName == "*" && t.destinationName != clip.name);
+                };
+
+                int chosen = -1;
+                for (auto trig = layer.queuedTriggers.rbegin();
+                     trig != layer.queuedTriggers.rend() && chosen < 0; ++trig)
+                    for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                        if (layer.transitions[ti].trigger == *trig && from_here(layer.transitions[ti]))
+                        {
+                            chosen = int(ti);
+                            break;
+                        }
+
+                if (chosen < 0 && finished)
+                    for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
+                    {
+                        const auto& t = layer.transitions[ti];
+                        if (t.trigger.empty() && t.sourceName == clip.name)
+                        {
+                            chosen = int(ti);
+                            break;
+                        }
+                    }
+
+                if (chosen >= 0)
+                {
+                    const auto& t = layer.transitions[size_t(chosen)];
+                    const AnimationRef dest = find_clip(h.currentAnimation.model, t.destinationName);
+                    if (dest.valid())
+                    {
+                        h.queue_transition(chosen, dest);
+                        const float nextDuration = clip_of(dest).duration;
+                        if (t.syncTime && clip.duration > 0.0f && nextDuration > 0.0f)
+                            h.nextAnimationTime = std::fmod(h.animationTime / clip.duration, 1.0f) * nextDuration;
+                    }
+                }
+
+                layer.queuedTriggers.clear();
+            }
+
+            h.animationTime = advance(h.animationTime, step * h.animationSpeed, clip_of(h.currentAnimation));
+
+            float fade = 0.0f;
+            if (h.transitioning())
+            {
+                const auto& t = layer.transitions[size_t(h.currentTransition)];
+                h.nextAnimationTime = advance(h.nextAnimationTime, step * t.destinationSpeed, clip_of(h.nextAnimation));
+                h.transitionTime += step;
+
+                if (t.type == Instant || h.transitionTime >= t.duration)
+                    h.complete_transition(t);
+                else
+                    fade = t.duration > 0.0f ? std::clamp(h.transitionTime / t.duration, 0.0f, 1.0f) : 1.0f;
+            }
+
+            if (!evaluate || layer.weight <= 0.0f)
+                continue;
+
+            const bool additive = layer.layerMask.type == LayerMask::Additive;
+            scratch = pose.local;
+            apply_clip(clip_of(h.currentAnimation), h.animationTime, layer.layerMask,
+                       additive ? 1.0f - fade : 1.0f, scratch);
+            if (h.transitioning())
+                apply_clip(clip_of(h.nextAnimation), h.nextAnimationTime, layer.layerMask, fade, scratch);
+            else if (layer.mixAnimation.valid() && layer.mixWeight > 0.0f)
+            {
+                const auto& clip = clip_of(h.currentAnimation);
+                const auto& partner = clip_of(layer.mixAnimation);
+                const float time = clip.duration > 0.0f ? h.animationTime / clip.duration * partner.duration : 0.0f;
+                mixed = pose.local;
+                apply_clip(partner, time, layer.layerMask, 1.0f, mixed);
+                blend_layer(scratch, mixed, layer.layerMask, std::min(layer.mixWeight, 1.0f));
+            }
+            if (layer.blend.active())
+                blend_from(layer, scratch, scratch);
+
+            blend_layer(pose.local, scratch, layer.layerMask, layer.weight);
+        }
+
+        if (!evaluate)
+            animator.shown.clear();
+        else if (std::any_of(animator.layers.begin(), animator.layers.end(),
+                             [](const AnimationLayer& layer) { return layer.blended; }))
+            animator.shown = pose.local;
+    }
+
     void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
     {
-        std::vector<NodeTRS> scratch;
+        const ModelClips clips = [&](graphics::ModelHandle m) -> const std::vector<graphics::AnimationData>&
+        { return models.get(m).animations; };
         std::vector<ecs::Entity> sources;
         world.view<PoseFollower, ModelRenderer>().each(
             [&](ecs::Entity, PoseFollower& f, ModelRenderer& mr)
@@ -260,109 +433,9 @@ namespace animation
 
                 const auto& asset = models.get(renderer.model);
                 const bool evaluate = pose_needed(e, renderer, pose) || pose.nodeWorld.size() != asset.nodes.size();
-                pose.local.resize(asset.nodes.size());
-                for (size_t i = 0; evaluate && i < asset.nodes.size(); ++i)
-                    pose.local[i] = {asset.nodes[i].translation, asset.nodes[i].rotation, asset.nodes[i].scale,
-                                     asset.nodes[i].segmentScaleCompensate};
-
                 const float step = a.playing ? dt : 0.0f;
 
-                for (auto& layer : a.layers)
-                {
-                    auto& h = layer.handler;
-
-                    if (layer.weightFadeTime > 0.0f)
-                    {
-                        const float rate = step / layer.weightFadeTime;
-                        layer.weight += std::clamp(layer.targetWeight - layer.weight, -rate, rate);
-                    }
-                    else
-                        layer.weight = layer.targetWeight;
-
-                    if (!layer.enabled || !h.currentAnimation.valid())
-                    {
-                        layer.queuedTriggers.clear();
-                        continue;
-                    }
-
-                    if (!h.transitioning())
-                    {
-                        const auto& clip = h.currentAnimation.get(models);
-                        const bool finished =
-                            clip.duration > 0.0f && h.animationTime + step * h.animationSpeed >= clip.duration;
-
-                        auto from_here = [&](const AnimationTransition& t)
-                        {
-                            return t.sourceName == clip.name || (t.sourceName == "*" && t.destinationName != clip.name);
-                        };
-
-                        int chosen = -1;
-                        for (auto trig = layer.queuedTriggers.rbegin();
-                             trig != layer.queuedTriggers.rend() && chosen < 0; ++trig)
-                            for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
-                                if (layer.transitions[ti].trigger == *trig && from_here(layer.transitions[ti]))
-                                {
-                                    chosen = int(ti);
-                                    break;
-                                }
-
-                        if (chosen < 0 && finished)
-                            for (size_t ti = 0; ti < layer.transitions.size(); ++ti)
-                            {
-                                const auto& t = layer.transitions[ti];
-                                if (t.trigger.empty() && t.sourceName == clip.name)
-                                {
-                                    chosen = int(ti);
-                                    break;
-                                }
-                            }
-
-                        if (chosen >= 0)
-                        {
-                            const auto& t = layer.transitions[size_t(chosen)];
-                            const AnimationRef dest =
-                                AnimationRef::from_name(h.currentAnimation.model, t.destinationName, models);
-                            if (dest.valid())
-                            {
-                                h.queue_transition(chosen, dest);
-                                const float nextDuration = dest.get(models).duration;
-                                if (t.syncTime && clip.duration > 0.0f && nextDuration > 0.0f)
-                                    h.nextAnimationTime =
-                                        std::fmod(h.animationTime / clip.duration, 1.0f) * nextDuration;
-                            }
-                        }
-
-                        layer.queuedTriggers.clear();
-                    }
-
-                    h.animationTime = advance(h.animationTime, step * h.animationSpeed, h.currentAnimation.get(models));
-
-                    float fade = 0.0f;
-                    if (h.transitioning())
-                    {
-                        const auto& t = layer.transitions[size_t(h.currentTransition)];
-                        h.nextAnimationTime =
-                            advance(h.nextAnimationTime, step * t.destinationSpeed, h.nextAnimation.get(models));
-                        h.transitionTime += step;
-
-                        if (t.type == Instant || h.transitionTime >= t.duration)
-                            h.complete_transition(t);
-                        else
-                            fade = t.duration > 0.0f ? std::clamp(h.transitionTime / t.duration, 0.0f, 1.0f) : 1.0f;
-                    }
-
-                    if (!evaluate || layer.weight <= 0.0f)
-                        continue;
-
-                    const bool additive = layer.layerMask.type == LayerMask::Additive;
-                    scratch = pose.local;
-                    apply_clip(h.currentAnimation.get(models), h.animationTime, layer.layerMask,
-                               additive ? 1.0f - fade : 1.0f, scratch);
-                    if (h.transitioning())
-                        apply_clip(h.nextAnimation.get(models), h.nextAnimationTime, layer.layerMask, fade, scratch);
-
-                    blend_layer(pose.local, scratch, layer.layerMask, layer.weight);
-                }
+                run_layers(a, pose, asset, clips, evaluate, step);
 
                 if (!evaluate)
                     return;
@@ -441,8 +514,49 @@ namespace animation
     }
 
 
+    ActiveAnims followed_anims(MaterialAnimator& material, const Animator* animator, const graphics::ModelAsset& asset,
+                               const ModelClips& clips)
+    {
+        ActiveAnims active;
+        material.ownPatterns = false;
+        const auto layer_at = [&](int i) -> const AnimationLayer*
+        { return animator && i >= 0 && size_t(i) < animator->layers.size() ? &animator->layers[size_t(i)] : nullptr; };
+        const AnimationLayer* layer = layer_at(material.upperLayer);
+        if (!layer || !layer->playing())
+            layer = layer_at(material.followLayer);
+        if (!layer || !layer->handler.currentAnimation.valid())
+            return active;
+
+        const AnimationHandler& h = layer->handler;
+        const auto& clip = clips(h.currentAnimation.model)[h.currentAnimation.index];
+        const float frame = h.animationTime * 60.0f;
+        const int own = find_named(asset.materialAnims, clip.name);
+        const int fallback = material.fallbackClip.empty() ? -1 : find_named(asset.materialAnims, material.fallbackClip);
+        const bool params = own >= 0 && !asset.materialAnims[size_t(own)].params.empty();
+        material.ownPatterns = own >= 0 && !asset.materialAnims[size_t(own)].patterns.empty();
+        if (fallback >= 0 && fallback != own && !(params && material.ownPatterns))
+            active.material.push_back({fallback, 0.0f, !params, !material.ownPatterns});
+        if (own >= 0)
+        {
+            const auto& a = asset.materialAnims[size_t(own)];
+            active.material.push_back({own, wrap_frame(frame, a.frameCount, a.loop || clip.loop)});
+        }
+
+        const int shown = find_named(asset.visibilityAnims, clip.name);
+        if (shown >= 0)
+        {
+            const auto& a = asset.visibilityAnims[size_t(shown)];
+            active.visibility.push_back({shown, wrap_frame(frame, a.frameCount, a.loop || clip.loop)});
+        }
+        else if (const int i = find_named(asset.visibilityAnims, material.fallbackClip); i >= 0)
+            active.visibility.push_back({i, 0.0f});
+        return active;
+    }
+
     void run_material_anims(ecs::World& world, const graphics::ModelCache& models, graphics::RenderMgr& r, float dt)
     {
+        const ModelClips clips = [&](graphics::ModelHandle m) -> const std::vector<graphics::AnimationData>&
+        { return models.get(m).animations; };
         world.view<MaterialAnimator, ModelRenderer>().each(
             [&](ecs::Entity e, MaterialAnimator& ma, ModelRenderer& mr)
             {
@@ -450,32 +564,21 @@ namespace animation
                     return;
                 const auto& asset = models.get(mr.model);
 
-                std::vector<std::pair<int, float>> matActive;
-                std::vector<std::pair<int, float>> visActive;
+                const auto* animator = world.try_get<Animator>(e);
+                ActiveAnims active = followed_anims(ma, animator, asset, clips);
                 const auto add = [&](std::string_view clip, float seconds, bool loop)
                 {
                     if (const int i = find_named(asset.materialAnims, clip); i >= 0)
                     {
                         const auto& a = asset.materialAnims[size_t(i)];
-                        matActive.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
+                        active.material.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
                     }
                     if (const int i = find_named(asset.visibilityAnims, clip); i >= 0)
                     {
                         const auto& a = asset.visibilityAnims[size_t(i)];
-                        visActive.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
+                        active.visibility.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
                     }
                 };
-
-                if (const auto* animator = world.try_get<Animator>(e);
-                    animator && ma.followLayer >= 0 && size_t(ma.followLayer) < animator->layers.size())
-                {
-                    const auto& h = animator->layers[size_t(ma.followLayer)].handler;
-                    if (h.currentAnimation.valid())
-                    {
-                        const auto& clip = h.currentAnimation.get(models);
-                        add(clip.name, h.animationTime, clip.loop);
-                    }
-                }
 
                 for (auto& t : ma.tracks)
                 {
@@ -512,13 +615,24 @@ namespace animation
                 };
 
                 std::vector<int> now;
-                for (const auto& entry : matActive)
-                    now.push_back(entry.first);
+                for (const MaterialAnimUse& use : active.material)
+                {
+                    if (use.params)
+                        now.push_back(use.index * 2);
+                    if (use.patterns)
+                        now.push_back(use.index * 2 + 1);
+                }
                 for (int prev : ma.applied)
                 {
                     if (std::find(now.begin(), now.end(), prev) != now.end())
                         continue;
-                    const auto& a = asset.materialAnims[size_t(prev)];
+                    const auto& a = asset.materialAnims[size_t(prev / 2)];
+                    if (prev % 2 == 1)
+                    {
+                        for (const auto& t : a.patterns)
+                            set_texture(a, t, t.base);
+                        continue;
+                    }
                     for (const auto& p : a.params)
                     {
                         const auto h = handle_for(p.material);
@@ -528,17 +642,17 @@ namespace animation
                         if (const auto it = base.find(p.param); it != base.end())
                             std::visit([&](const auto& v) { r.set_material_param(h, p.param, v); }, it->second);
                     }
-                    for (const auto& t : a.patterns)
-                        set_texture(a, t, t.base);
                 }
                 ma.applied = now;
 
                 std::map<std::pair<u32, std::string>, graphics::ParamValue> values;
-                for (const auto& [i, frame] : matActive)
+                for (const auto& [i, frame, params, patterns] : active.material)
                 {
                     const auto& a = asset.materialAnims[size_t(i)];
                     for (const auto& p : a.params)
                     {
+                        if (!params)
+                            break;
                         if (handle_for(p.material) == graphics::invalid_material)
                             continue;
                         const auto key = std::make_pair(p.material, p.param);
@@ -554,7 +668,7 @@ namespace animation
                         set_component(it->second, p.component, sample_baked(p.samples, frame));
                     }
                     for (const auto& t : a.patterns)
-                        if (!t.samples.empty())
+                        if (patterns && !t.samples.empty())
                             set_texture(a, t, t.samples[std::min(size_t(frame), t.samples.size() - 1)]);
                 }
                 for (const auto& [key, value] : values)
@@ -564,7 +678,7 @@ namespace animation
                 if (auto* pose = world.try_get<Pose>(e))
                 {
                     pose->nodeVisible.assign(asset.nodes.size(), 1);
-                    for (const auto& [i, frame] : visActive)
+                    for (const auto& [i, frame] : active.visibility)
                     {
                         const auto& a = asset.visibilityAnims[size_t(i)];
                         for (size_t n = 0; n < a.nodes.size(); ++n)

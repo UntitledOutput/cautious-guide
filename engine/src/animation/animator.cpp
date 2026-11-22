@@ -58,15 +58,56 @@ void LayerMask::set_mask_hierarchy(graphics::ModelHandle handle, Engine& engine,
     }
 }
 
+void AnimationLayer::play(AnimationRef clip, float blendSeconds, float startTime, float speed)
+{
+    handler.currentAnimation = clip;
+    handler.animationTime = startTime;
+    handler.animationSpeed = speed;
+    handler.currentTransition = -1;
+    handler.nextAnimation = AnimationHandler::invalid_ref;
+    queuedTriggers.clear();
+    mixAnimation = AnimationHandler::invalid_ref;
+    mixWeight = 0.0f;
+    stopped = false;
+    blended = true;
+    blend.seconds = blendSeconds;
+    blend.time = 0.0f;
+    blend.pending = true;
+}
+
+void AnimationLayer::stop(float blendSeconds)
+{
+    if (stopped)
+        return;
+    stopped = true;
+    blended = true;
+    queuedTriggers.clear();
+    blend.seconds = blendSeconds;
+    blend.time = 0.0f;
+    blend.pending = true;
+}
+
+void AnimationLayer::clear_blend()
+{
+    blend = {};
+    mixAnimation = AnimationHandler::invalid_ref;
+    mixWeight = 0.0f;
+    stopped = false;
+}
+
 const std::string& AnimationLayer::target_clip(const graphics::ModelCache& models) const
 {
     static const std::string none;
+    if (stopped)
+        return none;
     const AnimationRef& ref = handler.transitioning() ? handler.nextAnimation : handler.currentAnimation;
     return ref.valid() ? ref.get(models).name : none;
 }
 
 bool AnimationLayer::busy(const graphics::ModelCache& models) const
 {
+    if (stopped)
+        return false;
     const AnimationRef& ref = handler.transitioning() ? handler.nextAnimation : handler.currentAnimation;
     if (!ref.valid())
         return false;

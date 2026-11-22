@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/pose.hpp"
 #include "graphics/model.hpp"
 
 #include <span>
@@ -22,6 +23,9 @@ struct MaterialAnimTrack
 struct MaterialAnimator
 {
     int followLayer = 0;
+    int upperLayer = -1;
+    std::string fallbackClip;
+    bool ownPatterns = false;
     std::vector<MaterialAnimTrack> tracks;
     std::vector<int> applied;
 
@@ -98,6 +102,17 @@ struct AnimationHandler
     void complete_transition(const AnimationTransition& t);
 };
 
+struct PoseBlend
+{
+    std::vector<NodeTRS> from;
+    float seconds = 0.0f;
+    float time = 0.0f;
+    bool pending = false;
+
+    bool active() const { return pending || !from.empty(); }
+    float progress() const { return active() && seconds > 0.0f ? time / seconds : 1.0f; }
+};
+
 struct AnimationLayer
 {
     AnimationHandler handler = {};
@@ -111,6 +126,17 @@ struct AnimationLayer
     float targetWeight = 1.0f;
     float weightFadeTime = 0.15f;
 
+    AnimationRef mixAnimation = AnimationHandler::invalid_ref;
+    float mixWeight = 0.0f;
+    bool stopped = false;
+    bool blended = false;
+    PoseBlend blend;
+
+    void play(AnimationRef clip, float blendSeconds, float startTime = 0.0f, float speed = 1.0f);
+    void stop(float blendSeconds);
+    void clear_blend();
+    bool playing() const { return enabled && !stopped && handler.currentAnimation.valid(); }
+
     const std::string& target_clip(const graphics::ModelCache& models) const;
     bool busy(const graphics::ModelCache& models) const;
 };
@@ -120,4 +146,5 @@ struct Animator
     std::vector<AnimationLayer> layers;
 
     bool playing = true;
+    std::vector<NodeTRS> shown;
 };
