@@ -79,7 +79,7 @@ namespace
 
 void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
 
-    std::string mapId = "Warehouse00";
+    std::string mapId = "Maze00";
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_"+mapId+".szs"));
 
@@ -122,7 +122,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
             var& animator = engine.world().add<Animator>(model);
             for (const auto& skeletal_anim : bfres->skeletalAnims)
             {
-                if (skeletal_anim.name.starts_with(bfres->models[i].name))
+                if (skeletal_anim.name == bfres->models[i].name + "_auto")
                 {
                     // we have an animation
 

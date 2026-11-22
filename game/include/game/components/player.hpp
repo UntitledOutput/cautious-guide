@@ -38,7 +38,20 @@ struct Player
     float climbSpeedScale = 1.6f; // same as swimming in own ink
     float wallStick = 5.f;
     float wallSlideSpeed = 0.f;
-    float ledgeHopSpeed = 80.f;
+    float currentSpeed = 0.f;
+    float takeoffSpeed = 0.f;
+    float speedSharpness = 12.f;
+
+    float coyoteTime = 0.1f;
+    float jumpBuffer = 0.12f;
+    float sinceGrounded = 0.f;
+    float sinceJumpPressed = 1.f;
+
+    float climbCooldown = 0.f;
+    float wallJumpCooldown = 0.25f;
+    float wallNormalSharpness = 20.f;
+    float ledgeSearchHeight = 6.f; // how far above the chest to look for the top
+    float ledgeClearance = 1.f;
 
     ecs::Entity weapon;
     ecs::Entity model;
