@@ -104,8 +104,6 @@ void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e
         p.velocitySize = with_w(vel, p.velocitySize.w);
     }
 
-    renderer.update_buffer(e.particleBuffer, 0,
-                           {reinterpret_cast<const byte*>(e.cpu.data()), e.cpu.size() * sizeof(Particle)});
 }
 
     void ParticleMgr::emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color)
@@ -115,110 +113,100 @@ void ParticleMgr::simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e
         e.pending.push_back({{pos.x, pos.y, pos.z, float(count)}, {vel.x, vel.y, vel.z, spread}, color});
     }
 
-    void ParticleMgr::flush(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt)
+    void ParticleMgr::simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt)
     {
         physics = &physicsWorld;
-        struct Batch { ParticleEmitter* e; u32 offset, count, total; };
+        world.view<ParticleEmitter>().each(
+            [&](ecs::Entity id, ParticleEmitter& e)
+            {
+                if (e.capacity == 0 || !e.collide)
+                    return;
+                if (e.cpu.size() != e.capacity)
+                {
+                    e.cpu.assign(e.capacity, Particle{});
+                    e.cpuBounces.assign(e.capacity, 0);
+                }
+                for (const EmitRequest& r : e.pending)
+                    emit_cpu(e, r);
+                e.pending.clear();
+                simulate_cpu(world, id, e, dt);
+                e.cpuDirty = true;
+            });
+        physics = nullptr;
+
+        if (onHit)
+            for (const ParticleHit& h : hits)
+                onHit(h);
+        hits.clear();
+    }
+
+    void ParticleMgr::flush(ecs::World& world, float dt)
+    {
+        struct Batch
+        {
+            ParticleEmitter* e;
+            u32 offset, count, total;
+        };
         std::vector<Batch> batches;
         emitStaging.clear();
         ++frame;
 
-        
-        
-        world.view<ParticleEmitter>().each([&](ecs::Entity, ParticleEmitter& e)
-        {
-            if (e.capacity == 0 || e.pending.empty())
-                return;
-
-            if (e.collide)
+        world.view<ParticleEmitter>().each(
+            [&](ecs::Entity, ParticleEmitter& e)
             {
-                if (e.cpu.size() != e.capacity) { e.cpu.assign(e.capacity, Particle{}); e.cpuBounces.assign(e.capacity, 0); }
-                for (const EmitRequest& r : e.pending)
-                    emit_cpu(e, r);
+                if (e.capacity == 0 || e.collide || e.pending.empty())
+                    return;
+
+                const u32 offset = u32(emitStaging.size());
+                u32 total = 0;
+                for (EmitRequest r : e.pending)
+                {
+                    const u32 n = u32(r.positionCount.w);
+                    r.positionCount.w = float(total);
+                    total += n;
+                    emitStaging.push_back(r);
+                }
+                batches.push_back({&e, offset, u32(e.pending.size()), total});
                 e.pending.clear();
-                return;
-            }
-            
-            const u32 offset = u32(emitStaging.size());
-            u32 total = 0;
-            for (EmitRequest r : e.pending)
-            {
-                const u32 n = u32(r.positionCount.w);
-                r.positionCount.w = float(total);
-                total += n;
-                emitStaging.push_back(r);
-            }
-            batches.push_back({&e, offset, u32(e.pending.size()), total});
-            e.pending.clear();
-        });
+            });
 
-        
         if (!batches.empty())
         {
-            const size_t bytes = emitStaging.size() * sizeof(EmitRequest);
-            if (emitBuffer == graphics::invalid_handle)
-                emitBuffer = renderer.create_buffer({std::max(bytes, 64 * sizeof(EmitRequest)), graphics::BufferUsage::Storage, {}});
-            else if (renderer.buffer_size(emitBuffer) < bytes)
-                renderer.resize_buffer(emitBuffer, bytes * 2);
-            renderer.update_buffer(emitBuffer, 0, {reinterpret_cast<const byte*>(emitStaging.data()), bytes});
-
-            for (const Batch& b : batches)
-            {
-                ParticleEmitter& e = *b.e;
-                const u32 spawn = std::min(b.total, e.capacity); 
-
-                var d = renderer.make_dispatch(shaders.emit);
-                d.groups = renderer.groups_for(shaders.emit, spawn);
-                renderer.set_dispatch_buffer(d, "EmitRequests", emitBuffer, graphics::Access::Read);
-                renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::Write);
-                renderer.set_dispatch_param(d, "requestOffset", b.offset);
-                renderer.set_dispatch_param(d, "requestCount", b.count);
-                renderer.set_dispatch_param(d, "spawnCount", spawn);
-                renderer.set_dispatch_param(d, "skip", b.total - spawn);
-                renderer.set_dispatch_param(d, "head", e.head);
-                renderer.set_dispatch_param(d, "capacity", e.capacity);
-                renderer.set_dispatch_param(d, "seed", frame);
-                renderer.set_dispatch_param(d, "size", e.size);
-                renderer.set_dispatch_param(d, "lifetime", e.lifetime);
-                renderer.submit_dispatch(std::move(d));
-
-                e.head = (e.head + spawn) % e.capacity;
-            }
         }
 
-        
-        world.view<ParticleEmitter>().each([&](ecs::Entity id, ParticleEmitter& e)
-        {
-            if (e.capacity == 0)
-                return;
-
-            if (e.collide)
+        world.view<ParticleEmitter>().each(
+            [&](ecs::Entity, ParticleEmitter& e)
             {
-                if (e.cpu.size() != e.capacity) { e.cpu.assign(e.capacity, Particle{}); e.cpuBounces.assign(e.capacity, 0); }
-                simulate_cpu(world, id, e, dt);
-            }
-            else {
+                if (e.capacity == 0)
+                    return;
 
-                var d = renderer.make_dispatch(shaders.update);
-                d.groups = renderer.groups_for(shaders.update, e.capacity);
-                renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::ReadWrite);
-                renderer.set_dispatch_param(d, "gravity", e.gravity);
-                renderer.set_dispatch_param(d, "dt", dt);
-                renderer.set_dispatch_param(d, "drag", e.drag);
-                renderer.set_dispatch_param(d, "capacity", e.capacity);
-                renderer.submit_dispatch(std::move(d));
+                if (e.collide)
+                {
+                    if (e.cpuDirty && !e.cpu.empty())
+                    {
+                        renderer.update_buffer(
+                            e.particleBuffer, 0,
+                            {reinterpret_cast<const byte*>(e.cpu.data()), e.cpu.size() * sizeof(Particle)});
+                        e.cpuDirty = false;
+                    }
+                }
+                else
+                {
+                    var d = renderer.make_dispatch(shaders.update);
+                    d.groups = renderer.groups_for(shaders.update, e.capacity);
+                    renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::ReadWrite);
+                    renderer.set_dispatch_param(d, "gravity", e.gravity);
+                    renderer.set_dispatch_param(d, "dt", dt);
+                    renderer.set_dispatch_param(d, "drag", e.drag);
+                    renderer.set_dispatch_param(d, "capacity", e.capacity);
+                    renderer.submit_dispatch(std::move(d));
+                }
 
-            }
-
-            
-            renderer.submit_draw_call({
-                .mesh = e.renderType == Billboard ? quad : e.mesh, .material = e.material, .model = math::mat4::identity(),
-                                       .instanceCount = e.capacity, .instanceBuffer = e.particleBuffer});
-        });
-
-        if (onHit)
-        for (const ParticleHit& h : hits)
-            onHit(h);
-        hits.clear();
+                renderer.submit_draw_call({.mesh = e.renderType == Billboard ? quad : e.mesh,
+                                           .material = e.material,
+                                           .model = math::mat4::identity(),
+                                           .instanceCount = e.capacity,
+                                           .instanceBuffer = e.particleBuffer});
+            });
     }
 }

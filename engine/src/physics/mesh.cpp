@@ -242,6 +242,18 @@ namespace physics
             if (dn >= 0.0f || s0 < 0.0f)
                 return; // moving away, parallel, or behind the face
 
+            if (radius > 0.0f && s0 < radius)
+            {
+                const math::vec3 q = closest_on_triangle(o, a, b, c);
+                const math::vec3 d = o - q;
+                if (math::dot(d, d) < radius * radius)
+                {
+                    bestT = 0.0f;
+                    best = MeshCastHit{0.0f, q, n, t, barycentric(q, a, b, c)};
+                    return;
+                }
+            }
+
             // face: first touch is when the center is radius above the plane
             const float tf = (s0 - radius) / -dn;
             if (tf >= 0.0f && tf <= bestT)

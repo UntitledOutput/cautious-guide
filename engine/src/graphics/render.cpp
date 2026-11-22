@@ -498,6 +498,18 @@ MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
 
     return MaterialHandle(index);
 }
+MaterialHandle RenderMgr::clone_material(MaterialHandle src)
+{
+    const u32 shader = materials[src].shader;
+    const MaterialHandle h = create_material(shader);
+    const Material& s = materials[src];
+    Material& m = materials[h];
+    m.state = s.state;
+    m.params = s.params;
+    m.textures = s.textures;
+    m.dirty = true;
+    return h;
+}
 
 MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
 {

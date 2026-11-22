@@ -68,6 +68,8 @@ namespace fx
 
         ParticleRenderType renderType;
         graphics::MeshHandle mesh = graphics::invalid_handle;
+
+        bool cpuDirty = false;
     };
 
     class ParticleMgr {
@@ -76,8 +78,8 @@ namespace fx
         ParticleEmitter create_emitter(u32 capacity);
         void emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color);
         // physics is passed per call: Engine::regen_world() replaces the PhysicsWorld on every state change
-        void flush(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt); // before RenderMgr::flush
-
+        void simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt);
+        void flush(ecs::World& world, float dt);
         std::function<void(const ParticleHit&)> onHit;
     
     private:
