@@ -54,6 +54,26 @@ struct MapLighting
     math::vec4 fogColor{1, 1, 1, 0};
     float fogStart = 0.0f;
     float fogEnd = 0.0f;
+    math::vec4 fog2Color{1, 1, 1, 0};
+    float fog2Start = 0.0f;
+    float fog2End = 0.0f;
+
+    bool cloudEnabled = false;
+    std::string cloudProjector;
+    float cloudDensity = 0.0f;
+    float cloudSize = 1000.0f;
+    math::vec2 cloudScale{1, 1};
+    math::vec2 cloudVelocity{0, 0};
+
+    math::vec4 sealColor{0.75f, 0.75f, 0.75f, 1.0f};
+    float sealAlphaMax = 0.25f;
+
+    bool ccEnabled = false;
+    float ccSaturation = 1.0f;
+    float ccBrightness = 1.0f;
+    float ccGamma = 1.0f;
+    float ccContrast = 1.0f;
+    math::vec3 ccTint{1, 1, 1};
 };
 
 struct MapCubemap

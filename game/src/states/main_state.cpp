@@ -120,8 +120,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     var& player = engine.world().get<Player>(playerEntity);
     player.weapon = weaponEntity;
 
-    //player.moveSpeed = 57.6f;
-    player.moveSpeed = 50.f;
+    player.moveSpeed = 57.6f;
     player.jumpSpeed = 100;
     player.gravity = 400;
 }
@@ -241,7 +240,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
     var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
-    constexpr float playerModelScale = 1.f;
+    constexpr float playerModelScale = 1.45f;
     scene::Transform t{};
     t.scale = math::vec3{playerModelScale, playerModelScale, playerModelScale};
     var playerModel = scene::spawn_model(engine.world(), playerModelHandle, t);
@@ -304,7 +303,7 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
     // add test area for paint testing
     var map = engine.world().create();
-    var mapScene = setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
+    var mapScene = setup_map(engine, map, *game_.paint, "Fld_UpDown00_Vss");
 
     engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
 
@@ -406,10 +405,17 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 {
     scene::update_world_transforms(engine.world(), engine.models());
     capture_env_probes(engine);
+
+    var& game_ = dynamic_cast<SplatGame&>(game);
+    var focusEntity = engine.world().view<Player>().first();
+    update_player_materials(engine, game_);
+    const math::vec3 focusPos = engine.world().get<scene::Transform>(focusEntity).position;
+    update_scene_fx(engine, focusPos);
+    update_sun_shadows(engine, focusPos);
+
     scene::render_models(engine.world(), engine.models(), engine.renderer());
 
     var& particles = *dynamic_cast<SplatGame&>(game).particles;
-    var& game_ = dynamic_cast<SplatGame&>(game);
     particles.flush(engine.world(), engine.physics(), delta);
     game_.paint->flush(engine.world(), engine.physics());
 

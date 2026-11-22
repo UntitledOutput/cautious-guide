@@ -70,7 +70,23 @@ layout(std140) uniform Material
     int unlit;
     int color_buffer_as_albedo;
     int gambit_paintable;
+    int gambit_wall_paintable;
     float refraction_intensity;
+
+    int gambit_enable_team_color_transmit;
+    int gambit_enable_conservation_spec_energy;
+    int gambit_paint_indirect_illumination;
+    int enable_opa_trans_edge_eff;
+    int enable_dynamic_depth_shadow;
+    int multi_tex_calc_type_alpha;
+    float transmit_shadow_intensity;
+    float paint_indirect_illumination_eff;
+    vec4 multi_tex_reg0;
+    vec4 multi_tex_reg1;
+    vec4 multi_tex_reg2;
+    vec4 tex_mtx0_r0;
+    vec4 tex_mtx0_r1;
+    vec4 paint_indirect_color;
 };
 
 layout(std140) uniform Scene
@@ -81,6 +97,16 @@ layout(std140) uniform Scene
     vec4 groundColor;
     vec4 fogColor;
     vec4 fogParams;
+    mat4 shadowViewProj;
+    vec4 shadowParams;
+    vec4 fog2Color;
+    vec4 fog2Params;
+    vec4 cloudParams;
+    vec4 cloudScroll;
+    vec4 blobShadow;
+    vec4 blobParams;
+    vec4 ccParams;
+    vec4 ccTint;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -97,7 +123,9 @@ uniform sampler2D _g4;
 uniform sampler2D paintMap;
 uniform sampler2D colorBuffer;
 uniform samplerCube envCube;
-uniform samplerCube envCubeInk; // copy of the scene behind, for glass
+uniform samplerCube envCubeInk;
+uniform sampler2D shadowMap;
+uniform sampler2D cloudMap; // copy of the scene behind, for glass
 
 const float EXPOSURE = 1.0;
 const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
@@ -131,6 +159,53 @@ vec2 sample_paint(sampler2D tex, vec2 uv)
             team = i;
 
     return vec2(teamCoverage[team], float(team));
+}
+
+float sample_shadow(vec3 wp, float NdotL)
+{
+    if (shadowParams.x == 0.0)
+        return 1.0;
+    vec4 c = shadowViewProj * vec4(wp, 1.0);
+    vec3 p = c.xyz / c.w * 0.5 + 0.5;
+    if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0)
+        return 1.0;
+    float bias = shadowParams.y * (1.0 + 2.0 * (1.0 - clamp(NdotL, 0.0, 1.0)));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += p.z - bias > texture(shadowMap, p.xy + vec2(x, y) * shadowParams.z).r ? 0.0 : 1.0;
+    return mix(1.0, lit / 9.0, shadowParams.w);
+}
+
+float cloud_shadow(vec3 wp)
+{
+    if (cloudParams.z == 0.0)
+        return 1.0;
+    vec2 uv = wp.xz * cloudParams.x * cloudScroll.zw + cloudScroll.xy;
+    return mix(1.0, texture(cloudMap, uv).r, cloudParams.y);
+}
+
+float blob_shadow(vec3 wp)
+{
+    if (blobParams.z == 0.0)
+        return 1.0;
+    vec3 d = wp - blobShadow.xyz;
+    float radial = 1.0 - smoothstep(blobShadow.w * 0.3, blobShadow.w, length(d.xz));
+    float vertical = 1.0 - smoothstep(0.0, blobParams.y, abs(d.y));
+    return 1.0 - blobParams.x * radial * vertical;
+}
+
+vec3 color_correct(vec3 linearColor)
+{
+    if (ccParams.w == 0.0)
+        return linearColor;
+    vec3 c = pow(max(linearColor, vec3(0.0)), vec3(1.0 / 2.2));
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(l), c, ccParams.x);
+    c *= ccParams.y * ccTint.rgb;
+    c = (c - 0.5) * ccTint.a + 0.5;
+    c = pow(max(c, vec3(0.0)), vec3(1.0 / max(ccParams.z, 1e-3)));
+    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
 }
 
 vec4 sample_g(int idx, vec2 uv)
@@ -207,44 +282,47 @@ vec3 tonemap(vec3 c)
 
 void main()
 {
+    vec2 uv0 = vUV;
+    if (tex_mtx0_r0.x != 0.0 || tex_mtx0_r0.y != 0.0)
+        uv0 = vec2(dot(tex_mtx0_r0.xyz, vec3(vUV, 1.0)), dot(tex_mtx0_r1.xyz, vec3(vUV, 1.0)));
 
-    vec4 albedo = texture(_a0, vUV);
+    vec4 albedo = texture(_a0, uv0);
     if (alpha_test != 0 && albedo.a < ALPHA_CUTOFF)
         discard;
     albedo.a *= transparency;
 
     // the multi texture acts as the mask for where albedo_tex_color (the tentacle/team tint) goes
     if (enable_multi_texture != 0 && tex_idx_multi_a >= 0 && multi_tex_calc_type_color == 1)
-        albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, vUV).r);
+        albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, uv0).r);
     else
         albedo.rgb *= albedo_tex_color;
 
     if (gambit_enable_team_color != 0 && tex_idx_team >= 0)
-        albedo.rgb = mix(albedo.rgb, team_color, sample_g(tex_idx_team, vUV).r);
+        albedo.rgb = mix(albedo.rgb, team_color, sample_g(tex_idx_team, uv0).r);
 
     if (unlit != 0)
     {
-        FragColor = vec4(albedo.rgb, albedo.a);
+        FragColor = vec4(color_correct(albedo.rgb), albedo.a);
         return;
     }
 
     if (enable_color_buffer != 0)
     {
-        albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, vUV).r);
+        albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, uv0).r);
     }
 
     vec3 Ngeo = normalize(vNormal);
     vec3 N = Ngeo;
     if (enable_normal_map != 0)
     {
-        vec2 nxy = texture(_n0, vUV).rg * 2.0 - 1.0;
+        vec2 nxy = texture(_n0, uv0).rg * 2.0 - 1.0;
         nxy.y *= NORMAL_Y_SIGN;
         nxy *= normal_map_weight;
         vec3 nt = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
-        N = normalize(cotangent_frame(Ngeo, vWorldPos, vUV) * nt);
+        N = normalize(cotangent_frame(Ngeo, vWorldPos, uv0) * nt);
     }
 
-    float specMask = enable_specular_mask != 0 ? texture(_s0, vUV).r : 1.0;
+    float specMask = enable_specular_mask != 0 ? texture(_s0, uv0).r : 1.0;
     vec3 specColor = enable_specular != 0 ? specular_color * specular_intensity * specMask : vec3(0.0);
     float roughness = clamp(specular_roughness, 0.04, 1.0);
     float f0 = mix(0.5, 0.04, clamp(specular_fresnel_i, 0.0, 1.0));
@@ -257,13 +335,13 @@ void main()
     {
         emission = emission_color * emission_intensity;
         if (enable_emission_map != 0)
-            emission *= tex_idx_emission >= 0 ? sample_g(tex_idx_emission, vUV).rgb : texture(_e0, vUV).rgb;
+            emission *= tex_idx_emission >= 0 ? sample_g(tex_idx_emission, uv0).rgb : texture(_e0, uv0).rgb;
         if (gambit_enable_albedo_emission != 0)
             emission *= pow(albedo.rgb, vec3(albedo_emission_power));
     }
 
     float ink = 0.0;
-    if (usePaintMap != 0 && gambit_paintable != 0)
+    if (usePaintMap != 0 && (gambit_paintable != 0 || gambit_wall_paintable != 0))
     {
         vec2 p = sample_paint(paintMap, vUV1);
         float w = fwidth(p.x);
@@ -315,12 +393,16 @@ void main()
     }
 
     // slightly wrapped diffuse for the soft, bright look
-    float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * bakeShadow;
+    float dynShadow = enable_dynamic_depth_shadow != 0 ? sample_shadow(vWorldPos, NdotL) : 1.0;
+    float lightShadow = min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos);
+    float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * lightShadow;
     vec3 ambient = mix(groundColor.rgb, skyColor.rgb, hemi) * bakeAO + bakeLight;
+    if (gambit_paint_indirect_illumination != 0)
+        ambient += paint_indirect_color.rgb * paint_indirect_color.a * paint_indirect_illumination_eff * (1.0 - hemi);
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
-    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * bakeShadow;
+    vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * lightShadow;
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));
@@ -337,7 +419,7 @@ void main()
 
     vec3 lightFres = vec3(0.0);
     if (gambit_enable_light_fresnel != 0 && !glass)
-        lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35;
+        lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35 * lightShadow;
 
     vec3 edge = vec3(0.0);
     if (enable_edge_light != 0)
@@ -347,13 +429,20 @@ void main()
     vec3 transmit = vec3(0.0);
     if (enable_opa_trans != 0)
     {
-        float t = (enable_opa_trans_tex != 0 && tex_idx_transmit >= 0) ? sample_g(tex_idx_transmit, vUV).r : 1.0;
-        float back = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0);
-        float rim = pow(1.0 - NdotV, transmit_edge_power) * transmit_edge_intensity * (1.0 - 0.5 * NdotLc);
-        transmit = transmit_color * transmit_intensity * t * (back + rim) * TRANSMIT_SCALE;
+        float t = (enable_opa_trans_tex != 0 && tex_idx_transmit >= 0) ? sample_g(tex_idx_transmit, uv0).r : 1.0;
+        vec3 tc = gambit_enable_team_color_transmit != 0 ? team_color : transmit_color;
+        float sh = mix(1.0, lightShadow, transmit_shadow_intensity);
+        float back = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * sh;
+        float rim = enable_opa_trans_edge_eff != 0 ? pow(1.0 - NdotV, transmit_edge_power) * transmit_edge_intensity : 0.0;
+        vec3 lightIn = sunColor.rgb * back + (ambient + sunColor.rgb * NdotLc * sh) * rim;
+        transmit = tc * transmit_intensity * t * lightIn * TRANSMIT_SCALE;
     }
 
     vec3 diffuseLit = albedo.rgb * (ambient + sunColor.rgb * diff);
+    if (usePaintMap != 0)
+        diffuseLit *= blob_shadow(vWorldPos);
+    if (gambit_enable_conservation_spec_energy != 0)
+        diffuseLit *= 1.0 - Fa;
 
     // glass: see the scene behind through the tint, bent a little by the normal map
     if (enable_color_buffer != 0)
@@ -381,8 +470,9 @@ void main()
     {
         float d = length(camPos.xyz - vWorldPos);
         color = mix(color, fogColor.rgb, smoothstep(fogParams.x, fogParams.y, d) * fogColor.a);
+        color = mix(color, fog2Color.rgb, smoothstep(fog2Params.x, fog2Params.y, d) * fog2Color.a);
     }
 
     // framebuffer is GL_FRAMEBUFFER_SRGB, so output stays linear
-    FragColor = vec4(tonemap(color), albedo.a);
+    FragColor = vec4(color_correct(tonemap(color)), albedo.a);
 }

@@ -1245,6 +1245,15 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
                 case PT::Vector4F:
                     m.params[p.name] = p.vector4Value;
                     break;
+                case PT::TexSrt:
+                    {
+                        const float sx = p.texSrt[0], sy = p.texSrt[1], rot = p.texSrt[2], tx = p.texSrt[3],
+                                    ty = p.texSrt[4];
+                        const float c = std::cos(rot), s = std::sin(rot);
+                        m.params[p.name + "_r0"] = math::vec4{sx * c, -sy * s, tx, 0.0f};
+                        m.params[p.name + "_r1"] = math::vec4{sx * s, sy * c, ty, 0.0f};
+                        break;
+                    }
                 default:
                     break;
             }

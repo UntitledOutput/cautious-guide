@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 
@@ -225,11 +226,71 @@ MapLighting MapScene::lighting() const
         out.hemisphereIntensity = hemi->get_float("Intensity", out.hemisphereIntensity);
     }
 
-    if (const aamp::Object* fog = first_enabled("Fog"))
+    if (const aamp::List* fogs = aglenv->root.list("Fog"))
     {
-        out.fogColor = fog->get_vec4("Color", out.fogColor);
-        out.fogStart = fog->get_float("Start", out.fogStart);
-        out.fogEnd = fog->get_float("End", out.fogEnd);
+        int index = 0;
+        for (const auto& fog : fogs->objects)
+        {
+            if (!fog.get_bool("enable", true))
+                continue;
+            if (index == 0)
+            {
+                out.fogColor = fog.get_vec4("Color", out.fogColor);
+                out.fogStart = fog.get_float("Start", out.fogStart);
+                out.fogEnd = fog.get_float("End", out.fogEnd);
+            }
+            else if (index == 1)
+            {
+                out.fog2Color = fog.get_vec4("Color", out.fog2Color);
+                out.fog2Start = fog.get_float("Start", out.fog2Start);
+                out.fog2End = fog.get_float("End", out.fog2End);
+            }
+            ++index;
+        }
+    }
+
+    if (const aamp::Object* projector = first_enabled("Projector"))
+    {
+        const float height = projector->get_vec3("view_pos", {0, 1000, 0}).y;
+        const float fovy = projector->get_float("fovy", 45.0f) * 3.14159265f / 180.0f;
+        out.cloudSize = 2.0f * height * std::tan(fovy * 0.5f);
+    }
+
+    if (const aamp::File* shadow = env.get("bgsdw"))
+    {
+        if (const aamp::Object* proj = shadow->root.object("projection_shadow_0"))
+        {
+            out.cloudProjector = proj->get_string("proj_name");
+            out.cloudEnabled = !out.cloudProjector.empty();
+            out.cloudDensity = proj->get_float("density", 1.0f);
+            out.cloudScale = proj->get_vec2("bias_scale", {1, 1});
+            out.cloudVelocity = proj->get_vec2("anim_trans_vel", {0, 0});
+        }
+        if (const aamp::Object* seal = shadow->root.object("seal_shadow_parameter"))
+        {
+            out.sealColor = seal->get_vec4("color", out.sealColor);
+            out.sealAlphaMax = seal->get_float("alpha_clamp_max", out.sealAlphaMax);
+        }
+    }
+
+    if (const aamp::File* ccr = env.get("baglccr"))
+    {
+        if (const aamp::Object* cc = ccr->root.object("color_correction"))
+        {
+            out.ccEnabled = cc->get_bool("enable", true);
+            out.ccSaturation = cc->get_float("saturation", 1.0f);
+            out.ccBrightness = cc->get_float("brightness", 1.0f);
+            out.ccGamma = cc->get_float("gamma", 1.0f);
+            if (cc->get_bool("toycam_enable", false))
+            {
+                const math::vec4 level = cc->get_vec4("toycam_level1", {1, 1, 1, 1});
+                const math::vec4 mul = cc->get_vec4("toycam_mul_color", {1, 1, 1, 1});
+                const float bright = cc->get_float("toycam_brightness", 1.0f);
+                out.ccTint = {level.x * mul.x * bright, level.y * mul.y * bright, level.z * mul.z * bright};
+                out.ccContrast = cc->get_float("toycam_contrast", 1.0f);
+                out.ccSaturation *= cc->get_float("toycam_saturation1", 1.0f);
+            }
+        }
     }
     return out;
 }
@@ -289,7 +350,8 @@ MapScene load_map_scene(Engine& engine, const std::string& mapFileName)
         if (o.unitName.starts_with("Fld_") && o.layer == "Cmn")
             scene.fieldModels.push_back(o.unitName);
     for (const auto& name : scene.fieldModels)
-        if (!name.ends_with("_DV") && std::filesystem::exists(engine.filesystem().resolve_path("G:/Model/" + name + ".szs")))
+        if (!name.ends_with("_DV") &&
+            std::filesystem::exists(engine.filesystem().resolve_path("G:/Model/" + name + ".szs")))
         {
             scene.fieldName = name;
             break;

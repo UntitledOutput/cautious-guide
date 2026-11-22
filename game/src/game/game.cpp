@@ -110,6 +110,13 @@ void SplatGame::on_init(Engine& engine)
     defaultShader = engine.renderer().create_shader(shader_descriptor);
     watch_shader(engine, defaultShader, "assets/shaders/basic.vert", "assets/shaders/basic.frag");
 
+    var& rr = engine.renderer();
+    const var shadowShader = rr.create_shader(
+        {engine.filesystem().read_file_str("assets/shaders/basic.vert"), "#version 440 core\nvoid main() {}\n"});
+    const var shadowMat = rr.create_material(shadowShader);
+    rr.set_material_render_params(shadowMat, {.blend = false, .depthWrite = true, .cullBack = false});
+    rr.set_shadow_material(shadowMat);
+
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
         {

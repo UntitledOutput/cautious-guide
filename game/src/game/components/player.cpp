@@ -277,6 +277,42 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
         });
 }
 
+void update_player_materials(Engine& engine, SplatGame& game)
+{
+    var& w = engine.world();
+    var& r = engine.renderer();
+    w.view<Player, fx::PaintProbe>().each(
+        [&](ecs::Entity, Player& p, fx::PaintProbe& probe)
+        {
+            const int team = w.get<InkEmitter>(w.get<Weapon>(p.weapon).paintEmitter).color;
+            const math::vec4 tc = game.paint->paintColors[team];
+
+            math::vec4 indirect{0, 0, 0, 0};
+            if (probe.result.hit && probe.result.team >= 0)
+            {
+                const math::vec4 c = game.paint->paintColors[probe.result.team];
+                indirect = {c.x, c.y, c.z, probe.result.coverage};
+            }
+
+            std::vector<ecs::Entity> parts = p.outfit;
+            parts.push_back(p.model);
+            if (p.squid != ecs::null_entity)
+                parts.push_back(p.squid);
+
+            for (ecs::Entity e : parts)
+            {
+                const ModelRenderer* mr = w.try_get<ModelRenderer>(e);
+                if (!mr)
+                    continue;
+                for (graphics::MaterialHandle m : engine.models().get(mr->model).materials)
+                {
+                    r.set_material_param(m, "team_color", math::vec3{tc.x, tc.y, tc.z});
+                    r.set_material_param(m, "paint_indirect_color", indirect);
+                }
+            }
+        });
+}
+
 void update_player_movement(Engine& engine, float dt)
 {
     var& w = engine.world();

@@ -1,11 +1,11 @@
 #pragma once
-#include "core/util.hpp"
-#include "math/vector.hpp"
 #include <array>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+#include "core/util.hpp"
+#include "math/vector.hpp"
 
 namespace aamp
 {
@@ -74,6 +74,7 @@ namespace aamp
         int32_t get_int(std::string_view name, int32_t fallback = 0) const;
         bool get_bool(std::string_view name, bool fallback = false) const;
         std::string get_string(std::string_view name, std::string fallback = {}) const;
+        math::vec2 get_vec2(std::string_view name, math::vec2 fallback = {0, 0}) const;
         math::vec3 get_vec3(std::string_view name, math::vec3 fallback = {0, 0, 0}) const;
         math::vec4 get_vec4(std::string_view name, math::vec4 fallback = {0, 0, 0, 0}) const;
     };
@@ -100,4 +101,4 @@ namespace aamp
     };
 
     File load(std::span<const byte> data);
-}
+} // namespace aamp

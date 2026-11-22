@@ -90,6 +90,7 @@ private:
 
 void update_player(Engine& engine, SplatGame& game, float delta); // camera, per frame
 void update_player_movement(Engine& engine, float dt); // fixed tick
+void update_player_materials(Engine& engine, SplatGame& game);
 
 struct CameraCurvePoint
 {
@@ -105,8 +106,7 @@ struct PlayerCamera
     float pitchUp = -50.f;
     float pitchDown = 79.f;
 
-    // float pivotHeight = 22.f;
-    float pivotHeight = 16.5f;
+    float pivotHeight = 22.f;
     float lookAhead = 5.f;
     float distanceScale = 1.f;
 

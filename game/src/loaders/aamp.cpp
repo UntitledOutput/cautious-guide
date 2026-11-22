@@ -85,7 +85,7 @@ namespace aamp
                 return l;
             }
         };
-    }
+    } // namespace
 
     float Param::component(size_t index) const
     {
@@ -150,6 +150,12 @@ namespace aamp
         return p ? p->as_string() : fallback;
     }
 
+    math::vec2 Object::get_vec2(std::string_view name, math::vec2 fallback) const
+    {
+        const Param* p = find(name);
+        return p ? p->as_vec2() : fallback;
+    }
+
     math::vec3 Object::get_vec3(std::string_view name, math::vec3 fallback) const
     {
         const Param* p = find(name);
@@ -196,4 +202,4 @@ namespace aamp
         f.root = p.list(0x18 + typeLength);
         return f;
     }
-}
+} // namespace aamp

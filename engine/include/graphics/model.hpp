@@ -219,8 +219,9 @@ namespace graphics
 
     void compute_node_world(std::span<const NodeData> nodes, std::span<math::mat4> out);
 
-    void submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
-                      std::span<const MaterialHandle> overrides = {}, std::span<const math::mat4> pose = {});
+void submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
+                      std::span<const MaterialHandle> overrides = {}, std::span<const math::mat4> pose = {},
+                      bool castShadow = true);
 
     std::unique_ptr<ModelLoader> make_gltf_loader();
 } // namespace graphics
