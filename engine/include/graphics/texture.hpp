@@ -16,5 +16,8 @@ namespace graphics {
         friend RenderMgr;
         u32 handle;
         u32 format = 0; 
+
+        u32 target = 0x0DE1;
+        int size = 0;
     };
 }

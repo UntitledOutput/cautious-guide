@@ -213,6 +213,21 @@ namespace
 
 } // namespace
 
+void capture_env_probes(Engine& engine)
+{
+    var& r = engine.renderer();
+    engine.world().view<EnvProbe>().each(
+        [&](ecs::Entity, EnvProbe& p)
+        {
+            if (p.captured)
+                return;
+            r.capture_cubemap(p.cube, p.position, p.zNear, p.zFar,
+                              [&] { scene::render_models(engine.world(), engine.models(), r); });
+            r.set_global_texture(p.sampler, p.cube);
+            p.captured = true;
+        });
+}
+
 MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile)
 {
     MapScene mapScene = load_map_scene(engine, mapFile);
@@ -276,7 +291,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         }
     }
 
-    spawn_map_objects(engine, mapScene, {"Cmn", "Tmp", "Pnt", "Day"});
+    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"});
 
     // grates go on their own layer so squid form and ink can skip them with a mask
     const math::mat4 m = gt.matrix();
@@ -339,25 +354,44 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     }
 
     const MapLighting light = mapScene.lighting();
-    for (var mat : asset.materials)
-    {
-        r.set_material_param(mat, "sunDirection", light.sunDirection);
-        r.set_material_param(mat, "sunColor", math::vec3{light.sunColor.x, light.sunColor.y, light.sunColor.z});
-        r.set_material_param(mat, "sunIntensity", light.sunIntensity);
-        r.set_material_param(mat, "hemiSky", math::vec3{light.skyColor.x, light.skyColor.y, light.skyColor.z});
-        r.set_material_param(mat, "hemiGround",
-                             math::vec3{light.groundColor.x, light.groundColor.y, light.groundColor.z});
-        r.set_material_param(mat, "hemiIntensity", light.hemisphereIntensity);
-    }
+    const auto linear = [](math::vec4 c, float k)
+    { return math::vec4{std::pow(c.x, 2.2f) * k, std::pow(c.y, 2.2f) * k, std::pow(c.z, 2.2f) * k, 0.0f}; };
 
-    // setup sky
-    const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
+    graphics::SceneLighting sl;
+    sl.sunDirection = {-light.sunDirection.x, -light.sunDirection.y, -light.sunDirection.z, 0.0f};
+    sl.sunColor = linear(light.sunColor, light.sunIntensity);
+    sl.skyColor = linear(light.skyColor, light.hemisphereIntensity);
+    sl.groundColor = linear(light.groundColor, light.hemisphereIntensity);
+    sl.fogColor = linear(light.fogColor, 1.0f);
+    sl.fogColor.w = light.fogColor.w;
+    sl.fogParams = {light.fogStart, light.fogEnd, 0.0f, 0.0f};
+    r.set_scene_lighting(sl);
+
+const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
     var skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));
+    var skyBfres = skyArchive->find("Output.bfres")->get_bfres();
 
-    const SarcFile* skyEntry = skyArchive->find("Output.bfres");
-    var skyBfres = skyEntry->get_bfres();
-    var skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyBfres->parse().models[0]);
-    var model = scene::spawn_model(engine.world(), skyModelHandle);
+    graphics::ModelData skyData = skyBfres->parse().models[0];
+    for (auto& node : skyData.nodes)
+        std::erase_if(node.meshes,
+                      [&](u32 mi) { return skyData.materials[skyData.meshes[mi].material].name.starts_with("VRC_"); });
+
+    scene::Transform skyT;
+    skyT.rotation = math::from_euler({0.0f, math::radians(mapScene.info["RotateVR"].as_float()), 0.0f});
+    skyT.position.y = mapScene.info["YoffsetVR"].as_float();
+    var skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
+    scene::spawn_model(engine.world(), skyModelHandle, skyT);
+
+    for (const MapCubemap& c : mapScene.cubemaps())
+    {
+        var probe = engine.world().create();
+        var& p = engine.world().add<EnvProbe>(probe);
+        p.cube = r.create_cubemap(256);
+        p.position = c.position;
+        p.zNear = c.zNear;
+        p.zFar = c.zFar;
+        p.sampler = c.name == "DefaultInk" ? "envCubeInk" : "envCube";
+    }
 
     return mapScene;
 }

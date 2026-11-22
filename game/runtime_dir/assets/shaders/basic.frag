@@ -67,6 +67,20 @@ layout(std140) uniform Material
     vec3 gsys_bake_light_scale;    float gsys_bake_opacity;
     float ao_density;
     float shadow_density;
+    int unlit;
+    int color_buffer_as_albedo;
+    int gambit_paintable;
+    float refraction_intensity;
+};
+
+layout(std140) uniform Scene
+{
+    vec4 sunDirection;
+    vec4 sunColor;
+    vec4 skyColor;
+    vec4 groundColor;
+    vec4 fogColor;
+    vec4 fogParams;
 };
 
 // shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
@@ -81,16 +95,10 @@ uniform sampler2D _g2;
 uniform sampler2D _g3;
 uniform sampler2D _g4;
 uniform sampler2D paintMap;
-uniform sampler2D colorBuffer; // copy of the scene behind, for glass
+uniform sampler2D colorBuffer;
+uniform samplerCube envCube;
+uniform samplerCube envCubeInk; // copy of the scene behind, for glass
 
-// demo light rig, move these into a uniform block once scenes have real lights
-const vec3 SUN_DIR = normalize(vec3(0.4, 1.0, 0.3));
-const vec3 SUN_COLOR = vec3(1.0, 0.97, 0.9) * 2.0;
-const vec3 SKY_COLOR = vec3(0.42, 0.52, 0.68);
-const vec3 GROUND_COLOR = vec3(0.28, 0.26, 0.24);
-const vec3 FOG_COLOR = vec3(0.62, 0.7, 1.0);
-const float FOG_START = 300.0;
-const float FOG_END = 2500.0;
 const float EXPOSURE = 1.0;
 const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
 const float TRANSMIT_SCALE = 0.3;
@@ -214,6 +222,12 @@ void main()
     if (gambit_enable_team_color != 0 && tex_idx_team >= 0)
         albedo.rgb = mix(albedo.rgb, team_color, sample_g(tex_idx_team, vUV).r);
 
+    if (unlit != 0)
+    {
+        FragColor = vec4(albedo.rgb, albedo.a);
+        return;
+    }
+
     if (enable_color_buffer != 0)
     {
         albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, vUV).r);
@@ -234,6 +248,9 @@ void main()
     vec3 specColor = enable_specular != 0 ? specular_color * specular_intensity * specMask : vec3(0.0);
     float roughness = clamp(specular_roughness, 0.04, 1.0);
     float f0 = mix(0.5, 0.04, clamp(specular_fresnel_i, 0.0, 1.0));
+    bool glass = enable_color_buffer != 0 && color_buffer_as_albedo != 0;
+    if (glass)
+        f0 = 0.04;
 
     vec3 emission = vec3(0.0);
     if (enable_emission != 0)
@@ -246,7 +263,7 @@ void main()
     }
 
     float ink = 0.0;
-    if (usePaintMap != 0)
+    if (usePaintMap != 0 && gambit_paintable != 0)
     {
         vec2 p = sample_paint(paintMap, vUV1);
         float w = fwidth(p.x);
@@ -264,7 +281,7 @@ void main()
     }
 
     vec3 V = normalize(camPos.xyz - vWorldPos);
-    vec3 L = SUN_DIR;
+    vec3 L = normalize(sunDirection.xyz);
     vec3 H = normalize(V + L);
     float NdotL = dot(N, L);
     float NdotLc = max(NdotL, 0.0);
@@ -299,20 +316,28 @@ void main()
 
     // slightly wrapped diffuse for the soft, bright look
     float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * bakeShadow;
-    vec3 ambient = mix(GROUND_COLOR, SKY_COLOR, hemi) * bakeAO + bakeLight;
+    vec3 ambient = mix(groundColor.rgb, skyColor.rgb, hemi) * bakeAO + bakeLight;
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
     vec3 spec = PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * bakeShadow;
 
     vec3 R = reflect(-V, N);
-    vec3 env = mix(GROUND_COLOR, SKY_COLOR * 1.4, smoothstep(-0.2, 0.4, R.y));
+    vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));
+    int envLevels = textureQueryLevels(envCube);
+    if (envLevels > 1)
+    {
+        float lod = roughness * float(envLevels - 1);
+        env = textureLod(envCube, R, lod).rgb;
+        if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
+            env = mix(env, textureLod(envCubeInk, R, lod).rgb, ink);
+    }
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
     vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
 
     vec3 lightFres = vec3(0.0);
-    if (gambit_enable_light_fresnel != 0)
-        lightFres = albedo.rgb * SUN_COLOR * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35;
+    if (gambit_enable_light_fresnel != 0 && !glass)
+        lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35;
 
     vec3 edge = vec3(0.0);
     if (enable_edge_light != 0)
@@ -328,30 +353,34 @@ void main()
         transmit = transmit_color * transmit_intensity * t * (back + rim) * TRANSMIT_SCALE;
     }
 
-    vec3 diffuseLit = albedo.rgb * (ambient + SUN_COLOR * diff);
+    vec3 diffuseLit = albedo.rgb * (ambient + sunColor.rgb * diff);
 
     // glass: see the scene behind through the tint, bent a little by the normal map
     if (enable_color_buffer != 0)
     {
         mat3 v = mat3(view);
-        vec2 offset = ((v * N).xy - (v * Ngeo).xy) * REFRACTION_STRENGTH;
+        float strength = refraction_intensity > 0.0 ? refraction_intensity : REFRACTION_STRENGTH;
+        vec2 offset = ((v * N).xy - (v * Ngeo).xy) * strength;
         vec2 screenUV = gl_FragCoord.xy / vec2(textureSize(colorBuffer, 0));
         vec3 behind = texture(colorBuffer, screenUV + offset).rgb;
-        diffuseLit = mix(behind * albedo.rgb, diffuseLit, clamp(transparency, 0.0, 1.0));
+        if (color_buffer_as_albedo != 0)
+            diffuseLit = behind * albedo_tex_color;
+        else
+            diffuseLit = mix(behind * albedo.rgb, diffuseLit, clamp(transparency, 0.0, 1.0));
     }
 
     vec3 color = diffuseLit
-               + spec * SUN_COLOR
+               + spec * sunColor.rgb
                + envSpec
                + lightFres
                + edge
                + transmit
                + emission;
 
-    if (enable_fog != 0)
+    if (enable_fog != 0 && !glass)
     {
         float d = length(camPos.xyz - vWorldPos);
-        color = mix(color, FOG_COLOR, smoothstep(FOG_START, FOG_END, d) * 0.6);
+        color = mix(color, fogColor.rgb, smoothstep(fogParams.x, fogParams.y, d) * fogColor.a);
     }
 
     // framebuffer is GL_FRAMEBUFFER_SRGB, so output stays linear

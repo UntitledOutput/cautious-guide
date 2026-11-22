@@ -167,7 +167,7 @@ namespace
             break;
         }
     }
-}
+} // namespace
 
 const aamp::File* MapEnvSet::get(std::string_view ext) const
 {
@@ -230,6 +230,23 @@ MapLighting MapScene::lighting() const
         out.fogColor = fog->get_vec4("Color", out.fogColor);
         out.fogStart = fog->get_float("Start", out.fogStart);
         out.fogEnd = fog->get_float("End", out.fogEnd);
+    }
+    return out;
+}
+
+std::vector<MapCubemap> MapScene::cubemaps() const
+{
+    std::vector<MapCubemap> out;
+    const aamp::File* cube = env.get("baglcube");
+    if (!cube)
+        return out;
+    for (const auto& l : cube->root.lists)
+    {
+        const aamp::Object* unit = l.object("cubemap_unit");
+        if (!unit || !unit->get_bool("enable", true))
+            continue;
+        out.push_back({unit->get_string("name"), unit->get_vec3("position"), unit->get_float("near", 1.0f),
+                       unit->get_float("far", 50000.0f)});
     }
     return out;
 }

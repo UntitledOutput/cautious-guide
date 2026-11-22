@@ -173,6 +173,17 @@ void SplatGame::on_init(Engine& engine)
             if (md.state.sceneColor)
                 r.set_material_texture(h, "colorBuffer", r.scene_color_texture());
 
+            if (md.name.size() > 4 && md.name.starts_with("VR") && md.name[3] == '_')
+            {
+                graphics::RenderState s = md.state;
+                s.background = true;
+                s.depthWrite = false;
+                s.cullBack = false;
+                r.set_material_render_params(h, s);
+                r.set_material_param(h, "unlit", 1);
+                r.set_material_param(h, "alpha_test", 0);
+            }
+
             return h;
         });
     

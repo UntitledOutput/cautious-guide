@@ -224,8 +224,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     engine.filesystem().set_local_path(
         "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
-    engine.filesystem().add_overlay_path(
-        "D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
+    //engine.filesystem().add_overlay_path("D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
     if (const SarcFile* szs = archive->find("Model/PaintTexture.szs"))
@@ -402,6 +401,7 @@ void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta)
 void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 {
     scene::update_world_transforms(engine.world(), engine.models());
+    capture_env_probes(engine);
     scene::render_models(engine.world(), engine.models(), engine.renderer());
 
     var& particles = *dynamic_cast<SplatGame&>(game).particles;

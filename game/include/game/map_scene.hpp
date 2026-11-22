@@ -56,6 +56,14 @@ struct MapLighting
     float fogEnd = 0.0f;
 };
 
+struct MapCubemap
+{
+    std::string name;
+    math::vec3 position{0, 0, 0};
+    float zNear = 1.0f;
+    float zFar = 50000.0f;
+};
+
 struct MapScene
 {
     std::string fileName;
@@ -70,6 +78,7 @@ struct MapScene
     std::vector<const MapObject*> objects_in(std::initializer_list<std::string_view> layers) const;
     std::vector<const MapObject*> objects_named(std::string_view unitName) const;
     MapLighting lighting() const;
+    std::vector<MapCubemap> cubemaps() const;
 };
 
 MapScene load_map_scene(Engine& engine, const std::string& mapFileName);

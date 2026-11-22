@@ -199,6 +199,11 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             const float fov = engine.world().get<graphics::Camera>(e).fov;
             const float lift = -_cam.screenOffsetY * dist * std::tan(math::radians(fov) * 0.5f);
             wt.position = pivot - dir * dist + wt.up() * lift;
+
+            // slide the camera sideways to avoid walls, but don't let it get closer than the pivot
+            physics::CastFilter filter;
+            filter.ignore = playerEntity;
+
     });
 
     // basic player controller
