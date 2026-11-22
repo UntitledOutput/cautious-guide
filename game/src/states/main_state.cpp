@@ -120,7 +120,8 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     var& player = engine.world().get<Player>(playerEntity);
     player.weapon = weaponEntity;
 
-    player.moveSpeed = 50;
+    //player.moveSpeed = 57.6f;
+    player.moveSpeed = 50.f;
     player.jumpSpeed = 100;
     player.gravity = 400;
 }
@@ -128,6 +129,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
 ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body,
                               const std::vector<std::pair<std::string, std::string>>& remap = {}, bool mirrorX = false)
 {
+    var transform = engine.world().get<scene::Transform>(body);
     var& w = engine.world();
     var e = scene::spawn_model(w, handle);
     scene::attach(w, e, body);
@@ -239,7 +241,9 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
     var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
 
+    constexpr float playerModelScale = 1.f;
     scene::Transform t{};
+    t.scale = math::vec3{playerModelScale, playerModelScale, playerModelScale};
     var playerModel = scene::spawn_model(engine.world(), playerModelHandle, t);
 
     scene::attach(engine.world(), playerModel, playerEntity);
@@ -291,10 +295,10 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     engine.world().add<graphics::Camera>(cam);
     engine.world().add<scene::Transform>(cam);
     var& playerCamera = engine.world().add<PlayerCamera>(cam);
-    playerCamera.distanceLevel = 30;
-    playerCamera.distanceUp = 20;
-    playerCamera.distanceDown = 20;
-    playerCamera.pivotHeight = 10;
+    var& gc = engine.world().get<graphics::Camera>(cam);
+    gc.fov = 55.f;
+    gc.z_near = 2.f;
+    gc.z_far = 20000.f;
 
     var plr = setup_player(game_, engine);
 
@@ -432,13 +436,11 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     {
         var& pc = engine.world().get<PlayerCamera>(camEntity);
         var& gc = engine.world().get<graphics::Camera>(camEntity);
-        ImGui::SliderFloat("screen offset y", &pc.screenOffsetY, -0.9f, 0.f);
         ImGui::DragFloat("pivot height", &pc.pivotHeight, 0.1f);
         ImGui::DragFloat("pitch up", &pc.pitchUp, 0.5f, -89.f, 0.f);
         ImGui::DragFloat("pitch down", &pc.pitchDown, 0.5f, 0.f, 89.f);
-        ImGui::DragFloat("dist up", &pc.distanceUp, 0.1f);
-        ImGui::DragFloat("dist level", &pc.distanceLevel, 0.1f);
-        ImGui::DragFloat("dist down", &pc.distanceDown, 0.1f);
+        ImGui::DragFloat("look ahead", &pc.lookAhead, 0.1f);
+        ImGui::DragFloat("distance scale", &pc.distanceScale, 0.01f);
         ImGui::DragFloat("fov", &gc.fov, 0.1f, 20.f, 110.f);
         ImGui::SliderFloat("yValue", &pc.yValue, 0.f, 1.f);
         ImGui::DragFloat("sensitivity", &pc.sensitivity, 0.01f);

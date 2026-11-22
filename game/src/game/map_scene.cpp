@@ -289,7 +289,7 @@ MapScene load_map_scene(Engine& engine, const std::string& mapFileName)
         if (o.unitName.starts_with("Fld_") && o.layer == "Cmn")
             scene.fieldModels.push_back(o.unitName);
     for (const auto& name : scene.fieldModels)
-        if (!name.ends_with("_DV"))
+        if (!name.ends_with("_DV") && std::filesystem::exists(engine.filesystem().resolve_path("G:/Model/" + name + ".szs")))
         {
             scene.fieldName = name;
             break;

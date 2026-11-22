@@ -1141,6 +1141,13 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     static const math::vec3 dirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     static const math::vec3 ups[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
 
+    std::vector<DrawCall> pendingDraws = std::move(drawCalls);
+    std::vector<math::mat4> pendingJoints = std::move(jointStaging);
+    std::vector<ComputeDispatch> pendingDispatches = std::move(dispatches);
+    drawCalls.clear();
+    jointStaging.clear();
+    dispatches.clear();
+
     const CameraData saved = camera_;
     const math::mat4 proj = math::perspective(math::radians(90.0f), 1.0f, zNear, zFar);
     const uint src = textures[targets[cubeCaptureTarget].colors[0]].handle;
@@ -1152,8 +1159,6 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
         camera_.viewProjection = proj * camera_.view;
         camera_.position = {position.x, position.y, position.z, 1.0f};
 
-        drawCalls.clear();
-        jointStaging.clear();
         submit();
         for (auto& dc : drawCalls)
             dc.target = cubeCaptureTarget;
@@ -1164,6 +1169,10 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     }
 
     camera_ = saved;
+    drawCalls = std::move(pendingDraws);
+    jointStaging = std::move(pendingJoints);
+    dispatches = std::move(pendingDispatches);
+
     glBindTexture(GL_TEXTURE_CUBE_MAP, textures[cube].handle);
     glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 }

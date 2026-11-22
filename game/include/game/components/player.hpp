@@ -91,23 +91,32 @@ private:
 void update_player(Engine& engine, SplatGame& game, float delta); // camera, per frame
 void update_player_movement(Engine& engine, float dt); // fixed tick
 
+struct CameraCurvePoint
+{
+    float pitch;
+    float distance;
+};
 
 struct PlayerCamera
 {
     float angle = 0.f;
-    float yValue = 0.5f;
+    float yValue = 0.4457f;
 
-    float pitchUp = -40.f;
-    float pitchDown = 70.f; 
+    float pitchUp = -50.f;
+    float pitchDown = 79.f;
 
-    float distanceUp = 20.f;
-    float distanceLevel = 30.f;
-    float distanceDown = 20.f;
+    // float pivotHeight = 22.f;
+    float pivotHeight = 16.5f;
+    float lookAhead = 5.f;
+    float distanceScale = 1.f;
 
-    float pivotHeight = 10.f; 
-    float screenOffsetY = -0.3f; 
+    std::vector<CameraCurvePoint> distanceCurve = {
+        {-50.0f, 38.8f}, {-42.1f, 40.7f}, {-33.6f, 46.1f}, {-27.6f, 48.6f}, {-15.0f, 57.5f},
+        {-9.1f, 61.2f},  {-2.5f, 65.1f},  {3.4f, 66.8f},   {10.0f, 68.4f},  {22.5f, 69.6f},
+        {42.9f, 69.8f},  {62.4f, 70.0f},  {72.3f, 70.3f},  {78.9f, 70.9f},
+    };
 
-    float sensitivity = 2.5f; // rad/s at full stick, mouse scales off it too
+    float sensitivity = 3.7f; // rad/s at full stick, mouse scales off it too
     float mouseScale = 0.002f; // fixed, tuned once so mouse and stick feel matched
 
     ecs::Entity player = ecs::null_entity;

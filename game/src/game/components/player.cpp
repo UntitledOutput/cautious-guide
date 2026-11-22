@@ -157,6 +157,21 @@ void update_player_visibility(ecs::World& w, const Player& p, bool submerged)
         sq->visible = p.swimming && !submerged;
 }
 
+static float sample_curve(const std::vector<CameraCurvePoint>& curve, float pitch)
+{
+    if (curve.empty())
+        return 0.f;
+    if (pitch <= curve.front().pitch)
+        return curve.front().distance;
+    for (size_t i = 1; i < curve.size(); ++i)
+        if (pitch <= curve[i].pitch)
+        {
+            const float t = (pitch - curve[i - 1].pitch) / (curve[i].pitch - curve[i - 1].pitch);
+            return math::lerp(curve[i - 1].distance, curve[i].distance, t);
+        }
+    return curve.back().distance;
+}
+
 void update_player(Engine& engine, SplatGame& game, float deltaTime)
 {
     // camera updating
@@ -184,21 +199,17 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
 
             var playerEntity = engine.world().view<Player>().first();
             var playerPosition = engine.world().get<scene::Transform>(playerEntity).position;
-            var pivot = playerPosition + math::vec3{0, _cam.pivotHeight, 0};
+            const float pitchDeg = math::lerp(_cam.pitchUp, _cam.pitchDown, _cam.yValue);
+            const float pitch = math::radians(pitchDeg);
+            const float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
 
-            const float t = _cam.yValue;
-            const float pitch = math::radians(math::lerp(_cam.pitchUp, _cam.pitchDown, t));
-            const float dist = t < 0.5f ? math::lerp(_cam.distanceUp, _cam.distanceLevel, t * 2.f)
-                                        : math::lerp(_cam.distanceLevel, _cam.distanceDown, t * 2.f - 1.f);
+            const math::vec3 flatForward{-std::sin(_cam.angle), 0.f, -std::cos(_cam.angle)};
+            var pivot = playerPosition + math::vec3{0, _cam.pivotHeight, 0} + flatForward * _cam.lookAhead;
 
             var dir = math::vec3{-std::sin(_cam.angle) * std::cos(pitch), -std::sin(pitch),
                                  -std::cos(_cam.angle) * std::cos(pitch)};
             wt.rotation = math::look_rotation(dir, math::vec3{0, 1, 0});
-
-            // slide along camera up so the pivot sits at screenOffsetY, aim stays the same
-            const float fov = engine.world().get<graphics::Camera>(e).fov;
-            const float lift = -_cam.screenOffsetY * dist * std::tan(math::radians(fov) * 0.5f);
-            wt.position = pivot - dir * dist + wt.up() * lift;
+            wt.position = pivot - dir * dist;
 
             // slide the camera sideways to avoid walls, but don't let it get closer than the pivot
             physics::CastFilter filter;
