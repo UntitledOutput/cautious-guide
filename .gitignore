@@ -69,3 +69,5 @@ Testing/
 .ignore/
 
 *.szs
+*.pack
+splat1.cfg

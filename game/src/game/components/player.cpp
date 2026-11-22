@@ -197,8 +197,11 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
                 _cam.yValue = std::clamp(_cam.yValue + pitch / pitchRange, 0.f, 1.f);
             }
 
-            var playerEntity = engine.world().view<Player>().first();
-            var playerPosition = engine.world().get<scene::Transform>(playerEntity).position;
+            const var* target = engine.world().try_get<scene::Transform>(_cam.player);
+            if (!target)
+                return;
+            const var playerEntity = _cam.player;
+            const var playerPosition = target->position;
             const float pitchDeg = math::lerp(_cam.pitchUp, _cam.pitchDown, _cam.yValue);
             const float pitch = math::radians(pitchDeg);
             const float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
@@ -272,8 +275,18 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
 
             p.wasGrounded = cc.grounded;
 
-            if (p.shooting)
-                weapon.shoot(engine, game, e);
+        });
+}
+
+void update_player_weapons(Engine& engine, SplatGame& game)
+{
+    engine.world().view<Player>().each(
+        [&](ecs::Entity e, Player& p)
+        {
+            if (!p.shooting)
+                return;
+            if (var* weapon = engine.world().try_get<Weapon>(p.weapon))
+                weapon->shoot(engine, game, e);
         });
 }
 
@@ -304,8 +317,10 @@ void update_player_materials(Engine& engine, SplatGame& game)
                 const ModelRenderer* mr = w.try_get<ModelRenderer>(e);
                 if (!mr)
                     continue;
-                for (graphics::MaterialHandle m : engine.models().get(mr->model).materials)
+                for (graphics::MaterialHandle m : mr->overrides)
                 {
+                    if (m == graphics::invalid_material)
+                        continue;
                     r.set_material_param(m, "team_color", math::vec3{tc.x, tc.y, tc.z});
                     r.set_material_param(m, "paint_indirect_color", indirect);
                 }
@@ -511,13 +526,16 @@ void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p) {
         return;
     lastShootTime = engine.time();
 
-    var player = engine.world().get<Player>(p);
-    var model = engine.world().get<ModelRenderer>(player.model);
+    var& w = engine.world();
+    const var& player = w.get<Player>(p);
+    const var& model = w.get<ModelRenderer>(player.model);
 
-    var shootBone = scene::find_node(engine.models(), model.model, "weapon");
-    var boneTransform = scene::node_world_matrix(engine.world(), engine.models(), player.model, shootBone);
-
-    var bonePos = math::position(boneTransform);
+    const u32 shootBone = scene::find_node(engine.models(), model.model, "weapon");
+    const var* pose = w.try_get<Pose>(player.model);
+    const math::mat4 modelWorld = w.get<scene::Transform>(p).matrix() * w.get<scene::Transform>(player.model).matrix();
+    const math::mat4 bone =
+        pose && shootBone < pose->nodeWorld.size() ? pose->nodeWorld[shootBone] : math::mat4::identity();
+    const var bonePos = math::position(modelWorld * bone);
 
     const var aim = camera_aim(engine, p, aimRange);
     var playerForward = aim.target - bonePos;

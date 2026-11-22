@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_map>
 #include "core/file.hpp"
 #include "loaders/bfres/sarc.hpp"
 
@@ -7,14 +8,22 @@ class SARCFileOperator : public filesys::FileOperator
 public:
     std::unique_ptr<SarcArchive> loadFilePtr(byte* data, int dataSize);
 
-    void* onFileBytes(byte* data, int dataSize);
+    void* onFileBytes(byte* data, int dataSize) override;
+    void* onFileBytes(const std::string& path, byte* data, int dataSize) override;
+    void* cached(const std::string& path) override;
+
+    void release(const std::string& resolvedPath) { archives.erase(resolvedPath); }
+    void clear() { archives.clear(); }
 
     inline static std::unique_ptr<SARCFileOperator> initialize(Engine& e)
-    { 
+    {
         var ptr = std::make_unique<SARCFileOperator>();
         ptr->enginePtr = &e;
         ptr->extensions = {".szs", ".pack"};
         ptr->operationType = filesys::Binary;
         return ptr;
     }
+
+private:
+    std::unordered_map<std::string, std::unique_ptr<SarcArchive>> archives;
 };

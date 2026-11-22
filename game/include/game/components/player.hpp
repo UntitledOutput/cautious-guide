@@ -69,10 +69,11 @@ void setup_squid_animator(Engine& engine, ecs::Entity model);
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass = "Nrml");
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 void apply_player_aim(Engine& engine, float dt);
+void update_player_weapons(Engine& engine, SplatGame& game);
 
 struct Weapon 
 {
-    float particleSpeed = 10.0f;
+    float particleSpeed = 600.0f;
     float particleSize = 1.0f;
     float inkPaintSize = 2.0f;
     float shootCooldown = 0.1f;

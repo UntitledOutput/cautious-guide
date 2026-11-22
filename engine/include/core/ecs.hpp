@@ -15,6 +15,7 @@ namespace ecs
     {
         u32 index = UINT32_MAX;
         u32 generation = 0;
+        u32 world = 0;
         bool operator==(const Entity&) const = default;
     };
 
@@ -170,6 +171,13 @@ namespace ecs
                 pools[id] = std::make_unique<Pool<std::remove_cvref_t<T>>>();
             return static_cast<Pool<std::remove_cvref_t<T>>&>(*pools[id]);
         }
+
+        static u32 next_serial()
+        {
+            static u32 n = 0;
+            return ++n;
+        }
+        u32 serial = next_serial();
 
         std::vector<u32> generations;
         std::vector<u32> freeList;

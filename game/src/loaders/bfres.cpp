@@ -437,11 +437,43 @@ std::unique_ptr<SarcArchive> load_sarc(std::span<const byte> src)
     return archive;
 }
 
+const SarcArchive* SarcFile::get_archive() const
+{
+    if (!archive)
+    {
+        archive = load_sarc(data);
+        archive->source = name;
+    }
+    return archive.get();
+}
+
 std::unique_ptr<SarcArchive> SARCFileOperator::loadFilePtr(byte* data, int dataSize)
 {
     return load_sarc({data, size_t(dataSize)});
 }
 
+void* SARCFileOperator::onFileBytes(byte* data, int dataSize) { return loadFilePtr(data, dataSize).release(); }
+
+void* SARCFileOperator::onFileBytes(const std::string& path, byte* data, int dataSize)
+{
+    auto& slot = archives[path];
+    slot = loadFilePtr(data, dataSize);
+    slot->source = path;
+    return slot.get();
+}
+
+void* SARCFileOperator::cached(const std::string& path)
+{
+    const auto it = archives.find(path);
+    return it == archives.end() ? nullptr : it->second.get();
+}
+
+const SarcFile& SarcArchive::require(std::string_view name) const
+{
+    if (const SarcFile* f = find(name))
+        return *f;
+    throw_error("missing " + std::string(name) + (source.empty() ? "" : " in " + source));
+}
 BfresFile* SarcFile::get_bfres() const
 {
     if (!bfres)
@@ -450,18 +482,6 @@ BfresFile* SarcFile::get_bfres() const
 }
 
 
-const SarcArchive* SarcFile::get_archive() const
-{
-    if (!archive)
-        archive = load_sarc(data);
-    return archive.get();
-}
-void* SARCFileOperator::onFileBytes(byte* data, int dataSize)
-{
-    auto archive = loadFilePtr(data, dataSize);
-
-    return archive.release();
-}
 
 BfresFile::Dictionary load_dictionary(filesys::ByteReader& r)
 {

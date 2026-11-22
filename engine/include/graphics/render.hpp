@@ -189,12 +189,20 @@ namespace graphics
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
         MaterialHandle create_material(const ShaderHandle& shader);
+        MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
         TextureHandle create_texture(const TextureDescriptor& descriptor);
         TextureHandle create_cubemap(int size);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
+
+        u32 texture_count() const { return u32(textures.size()); }
+        u32 native_texture(TextureHandle h) const
+        {
+            constexpr u32 gl_texture_2d = 0x0DE1;
+            return h < textures.size() && textures[h].target == gl_texture_2d ? textures[h].handle : 0;
+        }
 
         void render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
                                const std::function<void()>& submit);

@@ -101,15 +101,12 @@ namespace
 
     const SarcArchive* find_model_archive(Engine& engine, const std::string& name)
     {
-        static std::unordered_map<std::string, SarcArchive*> packs;
         const std::string loose = "G:/Model/" + name + ".szs";
         if (std::filesystem::exists(engine.filesystem().resolve_path(loose)))
             return static_cast<SarcArchive*>(engine.filesystem().read_file_auto(loose));
         for (const char* path : {"G:/Pack/Obj.pack", "G:/Pack/ObjSmall.pack", "G:/Pack/Enemy.pack"})
         {
-            var& pack = packs[path];
-            if (!pack)
-                pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
+            var pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
             if (const SarcFile* f = pack->find("Model/" + name + ".szs"))
                 return f->get_archive();
         }
@@ -319,11 +316,12 @@ void capture_env_probes(Engine& engine)
 MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile)
 {
     MapScene mapScene = load_map_scene(engine, mapFile);
-    std::string mapId = mapScene.fieldName.substr(4);
-    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_"+mapId+".szs"));
+    const std::string mapId =
+        mapScene.fieldName.starts_with("Fld_") ? mapScene.fieldName.substr(4) : mapScene.fieldName;
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_" + mapId + ".szs"));
 
-    const SarcFile* entry = archive->find("Output.bfres");
-    const KclFile* kcl = archive->find("Fld_"+mapId + ".kcl")->get_kcl();
+    const SarcFile* entry = &archive->require("Output.bfres");
+    const KclFile* kcl = archive->require("Fld_" + mapId + ".kcl").get_kcl();
 
     BfresModel mapData = entry->get_bfres()->parse();
     exclude_grates_from_paint(mapData.models[0], *kcl);
@@ -332,8 +330,8 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     //gt.scale *= 0.8f;
     //gt.rotation = math::from_euler(math::vec3{0, math::radians(180),0});
 
-    ecs::Entity mainMapModel;
-    graphics::ModelHandle mainMapModelHandle;
+    ecs::Entity mainMapModel = ecs::null_entity;
+    graphics::ModelHandle mainMapModelHandle = graphics::invalid_model;
     var bfres = entry->get_bfres();
     for (int i = 0; i < bfres->models.size(); ++i)
     {
@@ -347,13 +345,17 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         var mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
         var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
-        //engine.world().get<ModelRenderer>(model).castShadow = false;
 
         // set main model
         if (bfres->models[i].name == "Fld_"+mapId)
         {
             mainMapModel = model;
             mainMapModelHandle = mapModelHandle;
+
+            engine.world().get<ModelRenderer>(model).castShadow = false;
+        } else
+        {
+            
         }
 
         if (mapData.models[i].animations.size() > 0)
@@ -380,6 +382,8 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
             }
         }
     }
+    if (mainMapModel == ecs::null_entity)
+        throw_error("map: no Fld_" + mapId + " model in the field archive");
 
     spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"});
 

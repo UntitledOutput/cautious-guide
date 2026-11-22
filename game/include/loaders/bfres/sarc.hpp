@@ -655,6 +655,8 @@ struct SarcArchive
 {
     std::vector<byte> storage;
     std::vector<SarcFile> files;
+    std::string source;
+    const SarcFile& require(std::string_view name) const;
 
     SarcArchive() = default;
     SarcArchive(const SarcArchive&) = delete;

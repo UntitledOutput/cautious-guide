@@ -26,6 +26,9 @@ void GameState::on_enter(GameCtrl& game, Engine& engine)
     engine.regen_world();
 }
 
+void GameState::on_update(GameCtrl& game, Engine& engine, float delta)
+{ frameDt = delta; }
+
 // boot state
 
 
@@ -62,6 +65,17 @@ void BootState::on_render(GameCtrl& game, Engine& engine, float delta)
 #include <game/components/map.hpp>
 #include <game/components/paint.hpp>
 
+void give_instance_materials(Engine& engine, ecs::Entity e)
+{
+    var* mr = engine.world().try_get<ModelRenderer>(e);
+    if (!mr)
+        return;
+    const var& slots = engine.models().get(mr->model).materials;
+    mr->overrides.assign(slots.size(), graphics::invalid_material);
+    for (size_t i = 0; i < slots.size(); ++i)
+        mr->overrides[i] = engine.renderer().clone_material(slots[i]);
+}
+
 const SarcFile* get_sarc_file(Engine& engine,std::string path)
 { 
     // check for if the path starts w/ G:/ and remove it then prepend it for the reader
@@ -81,31 +95,23 @@ const SarcFile* get_sarc_file(Engine& engine,std::string path)
     var archive = (SarcArchive*)engine.filesystem().read_file_auto( main_path);
 
     if (splitPath.size() == 3)
-    {
-        // theres a subfile
-        var entrySzs = archive->find(splitPath[1])->get_archive();
-        return entrySzs->find(splitPath[2]);
-    } else
-    {
-        return archive->find(splitPath[1]);
-    }
+        return &archive->require(splitPath[1]).get_archive()->require(splitPath[2]);
+    return &archive->require(splitPath[1]);
 }
-
-static ecs::Entity playerMdl;
 
 void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEntity)
 {
     var emitter = engine.world().create();
     var& pe = engine.world().add<fx::ParticleEmitter>(emitter, game_.particles->create_emitter(10000));
     pe.size = 0.5f;
-    pe.lifetime = 60.f;
     pe.collisionMask = L_Ground;
     pe.bounce = 0.0f;
     pe.maxBounces = 99;
     pe.collide = true;
     pe.lifetimeLoss = 1.0f;
     pe.collisionRadius = pe.size;
-    pe.gravity = {0, -1, 0, 0};
+    pe.lifetime = 1.0f;
+    pe.gravity = {0, -3600, 0, 0};
     pe.renderType = fx::Mesh;
     pe.mesh = get_primitive_mesh(PrimitiveType::Sphere, engine);
     var& ink = engine.world().add<InkEmitter>(emitter, InkEmitter{.color = 0, .splatSize = 0.5f});
@@ -135,17 +141,6 @@ ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs:
     scene::bind_pose_follower(w, engine.models(), e, body, remap, mirrorX);
     return e;
 }
-graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, const std::string& name,
-                                      const std::string& animName = "")
-{
-    const SarcFile* entry = pack.find("Model/" + name + ".szs")->get_archive()->find("Output.bfres");
-    const SarcFile* anim =
-        animName.empty() ? nullptr : pack.find("Model/" + animName + ".szs")->get_archive()->find("Output.bfres");
-
-    const BfresModel data = anim ? anim->get_bfres()->parse(entry->get_bfres()) : entry->get_bfres()->parse();
-    // keyed by file name: Player_Squid and Rival_Squid both call their model "Squid"
-    return engine.models().generate(name, data.models[0]);
-}
 
 // right-hand copy of a one-sided model (shoes): flips x, fixes winding, keeps the bone names
 void mirror_model_x(graphics::ModelData& data)
@@ -173,13 +168,24 @@ void mirror_model_x(graphics::ModelData& data)
             ib = flip * ib * flip;
 }
 
+graphics::ModelHandle load_pack_model(Engine& engine, const SarcArchive& pack, const std::string& name,
+                                      const std::string& animName = "")
+{
+    const SarcFile& entry = pack.require("Model/" + name + ".szs").get_archive()->require("Output.bfres");
+    const SarcFile* anim =
+        animName.empty() ? nullptr : &pack.require("Model/" + animName + ".szs").get_archive()->require("Output.bfres");
+
+    const BfresModel data = anim ? anim->get_bfres()->parse(entry.get_bfres()) : entry.get_bfres()->parse();
+    return engine.models().generate(name, data.models[0]);
+}
+
 graphics::ModelHandle load_model(Engine& engine, const std::string& path, bool mirrorX = false)
 {
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
-    var entry = archive->find("Output.bfres");
-    BfresModel data = entry->get_bfres()->parse();
+    const SarcFile& entry = archive->require("Output.bfres");
+    BfresModel data = entry.get_bfres()->parse();
 
-    std::string key = entry->get_bfres()->models[0].name;
+    std::string key = entry.get_bfres()->models[0].name;
     if (mirrorX)
     {
         mirror_model_x(data.models[0]);
@@ -205,7 +211,6 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     c.capsule.halfHeight = 4.f;
     c.offset.y = 7.f;
     c.layer = L_Player;
-    engine.world().add<physics::RigidBody>(playerEntity);
     engine.world().add<physics::RigidBody>(playerEntity).type = physics::RigidBody::Type::Kinematic;
 
     var& cc = engine.world().add<physics::CharacterController>(playerEntity);
@@ -228,17 +233,11 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     //engine.filesystem().add_overlay_path("D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
-    if (const SarcFile* szs = archive->find("Model/PaintTexture.szs"))
-        if (const SarcFile* res = szs->get_archive()->find("Output.bfres"))
-        {
-            var __bfres = res->get_bfres()->parse();
-            game_.paint->set_stamps(__bfres.textures);
-        }
-    const SarcFile* entry = archive->find("Model/Player00.szs")->get_archive()->find("Output.bfres");
-    const SarcFile* animEntry = archive->find("Model/Player00_anim.szs")->get_archive()->find("Output.bfres");
+    const SarcFile& entry = archive->require("Model/Player00.szs").get_archive()->require("Output.bfres");
+    const SarcFile& animEntry = archive->require("Model/Player00_anim.szs").get_archive()->require("Output.bfres");
 
-    const BfresModel animModel = animEntry->get_bfres()->parse(entry->get_bfres());
-    var playerModelHandle = engine.models().generate(entry->get_bfres()->models[0].name, animModel.models[0]);
+    const BfresModel animModel = animEntry.get_bfres()->parse(entry.get_bfres());
+    var playerModelHandle = engine.models().generate(entry.get_bfres()->models[0].name, animModel.models[0]);
 
     constexpr float playerModelScale = 1.45f;
     scene::Transform t{};
@@ -247,7 +246,6 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     scene::attach(engine.world(), playerModel, playerEntity);
     player.model = playerModel;
-    playerMdl = playerModel;
     setup_player_animator(engine, playerModel);
     var squidHandle = load_pack_model(engine, *archive, "Player_Squid", "Player_Squid_anim");
     var squid = scene::spawn_model(engine.world(), squidHandle, t);
@@ -276,6 +274,11 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
                   scene::find_node(engine.models(), playerModelHandle, "weapon"));
     player.outfit.push_back(weaponModel);
 
+        give_instance_materials(engine, playerModel);
+    give_instance_materials(engine, squid);
+    for (ecs::Entity part : player.outfit)
+        give_instance_materials(engine, part);
+
     give_player_weapon(game_, engine, playerEntity);
 
 
@@ -300,6 +303,8 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     gc.z_far = 20000.f;
 
     var plr = setup_player(game_, engine);
+
+    engine.world().get<PlayerCamera>(cam).player = plr;
 
     // add test area for paint testing
     var map = engine.world().create();
@@ -370,6 +375,7 @@ void free_cam(Engine& engine, float dt)
 
 void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
 {
+    GameState::on_update(game, engine, delta);
     if (engine.input().key_press(SDL_SCANCODE_ESCAPE))
         engine.input().toggle_mouse_captured();
 
@@ -395,11 +401,15 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     scene::run_animators(engine.world(), engine.models(), delta);
     apply_player_aim(engine, delta);
     scene::follow_poses(engine.world(), engine.models());
+    update_player_weapons(engine, dynamic_cast<SplatGame&>(game));
     graphics::update_camera(engine);
 }
 
 void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta)
-{ update_player_movement(engine, delta); }
+{
+    update_player_movement(engine, delta);
+    dynamic_cast<SplatGame&>(game).particles->simulate(engine.world(), engine.physics(), delta);
+}
 
 void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 {
@@ -409,34 +419,35 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     var& game_ = dynamic_cast<SplatGame&>(game);
     var focusEntity = engine.world().view<Player>().first();
     update_player_materials(engine, game_);
-    const math::vec3 focusPos = engine.world().get<scene::Transform>(focusEntity).position;
+    var& w = engine.world();
+    const var camEntity = w.view<PlayerCamera>().first();
+    const var* pc = w.try_get<PlayerCamera>(camEntity);
+    const var* focusT = pc ? w.try_get<scene::Transform>(pc->player) : nullptr;
+    const math::vec3 focusPos = focusT ? focusT->position : math::vec3{};
     update_scene_fx(engine, focusPos);
     update_sun_shadows(engine, focusPos);
 
     scene::render_models(engine.world(), engine.models(), engine.renderer());
 
     var& particles = *dynamic_cast<SplatGame&>(game).particles;
-    particles.flush(engine.world(), engine.physics(), delta);
+    particles.flush(engine.world(), frameDt);
     game_.paint->flush(engine.world(), engine.physics());
-
-        // window 1: top-right immediate debug menu
-    debug::updateDebugMenu(engine, delta);
+    debug::updateDebugMenu(engine, frameDt);
 
     ImGui::Begin("value tweaking");
 
-    ImGui::DragInt("texture index", &debugImage,0.01f);
+    const int texCount = int(engine.renderer().texture_count());
+    ImGui::SliderInt("texture index", &debugImage, 0, std::max(0, texCount - 1));
+    if (const u32 tex = engine.renderer().native_texture(u32(debugImage)))
+        ImGui::Image(ImTextureRef(ImTextureID(tex)), ImVec2(100, 100));
 
-    ImGui::Image((ImTextureRef)debugImage,ImVec2(100,100));
 
-    
-    var playerEntity = engine.world().view<Player>().first();
-    var& player = engine.world().get<Player>(playerEntity);
-
-    ImGui::DragFloat("move", &player.moveSpeed);
-    ImGui::DragFloat("jump", &player.jumpSpeed);
-    ImGui::DragFloat("grav", &player.gravity);
-
-    var camEntity = engine.world().view<PlayerCamera>().first();
+    if (var* player = w.try_get<Player>(pc ? pc->player : ecs::null_entity))
+    {
+        ImGui::DragFloat("move", &player->moveSpeed);
+        ImGui::DragFloat("jump", &player->jumpSpeed);
+        ImGui::DragFloat("grav", &player->gravity);
+    }
 
     if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))
     {
@@ -454,90 +465,4 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     }
 
     ImGui::End();
-}
-
-// debug scene
-
-void DebugState::on_enter(GameCtrl& game, Engine& engine)
-{
-    GameState::on_enter(game, engine);
-
-        engine.physics().events().clear();
-
-    var& game_ = dynamic_cast<SplatGame&>(game);
-    var cam = engine.world().create();
-    engine.world().add<graphics::Camera>(cam);
-    engine.world().add<scene::Transform>(cam);
-    engine.world().get<scene::Transform>(cam).position = {30, 7.5f, 0};
-    engine.world().get<scene::Transform>(cam).look_at({0, 7.5f, 0});
-    //engine.world().add<FreeCam>(cam);
-
-    setup_player(game_, engine);
-
-    // add test area for paint testing
-    var map = engine.world().create();
-    setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
-
-}
-
-void DebugState::on_exit(GameCtrl& game, Engine& engine)
-{
-}
-
-void DebugState::on_update(GameCtrl& game, Engine& engine, float delta)
-{
-    if (engine.input().key_press(SDL_SCANCODE_ESCAPE))
-        engine.input().toggle_mouse_captured();
-
-    var& game_ = dynamic_cast<SplatGame&>(game);
-
-    if (engine.input().key_down(SDL_SCANCODE_F))
-    {
-
-        var camera = engine.world().view<graphics::Camera>().first();
-        var position = engine.world().get<scene::Transform>(camera).position;
-        var direction = engine.world().get<scene::Transform>(camera).forward();
-
-        position += direction * 2.f;
-
-        direction *= -15.f;
-
-        engine.world().view<fx::ParticleEmitter>().each(
-            [&](ecs::Entity, fx::ParticleEmitter& pe)
-            {
-                // fountain: straight up with some spread
-                game_.particles->emit(pe, position,direction, 0.0f, 1, game_.paint->paintColors[0]);
-            });
-    }
-
-
-    free_cam(engine, delta);
-    update_player(engine, dynamic_cast<SplatGame&>(game), delta);
-    scene::run_animators(engine.world(), engine.models(), delta);
-    graphics::update_camera(engine);
-}
-
-void DebugState::on_fixed_update(GameCtrl& game, Engine& engine, float delta)
-{ update_player_movement(engine, delta); }
-
-void DebugState::on_render(GameCtrl& game, Engine& engine, float delta)
-{
-    scene::update_world_transforms(engine.world(), engine.models());
-    scene::render_models(engine.world(), engine.models(), engine.renderer());
-
-    var& particles = *dynamic_cast<SplatGame&>(game).particles;
-    var& game_ = dynamic_cast<SplatGame&>(game);
-    particles.flush(engine.world(), engine.physics(), delta);
-    game_.paint->flush(engine.world(), engine.physics());
-
-    ImGui::Begin("player movement testing");
-
-    var playerEntity = engine.world().view<Player>().first();
-    var& player = engine.world().get<Player>(playerEntity);
-
-    ImGui::DragFloat("move", &player.moveSpeed);
-
-    ImGui::End();
-
-    debug::updateDebugMenu(engine, delta);
 }

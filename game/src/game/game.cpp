@@ -210,7 +210,10 @@ void SplatGame::on_init(Engine& engine)
     paintShaders.extend = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_extend.comp")});
     paintShaders.query = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_query.comp")});
     paint = std::make_unique<fx::PaintMgr>(r, paintShaders);
-
+    var playerPack = static_cast<SarcArchive*>(fs.read_file_auto("G:/Pack/Player.pack"));
+    const BfresModel stamps =
+        playerPack->require("Model/PaintTexture.szs").get_archive()->require("Output.bfres").get_bfres()->parse();
+    paint->set_stamps(stamps.textures);
 
     paint->resolvePaintable = [&engine](ecs::Entity e) -> fx::PaintableObject*
     {
@@ -236,14 +239,13 @@ void SplatGame::on_init(Engine& engine)
         if (!ink)
             return;
 
-        if (const Map* m = w.try_get<Map>(h.hitEntity))
+        if (fx::PaintableObject* target = paint->resolvePaintable(h.hitEntity))
         {
             const int stamp = ink->stamps.empty() ? -1 : ink->stamps[std::rand() % ink->stamps.size()];
             math::vec3 dir{};
             if (const auto* wt = w.try_get<scene::WorldTransform>(h.emitter))
                 dir = math::transform_dir(wt->matrix, {0, 0, 1});
-            paint->apply_paint(w.get<fx::PaintableObject>(m->model), h.position, h.normal, ink->color, ink->splatSize,
-                               stamp, dir, ink->heightRange);
+            paint->apply_paint(*target, h.position, h.normal, ink->color, ink->splatSize, stamp, dir, ink->heightRange);
         }
     };
 
