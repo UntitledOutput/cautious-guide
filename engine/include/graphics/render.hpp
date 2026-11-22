@@ -136,9 +136,12 @@ namespace graphics
         math::vec4 blobParams{0.0f, 0.0f, 0.0f, 0.0f};
         math::vec4 ccParams{1.0f, 1.0f, 1.0f, 0.0f};
         math::vec4 ccTint{1.0f, 1.0f, 1.0f, 1.0f};
-        math::vec4 postParams{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 postParams{0.0f, 0.0f, 1.0f, 0.0f};
         math::vec4 paintHighlightDir[5]{};
         math::vec4 paintHighlightColor[5]{};
+        math::vec4 actorSkyColor{1.0f, 1.0f, 1.0f, 1.0f};
+        math::vec4 actorGroundColor{0.0f, 0.0f, 0.0f, 1.0f};
+        math::vec4 actorHemiDir{0.0f, 1.0f, 0.0f, 1.0f};
     };
 
     struct PostSettings
