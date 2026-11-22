@@ -79,12 +79,12 @@ namespace
 
 void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
 
-    std::string mapId = "Fld_Crank00";
+    std::string mapId = "Warehouse00";
 
-    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/"+mapId+".szs"));
+    var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_"+mapId+".szs"));
 
     const SarcFile* entry = archive->find("Output.bfres");
-    const KclFile* kcl = archive->find(mapId + ".kcl")->get_kcl();
+    const KclFile* kcl = archive->find("Fld_"+mapId + ".kcl")->get_kcl();
 
     BfresModel mapData = entry->get_bfres()->parse();
     exclude_grates_from_paint(mapData.models[0], *kcl);
@@ -109,7 +109,7 @@ void setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint) {
         var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
         // set main model
-        if (bfres->models[i].name == mapId)
+        if (bfres->models[i].name == "Fld_"+mapId)
         {
             mainMapModel = model;
             mainMapModelHandle = mapModelHandle;
