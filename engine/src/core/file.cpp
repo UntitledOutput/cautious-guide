@@ -77,11 +77,15 @@ std::string FilesystemOperator::convert_path(std::string p)
     if (p.empty())
         return p;
 
-    // If the path starts with "G:/" then it's a relative path, so we prepend the local path
-    if (p.substr(0, 3) == "G:/")
-        p = _cfg.localPath + p.substr(3);
-
     std::replace(p.begin(), p.end(), '\\', '/');
+    if (p.substr(0, 3) == "G:/")
+    {
+        const std::string rel = p.substr(3);
+        for (const auto& root : _cfg.overlayPaths)
+            if (std::filesystem::exists(root + rel))
+                return root + rel;
+        p = _cfg.localPath + rel;
+    }
     return p;
 }
 

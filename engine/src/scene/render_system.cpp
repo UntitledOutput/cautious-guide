@@ -282,7 +282,7 @@ namespace scene
     }
 
     void bind_pose_follower(ecs::World& w, const graphics::ModelCache& models, ecs::Entity follower, ecs::Entity source,
-                            const std::vector<std::pair<std::string, std::string>>& remap)
+                            const std::vector<std::pair<std::string, std::string>>& remap, bool mirrorX)
     {
         const auto& mine = models.get(w.get<ModelRenderer>(follower).model);
         const auto& theirs = models.get(w.get<ModelRenderer>(source).model);
@@ -291,12 +291,15 @@ namespace scene
         for (u32 i = 0; i < theirs.nodes.size(); ++i)
             lookup.emplace(theirs.nodes[i].name, i);
 
+        const math::mat4 flip = math::scale(math::vec3{-1.0f, 1.0f, 1.0f});
+
         PoseFollower f{source};
         f.sourceNode.resize(mine.nodes.size(), UINT32_MAX);
         f.offset.resize(mine.nodes.size(), math::mat4::identity());
         for (u32 i = 0; i < mine.nodes.size(); ++i)
         {
-            std::string_view name = mine.nodes[i].name;
+            const std::string_view original = mine.nodes[i].name;
+            std::string_view name = original;
             for (const auto& [from, to] : remap)
                 if (from == name)
                     name = to;
@@ -305,8 +308,12 @@ namespace scene
             if (it == lookup.end())
                 continue;
             f.sourceNode[i] = it->second;
-            // identity when the bind poses match and the rest offset otherwise
-            f.offset[i] = math::inverse_affine(theirs.restWorld[it->second]) * mine.restWorld[i];
+
+            // attached binds are offset from the parent's on purpose and their inverse binds already undo it,
+            // so bones copy straight across. only a mirrored copy needs to undo the left->right bone roll
+            if (auto o = lookup.find(original); mirrorX && o != lookup.end())
+                f.offset[i] =
+                    math::inverse_affine(theirs.restWorld[it->second]) * flip * theirs.restWorld[o->second] * flip;
         }
 
         w.add<PoseFollower>(follower, std::move(f));
