@@ -460,7 +460,7 @@ TeamColors load_team_colors(Engine& engine, std::string_view set)
     const auto color = [&](std::string_view name, math::vec4 fallback)
     {
         const math::vec3 c = p.get_vec3(name, {fallback.x, fallback.y, fallback.z});
-        return math::vec4{c.x, c.y, c.z, 1.0f};
+        return math::vec4{std::pow(c.x, 2.2f), std::pow(c.y, 2.2f), std::pow(c.z, 2.2f), 1.0f};
     };
     out.a = color("mTeamAColor", out.a);
     out.b = color("mTeamBColor", out.b);

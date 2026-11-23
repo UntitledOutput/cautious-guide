@@ -343,6 +343,7 @@ void update_player_materials(Engine& engine, SplatGame& game)
                     r.set_material_param(m, "team_color", math::vec3{tc.x, tc.y, tc.z});
                     r.set_material_param(m, "paint_indirect_color", indirect);
                     r.set_material_param(m, "use_chara_ambient", 1);
+                    r.set_material_param(m, "eye_color", p.eyeColor);
                 }
             }
         });

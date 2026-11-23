@@ -123,6 +123,10 @@ void SplatGame::on_init(Engine& engine)
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_blur.frag")}),
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_composite.frag")}));
 
+    rr.set_exposure_shaders(
+    rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_lum.frag")}),
+    rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_adapt.frag")}));
+
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
         {
@@ -195,6 +199,28 @@ void SplatGame::on_init(Engine& engine)
                 r.set_material_render_params(h, s);
                 r.set_material_param(h, "unlit", 1);
                 r.set_material_param(h, "alpha_test", 0);
+            }
+
+            if (md.name.ends_with("M_Eye"))
+            {
+                r.set_material_param(h, "use_eye_color", 1);
+                r.set_material_param(h, "eye_color", math::vec4{1.0f, 0.2f, 0.0f, 1.0f});
+            }
+
+            if (md.name == "M_Body" && md.textures.contains("_tc0"))
+            {
+                for (const auto& [sampler, index] : md.textures)
+                    std::printf("squid %s -> %s\n", sampler.c_str(), md.t[index].c_str());
+                for (const char* k : {"tex_idx_team", "tex_idx_transmit", "tex_idx_emission", "tex_idx_multi_a",
+                                      "gambit_enable_team_color", "gambit_enable_team_color_transmit"})
+                    if (auto it = md.params.find(k); it != md.params.end())
+                        std::visit(
+                            [&](const auto& v)
+                            {
+                                if constexpr (std::is_same_v<std::decay_t<decltype(v)>, int>)
+                                    std::printf("  %s = %d\n", k, v);
+                            },
+                            it->second);
             }
 
             return h;

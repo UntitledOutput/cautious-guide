@@ -230,7 +230,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     engine.filesystem().set_local_path(
         "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
-    //engine.filesystem().add_overlay_path("D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
+    engine.filesystem().add_overlay_path("D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
     const SarcFile& entry = archive->require("Model/Player00.szs").get_archive()->require("Output.bfres");
@@ -489,6 +489,17 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 
         if (changed)
             r.set_scene_lighting(sl);
+    }
+
+        if (ImGui::CollapsingHeader("exposure"))
+    {
+        var& ps = engine.renderer().post_settings();
+        ImGui::Checkbox("auto", &ps.autoExposure);
+        ImGui::DragFloat("fixed exposure", &ps.exposure, 0.01f, 0.05f, 8.0f);
+        ImGui::DragFloat("strength", &ps.exposureStrength, 0.01f, 0.0f, 1.0f);
+        ImGui::DragFloat("min", &ps.exposureMin, 0.01f, 0.05f, 8.0f);
+        ImGui::DragFloat("max", &ps.exposureMax, 0.01f, 0.05f, 8.0f);
+        ImGui::DragFloat("speed", &ps.exposureSpeed, 0.05f, 0.0f, 10.0f);
     }
 
     ImGui::End();

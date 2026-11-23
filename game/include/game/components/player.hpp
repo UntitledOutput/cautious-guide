@@ -30,6 +30,8 @@ struct Player
     float aimPitchBias = 0.f; // degrees, cancels pitch already baked into the clips
     std::vector<std::pair<std::string, float>> aimBones = {{"spine1", 0.5f}, {"spine2", 0.3f}, {"neck", 0.2f}};
 
+    math::vec4 eyeColor{1.0f, 0.2f, 0.0f, 1.0f};
+
     ecs::Entity wallProbe = ecs::null_entity;
     bool climbing = false;
     math::vec3 wallNormal{};

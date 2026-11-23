@@ -202,7 +202,8 @@ namespace
             t.rotation = math::from_euler(
                 {math::radians(o->rotationDeg.x), math::radians(o->rotationDeg.y), math::radians(o->rotationDeg.z)});
             t.scale = o->scale;
-            scene::spawn_model(engine.world(), it->second.model, t);
+            var obj = scene::spawn_model(engine.world(), it->second.model, t);
+            engine.world().get<ModelRenderer>(obj).castShadow = false;
             if (it->second.kcl)
                 add_object_collision(engine, *it->second.kcl, t.matrix());
         }
@@ -345,16 +346,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         var mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
         var model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
-        bool bakedSun = false;
-        for (const auto& mat : mapData.models[i].materials)
-        {
-            const auto it = mat.params.find("bake_shadow_type");
-            if (it != mat.params.end())
-                if (const int* v = std::get_if<int>(&it->second); v && (*v == 1 || *v == 2))
-                    bakedSun = true;
-        }
-        engine.world().get<ModelRenderer>(model).castShadow = !bakedSun;
-
+        engine.world().get<ModelRenderer>(model).castShadow = false;
         // set main model
         if (bfres->models[i].name == "Fld_"+mapId)
         {

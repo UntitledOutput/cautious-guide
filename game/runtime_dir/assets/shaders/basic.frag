@@ -91,6 +91,8 @@ layout(std140) uniform Material
     float team_color_offset_hue;
     float team_color_offset_saturation;
     float team_color_offset_brightness;
+    int use_eye_color;
+    vec4 eye_color;
 };
 
 layout(std140) uniform Scene
@@ -193,7 +195,8 @@ float sample_shadow(vec3 wp, float NdotL)
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
             lit += p.z - bias > texture(shadowMap, p.xy + vec2(x, y) * shadowParams.z).r ? 0.0 : 1.0;
-    return mix(1.0, lit / 9.0, shadowParams.w);
+    float edgeDist = min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y));
+    return mix(1.0, mix(1.0, lit / 9.0, shadowParams.w), smoothstep(0.0, 0.1, edgeDist));
 }
 
 float cloud_shadow(vec3 wp)
@@ -267,7 +270,7 @@ vec3 offset_team_color(vec3 c)
             h = (c.r - c.g) / d + 4.0;
     }
     float sat = mx > 1e-5 ? d / mx : 0.0;
-    h = mod(h + team_color_offset_hue, 6.0);
+    h = mod(h + team_color_offset_hue * 6.0, 6.0);
     sat = clamp(sat + team_color_offset_saturation, 0.0, 1.0);
     float v = max(mx * (1.0 + team_color_offset_brightness), 0.0);
     vec3 k = clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
@@ -352,22 +355,27 @@ void main()
         uv0 = vec2(dot(tex_mtx0_r0.xyz, vec3(vUV, 1.0)), dot(tex_mtx0_r1.xyz, vec3(vUV, 1.0)));
 
     vec4 albedo = texture(_a0, uv0);
+    if (use_eye_color != 0)
+    {
+        albedo.rgb = mix(eye_color.rgb, albedo.rgb, albedo.a);
+        albedo.a = 1.0;
+    }
     if (alpha_test != 0 && albedo.a < ALPHA_CUTOFF)
         discard;
     albedo.a *= transparency;
 
     // the multi texture acts as the mask for where albedo_tex_color (the tentacle/team tint) goes
+    bool chara = use_chara_ambient != 0;
     if (enable_multi_texture != 0 && tex_idx_multi_a >= 0 && multi_tex_calc_type_color == 1)
         albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, uv0).r);
-    else
+    else if (!(chara && gambit_enable_team_color != 0))
         albedo.rgb *= albedo_tex_color;
 
-    bool chara = use_chara_ambient != 0;
     float charaInk = 0.0;
     if (gambit_enable_team_color != 0 && tex_idx_team >= 0)
     {
         float teamMask = sample_g(tex_idx_team, uv0).r;
-        albedo.rgb = mix(albedo.rgb, offset_team_color(team_color), teamMask);
+        albedo.rgb = mix(albedo.rgb, team_color, teamMask);
         if (chara)
             charaInk = teamMask;
     }
@@ -515,7 +523,7 @@ void main()
     if (chara)
     {
         float rim = clamp(1.0 - NdotV, 0.0, 1.0);
-        float fres = mix(specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
+        float fres = mix(specular_intensity * specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
                          CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), charaInk);
         envSpec = env * specColor * fres * clamp(1.0 - roughness, 0.0, 1.0) * (1.0 - charaShadow * charaHemiDir.w);
     }
@@ -525,12 +533,12 @@ void main()
         lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35 * lightShadow;
 
     vec3 edge = vec3(0.0);
-    if (enable_edge_light != 0)
+    if (enable_edge_light != 0 && !chara)
         edge = edge_light_color * edge_light_intensity * edge_light_rim_i
              * pow(1.0 - NdotV, 1.0 / max(edge_light_sharpness, 0.05)) * mix(0.5, 1.0, hemi);
 
     vec3 transmit = vec3(0.0);
-    if (enable_opa_trans != 0)
+    if (enable_opa_trans != 0 && (!chara || gambit_enable_team_color_transmit != 0))
     {
         float t = (enable_opa_trans_tex != 0 && tex_idx_transmit >= 0) ? sample_g(tex_idx_transmit, uv0).r : 1.0;
         vec3 tc = gambit_enable_team_color_transmit != 0 ? offset_team_color(team_color) : transmit_color;

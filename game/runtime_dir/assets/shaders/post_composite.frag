@@ -45,8 +45,7 @@ uniform sampler2D uDepth;
 uniform sampler2D ccCurve;
 uniform vec4 uPost;
 uniform float uDofLevel;
-
-const float EXPOSURE = 0.8;
+uniform sampler2D uExposure;
 
 vec3 tonemap(vec3 c)
 {
@@ -88,7 +87,7 @@ void main()
         float coc = clamp(smoothstep(uPost.z, uPost.w, dist) * uDofLevel, 0.0, 1.0);
         c = mix(c, texture(uDof, vUV).rgb, coc);
     }
-    c *= EXPOSURE;
+    c *= texelFetch(uExposure, ivec2(0), 0).r;
     if (uPost.x > 0.0)
         c += texture(uBloom, vUV).rgb * uPost.x;
     FragColor = vec4(color_correct(tonemap(c)), 1.0);

@@ -25,8 +25,8 @@ struct SunShadow
 {
     graphics::RenderTargetHandle target = graphics::invalid_handle;
     int size = 1024;
-    float extent = 250.0f;
-    float depthRange = 3000.0f;
+    float extent = 120.0f;
+    float depthRange = 1500.0f;
     float bias = 0.0015f;
     float strength = 1.0f;
 };
