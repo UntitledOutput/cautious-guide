@@ -1235,6 +1235,8 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl,BfresModel& model)
                 data.textures.push_back(*found);
             }
             m.textures[material.textureAttributeSelectors[i].name] = it->second;
+            if (texName.find("Stain") != std::string::npos || texName.ends_with("_2cl"))
+                m.textures["_stain"] = it->second;
         }
 
         // also key textures by the shader-side sampler name (_g0.._g4 etc)
@@ -1359,7 +1361,8 @@ graphics::TextureData parse_texture(bfrs::FTEX& tex)
     data.format = graphics::TextureFormat::RGBA8;
     data.srgb = (u32(tex.format) & 0x400) != 0;
     data.mips.push_back(gx2::decode_rgba8(s.format, tex.width, tex.height, gx2::deswizzle(s, tex.data)));
-    data.cacheKey = tex.name;
+    const std::string_view bytes(reinterpret_cast<const char*>(tex.data.data()), tex.data.size());
+    data.cacheKey = tex.name + "#" + std::to_string(std::hash<std::string_view>{}(bytes));
     return data;
 }
 

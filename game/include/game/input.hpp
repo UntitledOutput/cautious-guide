@@ -42,6 +42,6 @@ struct SplatActions
         m.bind(swim, {S::Key, SDL_SCANCODE_LSHIFT});
         m.bind(swim, {S::PadAxis, SDL_CONTROLLER_AXIS_TRIGGERLEFT});
         m.bind(jump, {S::Key, SDL_SCANCODE_SPACE});
-        m.bind(jump, {S::PadButton, SDL_CONTROLLER_BUTTON_B});
+        m.bind(jump, {S::PadButton, SDL_CONTROLLER_BUTTON_X});
     }
 };

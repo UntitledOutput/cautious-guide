@@ -151,8 +151,8 @@ void SplatGame::on_init(Engine& engine)
             r.set_material_param(h, "normal_map_weight", 1.0f);
             r.set_material_param(h, "team_color", math::vec3{1.0f, 0.45f, 0.1f});
             r.set_material_param(h, "enable_specular", 1);
-            r.set_material_param(h, "enable_fog", 1);
-            for (const char* idx : {"tex_idx_transmit", "tex_idx_team", "tex_idx_emission", "tex_idx_multi_a"})
+            for (const char* idx :
+                 {"tex_idx_transmit", "tex_idx_team", "tex_idx_emission", "tex_idx_multi_a", "tex_idx_two_color"})
                 r.set_material_param(h, idx, -1);
 
             // gltf names
@@ -207,21 +207,11 @@ void SplatGame::on_init(Engine& engine)
                 r.set_material_param(h, "eye_color", math::vec4{1.0f, 0.2f, 0.0f, 1.0f});
             }
 
-            if (md.name == "M_Body" && md.textures.contains("_tc0"))
-            {
-                for (const auto& [sampler, index] : md.textures)
-                    std::printf("squid %s -> %s\n", sampler.c_str(), md.t[index].c_str());
-                for (const char* k : {"tex_idx_team", "tex_idx_transmit", "tex_idx_emission", "tex_idx_multi_a",
-                                      "gambit_enable_team_color", "gambit_enable_team_color_transmit"})
-                    if (auto it = md.params.find(k); it != md.params.end())
-                        std::visit(
-                            [&](const auto& v)
-                            {
-                                if constexpr (std::is_same_v<std::decay_t<decltype(v)>, int>)
-                                    std::printf("  %s = %d\n", k, v);
-                            },
-                            it->second);
-            }
+            if (auto cc = md.textures.find("_cc0"); cc != md.textures.end())
+                for (int g = 0; g < 5; ++g)
+                    if (auto gs = md.textures.find("_g" + std::to_string(g));
+                        gs != md.textures.end() && gs->second == cc->second)
+                        r.set_material_param(h, "tex_idx_two_color", g);
 
             return h;
         });

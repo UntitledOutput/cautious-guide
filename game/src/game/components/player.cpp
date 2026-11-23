@@ -147,14 +147,18 @@ void setup_squid_animator(Engine& engine, ecs::Entity model)
 // body and its gear swap with the squid; the squid itself hides while submerged in own ink
 void update_player_visibility(ecs::World& w, const Player& p, bool submerged)
 {
-    const bool body = !p.swimming;
-    w.get<ModelRenderer>(p.model).visible = body;
+    const bool body = !p.squidShown;
+    const bool useHlf = body && p.transforming && p.useHlfForTransitions && p.hlf != ecs::null_entity;
+
+    w.get<ModelRenderer>(p.model).visible = body && !useHlf;
     for (ecs::Entity part : p.outfit)
         if (var* mr = w.try_get<ModelRenderer>(part))
             mr->visible = body;
+    if (var* hm = w.try_get<ModelRenderer>(p.hlf))
+        hm->visible = useHlf;
 
     if (var* sq = w.try_get<ModelRenderer>(p.squid))
-        sq->visible = p.swimming && !submerged;
+        sq->visible = p.squidShown && !submerged;
 }
 
 static float sample_curve(const std::vector<CameraCurvePoint>& curve, float pitch)
@@ -274,17 +278,54 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
                 p.swimming = swimHeld;
                 cc.mask = swimHeld ? L_Ground : L_Ground | L_Grate;
                 request(swimHeld ? "ToSquid" : "ToHuman");
+                p.toSquidTimer = 0.0f;
+                p.transforming = true;
+                if (!swimHeld)
+                    p.squidShown = false;
             }
             else if (cc.grounded != p.wasGrounded)
                 request(jump_clip(models, modelHandle, p, cc.grounded ? "_Ed" : "_St"));
-            else if (animator && !p.swimming && cc.grounded && !animator->layers[PlayerAnim::Body].busy(models))
-                request(pick_body_clip(models, modelHandle, p));
+            else if (animator && !p.swimming && !animator->layers[PlayerAnim::Body].busy(models))
+                request(cc.grounded ? pick_body_clip(models, modelHandle, p) : jump_clip(models, modelHandle, p, ""));
 
-            if (var* sa = engine.world().try_get<Animator>(p.squid); sa && p.swimming)
+            if (p.transforming)
             {
-                const std::string want = math::length(p.moveInput) > 0.1f ? "Sqd_Walk" : "Sqd_Wait";
-                if (sa->layers[0].target_clip(engine.models()) != want)
+                p.toSquidTimer += deltaTime;
+                const bool clipDone =
+                    p.toSquidTimer > 0.05f && animator && !animator->layers[PlayerAnim::Body].busy(models);
+                const float maxTime = p.swimming ? p.toSquidMaxTime : p.toHumanMaxTime;
+                if (clipDone || p.toSquidTimer >= maxTime)
+                {
+                    p.transforming = false;
+                    if (p.swimming)
+                    {
+                        p.squidShown = true;
+                        trigger_animation(engine.world(), p.squid, 0, "Sqd_Wait");
+                    }
+                }
+            }
+
+            if (var* sa = engine.world().try_get<Animator>(p.squid); sa && p.squidShown)
+            {
+                const var& layer = sa->layers[0];
+                std::string want;
+                if (cc.grounded != p.wasGrounded)
+                    want = cc.grounded ? "Sqd_Jump_Ed" : "Sqd_Jump_St";
+                else if (!layer.busy(engine.models()))
+                    want = !cc.grounded ? "Sqd_Jump" : (math::length(p.moveInput) > 0.1f ? "Sqd_Walk" : "Sqd_Wait");
+                if (!want.empty() && layer.target_clip(engine.models()) != want)
                     trigger_animation(engine.world(), p.squid, 0, want);
+            }
+
+            if (var* st = engine.world().try_get<scene::Transform>(p.squid))
+            {
+                math::quat target = math::quat::identity();
+                if (p.climbing && p.squidShown)
+                {
+                    const var n = math::normalize(math::rotate(math::conjugate(wt.rotation), p.wallNormal));
+                    target = math::from_to(math::vec3{0, 1, 0}, n);
+                }
+                st->rotation = math::nlerp(st->rotation, target, 1.f - std::exp(-p.squidTiltSharpness * deltaTime));
             }
 
             const var& probe = engine.world().get<fx::PaintProbe>(e);
@@ -318,6 +359,8 @@ void update_player_materials(Engine& engine, SplatGame& game)
         {
             const int team = w.get<InkEmitter>(w.get<Weapon>(p.weapon).paintEmitter).color;
             const math::vec4 tc = game.paint->paintColors[team];
+            const int enemy = team == 0 ? 1 : 0;
+            p.stainColor = game.paint->paintColors[enemy];
 
             math::vec4 indirect{0, 0, 0, 0};
             if (probe.result.hit && probe.result.team >= 0)
@@ -330,6 +373,9 @@ void update_player_materials(Engine& engine, SplatGame& game)
             parts.push_back(p.model);
             if (p.squid != ecs::null_entity)
                 parts.push_back(p.squid);
+
+            if (p.hlf != ecs::null_entity)
+                parts.push_back(p.hlf);
 
             for (ecs::Entity e : parts)
             {
@@ -344,8 +390,21 @@ void update_player_materials(Engine& engine, SplatGame& game)
                     r.set_material_param(m, "paint_indirect_color", indirect);
                     r.set_material_param(m, "use_chara_ambient", 1);
                     r.set_material_param(m, "eye_color", p.eyeColor);
+                    r.set_material_param(m, "two_color_complement_color",
+                                         math::vec3{p.stainColor.x, p.stainColor.y, p.stainColor.z});
+                    r.set_material_param(m, "two_color_complement_paint_intensity", p.stainAmount);
                 }
             }
+        });
+}
+
+void update_player_stain(Engine& engine, float dt)
+{
+    engine.world().view<Player>().each(
+        [&](ecs::Entity, Player& p)
+        {
+            if (p.stainAmount > 0.0f && p.stainFadeTime > 0.0f)
+                p.stainAmount = std::max(0.0f, p.stainAmount - dt / p.stainFadeTime);
         });
 }
 

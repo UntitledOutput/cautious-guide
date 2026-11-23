@@ -93,6 +93,8 @@ layout(std140) uniform Material
     float team_color_offset_brightness;
     int use_eye_color;
     vec4 eye_color;
+    vec3 two_color_complement_color;
+    float two_color_complement_paint_intensity;
 };
 
 layout(std140) uniform Scene
@@ -133,6 +135,7 @@ uniform sampler2D _g1;
 uniform sampler2D _g2;
 uniform sampler2D _g3;
 uniform sampler2D _g4;
+uniform sampler2D _stain;
 uniform sampler2D paintMap;
 uniform sampler2D colorBuffer;
 uniform samplerCube envCube;
@@ -153,9 +156,9 @@ const float PI = 3.14159265;
 const float CHARA_INK_ROUGHNESS = 0.025;
 const float CHARA_INK_FLATTEN = 0.978;
 const float CHARA_MIN_ROUGHNESS = 0.1;
+const float CHARA_INK_GLOW = 0.25;
 const float CHARA_INK_FRESNEL_SCALE = 0.02;
 const float CHARA_INK_FRESNEL_POWER = 0.2;
-const vec3 CHARA_AO_COLOR = vec3(0.1725, 0.1765, 0.251);
 
 vec2 sample_paint(sampler2D tex, vec2 uv)
 {
@@ -376,8 +379,12 @@ void main()
     {
         float teamMask = sample_g(tex_idx_team, uv0).r;
         albedo.rgb = mix(albedo.rgb, team_color, teamMask);
-        if (chara)
-            charaInk = teamMask;
+    }
+    if (chara && two_color_complement_paint_intensity > 0.0)
+    {
+        float health = 1.0 - two_color_complement_paint_intensity;
+        if (texture(_stain, vUV1).r > health)
+            albedo.rgb = two_color_complement_color;
     }
 
     if (unlit != 0)
@@ -577,7 +584,7 @@ void main()
                + transmit
                + emission;
     if (chara)
-        color *= mix(vec3(1.0), CHARA_AO_COLOR, 1.0 - bakeAO);
+        color += team_color * CHARA_INK_GLOW * charaInk;
 
     if (enable_fog != 0 && !glass)
     {

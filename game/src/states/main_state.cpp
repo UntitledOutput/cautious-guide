@@ -127,7 +127,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     player.weapon = weaponEntity;
 
     player.moveSpeed = 57.6f;
-    player.jumpSpeed = 100;
+    player.jumpSpeed = 125;
     player.gravity = 400;
 }
 
@@ -254,8 +254,10 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     setup_squid_animator(engine, squid);
     player.squid = squid;
 
+
     var hlf = spawn_on_skeleton(engine, load_pack_model(engine, *archive, "Player00_Hlf"), playerModel);
     engine.world().get<ModelRenderer>(hlf).visible = false;
+    player.hlf = hlf;
 
     player.outfit.push_back(
         spawn_on_skeleton(engine, load_model(engine, "G:/Model/Hed_First.szs"), playerModel, {{"root", "head"}}));
@@ -278,6 +280,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     give_instance_materials(engine, squid);
     for (ecs::Entity part : player.outfit)
         give_instance_materials(engine, part);
+    give_instance_materials(engine, hlf);
 
     give_player_weapon(game_, engine, playerEntity);
 
@@ -293,6 +296,12 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     engine.input().set_mouse_captured(true);
 
     var& game_ = dynamic_cast<SplatGame&>(game);
+
+    const TeamColors tc = load_team_colors(engine, "Vss_Regular_PinkBlue");
+    game_.paint->paintColors[0] = tc.a;
+    game_.paint->paintColors[1] = tc.b;
+    game_.paint->paintColors[3] = tc.neutral;
+
     var cam = engine.world().create();
     engine.world().add<graphics::Camera>(cam);
     engine.world().add<scene::Transform>(cam);
@@ -500,6 +509,78 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         ImGui::DragFloat("min", &ps.exposureMin, 0.01f, 0.05f, 8.0f);
         ImGui::DragFloat("max", &ps.exposureMax, 0.01f, 0.05f, 8.0f);
         ImGui::DragFloat("speed", &ps.exposureSpeed, 0.05f, 0.0f, 10.0f);
+    }
+
+        if (ImGui::CollapsingHeader("team colors"))
+    {
+        static const char* sets[] = {"Vss_Regular_OrangeBlue_Default",
+                                     "Vss_Regular_PinkOrange",
+                                     "Vss_Regular_PinkBlue",
+                                     "Vss_Regular_PinkGreen",
+                                     "Vss_Regular_BlueLime",
+                                     "Vss_Regular_GreenPurple",
+                                     "Vss_Regular_LightBlueDarkBlue",
+                                     "Vss_Regular_LightBlueYellow",
+                                     "Vss_Regular_TurquoiseOrange",
+                                     "Vss_Gachi_YellowLilac_Default",
+                                     "Vss_Gachi_DarkblueYellow",
+                                     "Vss_Gachi_GreenMazenta",
+                                     "Vss_Gachi_GreenOrange",
+                                     "Vss_Gachi_LightgreenBlue",
+                                     "Vss_Gachi_LumigreenPurple",
+                                     "Vss_Gachi_SodaPink",
+                                     "Vss_Option_BlueOrange",
+                                     "Msn_Green_Default",
+                                     "Msn_DarkBlue",
+                                     "Msn_Lilac",
+                                     "Msn_LumiGreen",
+                                     "Msn_Marigold",
+                                     "Msn_MothGreen",
+                                     "Msn_NightLumiGreen",
+                                     "Msn_NightMarigold",
+                                     "Msn_Option_Yellow",
+                                     "Msn_Orange",
+                                     "Msn_Soda",
+                                     "Msn_Turquoise",
+                                     "Msn_Yellow",
+                                     "Tut_Enemy"};
+        static int current = 0;
+        if (ImGui::Combo("set", &current, sets, IM_ARRAYSIZE(sets)))
+        {
+            const TeamColors tc = load_team_colors(engine, sets[current]);
+            game_.paint->paintColors[0] = tc.a;
+            game_.paint->paintColors[1] = tc.b;
+            game_.paint->paintColors[3] = tc.neutral;
+        }
+    }
+
+    if (ImGui::CollapsingHeader("ink stain"))
+    {
+        engine.world().view<Player>().each(
+            [&](ecs::Entity, Player& p)
+            {
+                if (ImGui::Button("splat"))
+                    p.stainAmount = 1.0f;
+                ImGui::SliderFloat("amount", &p.stainAmount, 0.0f, 1.0f);
+                ImGui::DragFloat("fade time", &p.stainFadeTime, 0.05f, 0.0f, 20.0f);
+            });
+    }
+
+        if (ImGui::CollapsingHeader("weapon"))
+    {
+        engine.world().view<Weapon>().each(
+            [&](ecs::Entity, Weapon& w)
+            {
+                ImGui::PushID(&w);
+                ImGui::DragFloat("particle speed", &w.particleSpeed, 1.0f, 0.0f, 5000.0f);
+                ImGui::DragFloat("particle size", &w.particleSize, 0.01f, 0.01f, 20.0f);
+                ImGui::DragFloat("paint size", &w.inkPaintSize, 0.01f, 0.01f, 50.0f);
+                ImGui::DragFloat("shoot cooldown", &w.shootCooldown, 0.001f, 0.0f, 2.0f);
+                ImGui::DragInt("shots per burst", &w.shootCount, 0.1f, 1, 32);
+                ImGui::DragFloat("aim range", &w.aimRange, 1.0f, 0.0f, 2000.0f);
+                ImGui::Separator();
+                ImGui::PopID();
+            });
     }
 
     ImGui::End();

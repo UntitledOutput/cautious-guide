@@ -55,6 +55,21 @@ struct Player
     float ledgeSearchHeight = 6.f; // how far above the chest to look for the top
     float ledgeClearance = 1.f;
 
+    math::vec4 stainColor{0.0f, 0.0f, 0.0f, 1.0f};
+    float stainAmount = 0.0f;
+    float stainFadeTime = 3.0f;
+
+    bool squidShown = false;
+    float toSquidTimer = 0.0f;
+    float toSquidMaxTime = 0.6f;
+
+    ecs::Entity hlf = ecs::null_entity;
+    bool useHlfForTransitions = true;
+    bool transforming = false;
+    float toHumanMaxTime = 0.5f;
+
+        float squidTiltSharpness = 15.f;
+
     ecs::Entity weapon;
     ecs::Entity model;
     std::vector<ecs::Entity> outfit; // gear following the body, hidden with it
@@ -72,6 +87,7 @@ void setup_player_animator(Engine& engine, ecs::Entity model, const std::string&
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 void apply_player_aim(Engine& engine, float dt);
 void update_player_weapons(Engine& engine, SplatGame& game);
+void update_player_stain(Engine& engine, float dt);
 
 struct Weapon 
 {
