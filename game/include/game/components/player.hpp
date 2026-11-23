@@ -1,6 +1,6 @@
 #pragma once
-#include "engine.hpp"
 #include "core/ecs.hpp"
+#include "engine.hpp"
 #include "loaders/text_params.hpp"
 
 struct SplatGame;
@@ -79,6 +79,8 @@ struct Player
     float stainAmount = 0.0f;
     float stainFadeTime = 3.0f;
 
+    float runSpeed = 57.6f;
+
     bool squidShown = false;
     float toSquidTimer = 0.0f;
     float toSquidMaxTime = 0.6f;
@@ -91,15 +93,12 @@ struct Player
     float squidTiltSharpness = 15.f;
 
 
-
     ecs::Entity weapon;
     ecs::Entity model;
     std::vector<ecs::Entity> outfit; // gear following the body, hidden with it
     ecs::Entity squid = ecs::null_entity;
     HairPhysics hair;
 };
-
-
 
 
 void apply_player_hair(Engine& engine, float dt);
@@ -115,14 +114,14 @@ void setup_squid_animator(Engine& engine, ecs::Entity model);
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass = "Nrml");
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger);
 void apply_player_aim(Engine& engine, float dt);
-void update_player_weapons(Engine& engine, SplatGame& game);
+void update_player_weapons(Engine& engine, SplatGame& game, float dt);
 void update_player_stain(Engine& engine, float dt);
 
-struct Weapon 
+struct Weapon
 {
     float particleSpeed = 600.0f;
     float particleDrag = 0.0f;
-    float particleGravity = -9.8f;
+    float particleGravity = -3600.0f;
     float particleSize = 1.0f;
     float inkPaintSize = 2.0f;
     float shootCooldown = 0.1f;
@@ -135,7 +134,18 @@ struct Weapon
     float spreadJumpDeg = 18.0f;
     float straightTime = 0.05f;
 
-        ecs::Entity model = ecs::null_entity;
+    ecs::Entity model = ecs::null_entity;
+    float lifetime = 1.0f;
+    float fireMoveSpeed = 57.6f;
+    float chargeRangeMin = 120.0f;
+    float chargeRangeMax = 266.0f;
+    float chargeRangeFull = 346.0f;
+    float chargeMoveScale = 0.2f;
+    float chargeTrailSize = 0.7f;
+    float chargeTrailSpacing = 16.0f;
+    float rollerStampSize = 1.2f;
+    float paintRayDepth = 40.0f;
+    int rollerLanes = 5;
     bool wasHeld = false;
     float chargeTime = 0.0f;
     float chargeMinTime = 0.13f;
@@ -149,7 +159,11 @@ struct Weapon
     float splashDeg = 30.0f;
     float flickCooldown = 0.33f;
 
-    void emit_shot(Engine& engine, SplatGame& game, ecs::Entity& p, float speed, float spread, int count);
+    void emit_shot(Engine& engine, SplatGame& game, ecs::Entity& p, float speed, float spreadDeg, int count,
+                   float life);
+    bool muzzle(Engine& engine, ecs::Entity& p, math::vec3& pos, math::vec3& dir) const;
+    bool paint_ray(Engine& engine, SplatGame& game, math::vec3 from, math::vec3 dir, float dist, float size,
+                   math::vec3 stampDir, float* hitDistance = nullptr) const;
     void fire_charge(Engine& engine, SplatGame& game, ecs::Entity& p);
     void roller_flick(Engine& engine, SplatGame& game, ecs::Entity& p);
     void roller_roll(Engine& engine, SplatGame& game, ecs::Entity& p);
@@ -162,6 +176,7 @@ struct Weapon
 
 private:
     float lastShootTime = 0.0f;
+    float lastRollTime = 0.0f;
 };
 
 void update_player(Engine& engine, SplatGame& game, float delta); // camera, per frame

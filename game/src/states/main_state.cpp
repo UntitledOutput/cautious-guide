@@ -3,20 +3,20 @@
 #include <iostream>
 #include <ranges>
 
-#include "engine.hpp"
 #include "core/debug.hpp"
 #include "core/hierarchy.hpp"
 #include "debug/debug.hpp"
-#include "game/game.hpp"
-#include "game/components/player.hpp"
-#include "graphics/primitive.hpp"
-#include "scene/render_system.hpp"
-#include "states/state_base.hpp"
-#include "graphics/camera.hpp"
-#include "loaders/bfres/sarc.hpp"
-#include "scene/transform_system.hpp"
+#include "engine.hpp"
 #include "fx/particle.hpp"
+#include "game/components/player.hpp"
+#include "game/game.hpp"
 #include "game/weapon_params.hpp"
+#include "graphics/camera.hpp"
+#include "graphics/primitive.hpp"
+#include "loaders/bfres/sarc.hpp"
+#include "scene/render_system.hpp"
+#include "scene/transform_system.hpp"
+#include "states/state_base.hpp"
 
 
 // base state
@@ -27,8 +27,7 @@ void GameState::on_enter(GameCtrl& game, Engine& engine)
     engine.regen_world();
 }
 
-void GameState::on_update(GameCtrl& game, Engine& engine, float delta)
-{ frameDt = delta; }
+void GameState::on_update(GameCtrl& game, Engine& engine, float delta) { frameDt = delta; }
 
 // boot state
 
@@ -41,30 +40,22 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     splatGame->load_new_state(std::make_unique<MatchScene>());
 }
 
-void BootState::on_exit(GameCtrl& game, Engine& engine)
-{
-}
+void BootState::on_exit(GameCtrl& game, Engine& engine) {}
 
-void BootState::on_update(GameCtrl& game, Engine& engine, float delta)
-{
-}
+void BootState::on_update(GameCtrl& game, Engine& engine, float delta) {}
 
-void BootState::on_fixed_update(GameCtrl& game, Engine& engine, float delta)
-{
-}
+void BootState::on_fixed_update(GameCtrl& game, Engine& engine, float delta) {}
 
-void BootState::on_render(GameCtrl& game, Engine& engine, float delta)
-{
-}
+void BootState::on_render(GameCtrl& game, Engine& engine, float delta) {}
 
 // match scene
 
 #include <SDL.h>
-#include "physics/world.hpp"
-#include <imgui.h>
-#include <random>
 #include <game/components/map.hpp>
 #include <game/components/paint.hpp>
+#include <imgui.h>
+#include <random>
+#include "physics/world.hpp"
 
 void give_instance_materials(Engine& engine, ecs::Entity e)
 {
@@ -77,8 +68,8 @@ void give_instance_materials(Engine& engine, ecs::Entity e)
         mr->overrides[i] = engine.renderer().clone_material(slots[i]);
 }
 
-const SarcFile* get_sarc_file(Engine& engine,std::string path)
-{ 
+const SarcFile* get_sarc_file(Engine& engine, std::string path)
+{
     // check for if the path starts w/ G:/ and remove it then prepend it for the reader
     var gStart = false;
     if (path.substr(0, 3) == "G:/")
@@ -93,45 +84,13 @@ const SarcFile* get_sarc_file(Engine& engine,std::string path)
     if (gStart)
         main_path = "G:/" + main_path;
 
-    var archive = (SarcArchive*)engine.filesystem().read_file_auto( main_path);
+    var archive = (SarcArchive*)engine.filesystem().read_file_auto(main_path);
 
     if (splitPath.size() == 3)
         return &archive->require(splitPath[1]).get_archive()->require(splitPath[2]);
     return &archive->require(splitPath[1]);
 }
 
-void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEntity)
-{
-    var emitter = engine.world().create();
-    var& pe = engine.world().add<fx::ParticleEmitter>(emitter, game_.particles->create_emitter(10000));
-    pe.size = 0.5f;
-    pe.collisionMask = L_Ground;
-    pe.bounce = 0.0f;
-    pe.maxBounces = 99;
-    pe.collide = true;
-    pe.lifetimeLoss = 1.0f;
-    pe.collisionRadius = pe.size;
-    pe.lifetime = 1.0f;
-    pe.gravity = {0, -3600, 0, 0};
-    pe.renderType = fx::Mesh;
-    pe.mesh = get_primitive_mesh(PrimitiveType::Sphere, engine);
-    var& ink = engine.world().add<InkEmitter>(emitter, InkEmitter{.color = 0, .splatSize = 0.5f});
-    for (int i = 1; i <= 6; ++i)
-        if (int s = game_.paint->stamp_index("Shot01_" + std::to_string(i)); s >= 0)
-            ink.stamps.push_back(s);
-
-    var weaponEntity = engine.world().create();
-    var& weapon = engine.world().add<Weapon>(weaponEntity);
-    weapon.paintEmitter = emitter;
-
-    var& player = engine.world().get<Player>(playerEntity);
-    player.weapon = weaponEntity;
-
-    player.moveSpeed = 57.6f;
-    player.jumpSpeed = 125;
-    player.gravity = 400;
-    apply_weapon_params(engine, weapon, player, "Shot_First_00");
-}
 
 ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body,
                               const std::vector<std::pair<std::string, std::string>>& remap = {}, bool mirrorX = false)
@@ -196,6 +155,90 @@ graphics::ModelHandle load_model(Engine& engine, const std::string& path, bool m
     return engine.models().generate(key, data.models[0]);
 }
 
+graphics::ModelHandle load_pack_model_named(Engine& engine, const SarcArchive& pack, const std::string& arcName,
+                                            const std::string& modelName)
+{
+    const SarcFile& entry = pack.require("Model/" + arcName + ".szs").get_archive()->require("Output.bfres");
+    const BfresModel data = entry.get_bfres()->parse();
+    const var& names = entry.get_bfres()->models;
+    for (size_t i = 0; i < names.size() && i < data.models.size(); ++i)
+        if (names[i].name == modelName)
+            return engine.models().generate(modelName, data.models[i]);
+    return engine.models().generate(names[0].name, data.models[0]);
+}
+
+void switch_weapon(Engine& engine, ecs::Entity playerEntity, const std::string& name)
+{
+    var& w = engine.world();
+    var& player = w.get<Player>(playerEntity);
+    var* weapon = w.try_get<Weapon>(player.weapon);
+    const WeaponInfo* info = find_weapon(engine, name);
+    if (!weapon || !info)
+        return;
+
+    var wpnArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Weapon.pack"));
+    if (wpnArchive && wpnArchive->find("Model/" + info->arcName + ".szs"))
+    {
+        if (weapon->model != ecs::null_entity)
+        {
+            std::erase(player.outfit, weapon->model);
+            scene::destroy_recursive(w, weapon->model);
+        }
+        const var bodyHandle = w.get<ModelRenderer>(player.model).model;
+        var model = scene::spawn_model(w, load_pack_model_named(engine, *wpnArchive, info->arcName, info->modelName));
+        scene::attach(w, model, player.model, scene::find_node(engine.models(), bodyHandle, "weapon"));
+        give_instance_materials(engine, model);
+        player.outfit.push_back(model);
+        weapon->model = model;
+    }
+
+    apply_weapon_params(engine, *weapon, player, name);
+
+    const std::string cls = weapon_anim_class(info->type);
+    if (cls != player.weaponClass)
+    {
+        player.weaponClass = cls;
+        w.remove<Animator>(player.model);
+        w.remove<Pose>(player.model);
+        setup_player_animator(engine, player.model, cls);
+    }
+
+    weapon->chargeTime = 0.0f;
+    weapon->wasHeld = false;
+}
+
+void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEntity)
+{
+    var emitter = engine.world().create();
+    var& pe = engine.world().add<fx::ParticleEmitter>(emitter, game_.particles->create_emitter(10000));
+    pe.size = 0.5f;
+    pe.collisionMask = L_Ground;
+    pe.bounce = 0.0f;
+    pe.maxBounces = 99;
+    pe.collide = true;
+    pe.lifetimeLoss = 1.0f;
+    pe.collisionRadius = pe.size;
+    pe.lifetime = 1.0f;
+    pe.gravity = {0, -3600, 0, 0};
+    pe.renderType = fx::Mesh;
+    pe.mesh = get_primitive_mesh(PrimitiveType::Sphere, engine);
+    var& ink = engine.world().add<InkEmitter>(emitter, InkEmitter{.color = 0, .splatSize = 0.5f});
+    for (int i = 1; i <= 6; ++i)
+        if (int s = game_.paint->stamp_index("Shot01_" + std::to_string(i)); s >= 0)
+            ink.stamps.push_back(s);
+
+    var weaponEntity = engine.world().create();
+    var& weapon = engine.world().add<Weapon>(weaponEntity);
+    weapon.paintEmitter = emitter;
+
+    var& player = engine.world().get<Player>(playerEntity);
+    player.weapon = weaponEntity;
+
+    player.jumpSpeed = 125;
+    player.gravity = 400;
+    apply_weapon_params(engine, weapon, player, "Shot_First_00");
+}
+
 ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 {
     var playerEntity = engine.world().create();
@@ -205,7 +248,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
 
     var& player = engine.world().add<Player>(playerEntity);
-    player.moveSpeed = 65;
+    player.moveSpeed = player.runSpeed;
 
     var& c = engine.world().add<physics::Collider>(playerEntity);
     c.shape = physics::ShapeType::Capsule;
@@ -232,7 +275,8 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     engine.filesystem().set_local_path(
         "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
-    engine.filesystem().add_overlay_path("D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
+    engine.filesystem().add_overlay_path(
+        "D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     var archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
     const SarcFile& entry = archive->require("Model/Player00.szs").get_archive()->require("Output.bfres");
@@ -278,13 +322,14 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
                   scene::find_node(engine.models(), playerModelHandle, "weapon"));
     player.outfit.push_back(weaponModel);
 
-        give_instance_materials(engine, playerModel);
+    give_instance_materials(engine, playerModel);
     give_instance_materials(engine, squid);
     for (ecs::Entity part : player.outfit)
         give_instance_materials(engine, part);
     give_instance_materials(engine, hlf);
 
     give_player_weapon(game_, engine, playerEntity);
+    engine.world().get<Weapon>(player.weapon).model = weaponModel;
 
 
     return playerEntity;
@@ -322,16 +367,9 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     var mapScene = setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
 
     engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
-
-
-
-    engine.filesystem().set_local_path("");
 }
 
-void MatchScene::on_exit(GameCtrl& game, Engine& engine)
-{
-
-}
+void MatchScene::on_exit(GameCtrl& game, Engine& engine) {}
 
 void free_cam(Engine& engine, float dt)
 {
@@ -382,7 +420,7 @@ void free_cam(Engine& engine, float dt)
                 wt.position += normalize(move) * s * dt;
             }
         });
-} 
+}
 
 void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
 {
@@ -413,7 +451,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     apply_player_aim(engine, delta);
     apply_player_hair(engine, delta);
     scene::follow_poses(engine.world(), engine.models());
-    update_player_weapons(engine, dynamic_cast<SplatGame&>(game));
+    update_player_weapons(engine, dynamic_cast<SplatGame&>(game), delta);
     graphics::update_camera(engine);
 }
 
@@ -456,7 +494,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 
     if (var* player = w.try_get<Player>(pc ? pc->player : ecs::null_entity))
     {
-        ImGui::DragFloat("move", &player->moveSpeed);
+        ImGui::DragFloat("run speed", &player->runSpeed);
         ImGui::DragFloat("jump", &player->jumpSpeed);
         ImGui::DragFloat("grav", &player->gravity);
     }
@@ -476,7 +514,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         ImGui::DragFloat("mouse scale", &pc.mouseScale);
     }
 
-        if (ImGui::CollapsingHeader("chara lighting"))
+    if (ImGui::CollapsingHeader("chara lighting"))
     {
         var& r = engine.renderer();
         graphics::SceneLighting sl = r.scene_lighting();
@@ -503,7 +541,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
             r.set_scene_lighting(sl);
     }
 
-        if (ImGui::CollapsingHeader("exposure"))
+    if (ImGui::CollapsingHeader("exposure"))
     {
         var& ps = engine.renderer().post_settings();
         ImGui::Checkbox("auto", &ps.autoExposure);
@@ -514,7 +552,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         ImGui::DragFloat("speed", &ps.exposureSpeed, 0.05f, 0.0f, 10.0f);
     }
 
-        if (ImGui::CollapsingHeader("team colors"))
+    if (ImGui::CollapsingHeader("team colors"))
     {
         static const char* sets[] = {"Vss_Regular_OrangeBlue_Default",
                                      "Vss_Regular_PinkOrange",
@@ -569,7 +607,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
             });
     }
 
-        if (ImGui::CollapsingHeader("weapon"))
+    if (ImGui::CollapsingHeader("weapon"))
     {
         engine.world().view<Weapon>().each(
             [&](ecs::Entity, Weapon& w)
@@ -588,7 +626,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
             });
     }
 
-            if (ImGui::CollapsingHeader("hair physics"))
+    if (ImGui::CollapsingHeader("hair physics"))
     {
         engine.world().view<Player>().each(
             [&](ecs::Entity, Player& p)
@@ -599,34 +637,84 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
                 ImGui::DragFloat("gravity", &p.hair.gravity, 1.0f, 0.0f, 1000.0f);
             });
     }
-    
-        engine.world().view<Player>().each(
-        [&](ecs::Entity, Player& p)
-        {
-            var* w = engine.world().try_get<Weapon>(p.weapon);
-            if (!w)
-                return;
-            if (ImGui::BeginCombo("weapon selector", w->infoName.c_str()))
-            {
-                for (const WeaponInfo& info : weapon_list(engine))
-                    if (ImGui::Selectable((info.name + " (" + info.type + ")").c_str(), info.name == w->infoName))
-                        apply_weapon_params(engine, *w, p, info.name);
-                ImGui::EndCombo();
-            }
 
-            bool changed = false;
-            changed |= ImGui::DragFloat("speed scale", &gWeaponScale.speed, 0.5f, 1.0f, 500.0f);
-            changed |= ImGui::DragFloat("particle size (Jr. ref)", &gWeaponScale.particleSize, 0.01f, 0.01f, 20.0f);
-            changed |= ImGui::DragFloat("paint size (Jr. ref)", &gWeaponScale.paintSize, 0.01f, 0.01f, 50.0f);
-            if (ImGui::Button("reset scales"))
+    if (ImGui::CollapsingHeader("weapon config"))
+    {
+        engine.world().view<Player>().each(
+            [&](ecs::Entity e, Player& p)
             {
-                gWeaponScale = {};
-                changed = true;
-            }
-            if (changed)
-                apply_weapon_params(engine, *w, p, w->infoName);
-            ImGui::Separator();
-        });
+                var* w = engine.world().try_get<Weapon>(p.weapon);
+                if (!w)
+                    return;
+                ImGui::PushID(&p);
+                if (ImGui::BeginCombo("weapon selector", w->infoName.c_str()))
+                {
+                    for (const WeaponInfo& info : weapon_list(engine))
+                        if (ImGui::Selectable((info.name + " (" + info.type + ")").c_str(), info.name == w->infoName))
+                        {
+                            switch_weapon(engine, e, info.name);
+                        }
+                    ImGui::EndCombo();
+                }
+                ImGui::Text("%s held=%d speed=%.1f", w->type.c_str(), int(p.shooting), p.moveSpeed);
+                ImGui::DragFloat("run speed", &p.runSpeed, 0.1f, 1.0f, 500.0f);
+
+                bool changed = false;
+                WeaponUnitScale& s = gWeaponScale;
+                if (ImGui::TreeNode("units"))
+                {
+                    changed |= ImGui::DragFloat("speed scale", &s.speed, 0.5f, 1.0f, 500.0f);
+                    changed |= ImGui::DragFloat("distance scale", &s.distance, 0.01f, 0.01f, 20.0f);
+                    changed |= ImGui::DragFloat("particle size (Jr. ref)", &s.particleSize, 0.01f, 0.01f, 20.0f);
+                    changed |= ImGui::DragFloat("paint size (Jr. ref)", &s.paintSize, 0.01f, 0.01f, 50.0f);
+                    changed |= ImGui::DragFloat("ink gravity", &s.gravity, 10.0f, -20000.0f, 0.0f);
+                    changed |= ImGui::DragFloat("paint ray depth", &s.paintRayDepth, 0.5f, 1.0f, 500.0f);
+                    ImGui::TreePop();
+                }
+                if (ImGui::TreeNode("shooting"))
+                {
+                    changed |= ImGui::DragFloat("fire rate", &s.fireRate, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("spread", &s.spread, 0.01f, 0.0f, 5.0f);
+                    changed |= ImGui::DragFloat("straight time", &s.straightTime, 0.01f, 0.0f, 10.0f);
+                    changed |= ImGui::DragFloat("lifetime", &s.lifetime, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("firing move speed", &s.fireMoveSpeed, 0.01f, 0.0f, 5.0f);
+                    ImGui::DragFloat("muzzle offset", &s.muzzleOffset, 0.1f, 0.0f, 50.0f);
+                    ImGui::TreePop();
+                }
+                if (ImGui::TreeNode("charger"))
+                {
+                    changed |= ImGui::DragFloat("charge time", &s.chargeTime, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("charge range", &s.chargeRange, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("charging move scale", &s.chargeMoveScale, 0.01f, 0.0f, 5.0f);
+                    changed |= ImGui::DragFloat("trail size", &s.chargeTrailSize, 0.01f, 0.01f, 5.0f);
+                    changed |= ImGui::DragFloat("trail spacing", &s.chargeTrailSpacing, 0.1f, 1.0f, 200.0f);
+                    ImGui::TreePop();
+                }
+                if (ImGui::TreeNode("roller"))
+                {
+                    changed |= ImGui::DragFloat("width", &s.rollerWidth, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("stamp size", &s.rollerStampSize, 0.01f, 0.01f, 10.0f);
+                    changed |= ImGui::DragInt("lanes", &s.rollerLanes, 0.1f, 1, 16);
+                    ImGui::DragFloat("paint rate", &s.rollerRate, 0.5f, 1.0f, 240.0f);
+                    ImGui::DragFloat("forward offset", &s.rollerForward, 0.1f, -50.0f, 50.0f);
+                    ImGui::DragFloat("height offset", &s.rollerHeight, 0.1f, 0.0f, 50.0f);
+                    changed |= ImGui::DragFloat("flick count", &s.splashCount, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("flick speed", &s.splashSpeed, 0.01f, 0.05f, 10.0f);
+                    changed |= ImGui::DragFloat("flick spread", &s.splashSpread, 0.01f, 0.0f, 5.0f);
+                    changed |= ImGui::DragFloat("flick cooldown", &s.flickCooldown, 0.01f, 0.05f, 10.0f);
+                    ImGui::TreePop();
+                }
+                if (ImGui::Button("reset scales"))
+                {
+                    gWeaponScale = {};
+                    changed = true;
+                }
+                if (changed)
+                    apply_weapon_params(engine, *w, p, w->infoName);
+                ImGui::PopID();
+                ImGui::Separator();
+            });
+    }
 
     ImGui::End();
 }

@@ -1,11 +1,11 @@
 #pragma once
 
-#include "math/vector.hpp"
+#include <core/ecs.hpp>
 #include <graphics/render.hpp>
 #include <graphics/vertex.hpp>
-#include <core/ecs.hpp>
 #include <physics/world.hpp>
 #include <random>
+#include "math/vector.hpp"
 
 namespace fx
 {
@@ -17,7 +17,8 @@ namespace fx
         math::vec4 color;
     };
 
-    struct EmitRequest {
+    struct EmitRequest
+    {
         math::vec4 positionCount;
         math::vec4 velocitySpread;
         math::vec4 color;
@@ -30,7 +31,8 @@ namespace fx
         graphics::ShaderHandle render;
     };
 
-    struct ParticleHit {
+    struct ParticleHit
+    {
         ecs::Entity emitter;
         ecs::Entity hitEntity;
         math::vec3 position, normal;
@@ -44,7 +46,8 @@ namespace fx
         Mesh
     };
 
-    struct ParticleEmitter {
+    struct ParticleEmitter
+    {
         graphics::BufferHandle particleBuffer = graphics::invalid_handle;
         graphics::MaterialHandle material = graphics::invalid_handle;
         u32 capacity = 0;
@@ -64,6 +67,9 @@ namespace fx
 
         std::vector<Particle> cpu;
         std::vector<u8> cpuBounces;
+        std::vector<float> cpuAge;
+        float gravityDelay = 0.0f;
+        float lifetimeJitter = 0.25f;
         float lifetimeLoss = 0.5f;
 
         ParticleRenderType renderType;
@@ -72,7 +78,8 @@ namespace fx
         bool cpuDirty = false;
     };
 
-    class ParticleMgr {
+    class ParticleMgr
+    {
     public:
         ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s);
         ParticleEmitter create_emitter(u32 capacity);
@@ -81,7 +88,7 @@ namespace fx
         void simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt);
         void flush(ecs::World& world, float dt);
         std::function<void(const ParticleHit&)> onHit;
-    
+
     private:
         graphics::RenderMgr& renderer;
         ParticleShaderContainer shaders;
@@ -99,4 +106,4 @@ namespace fx
     };
 
 
-}
+} // namespace fx
