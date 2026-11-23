@@ -69,6 +69,7 @@ Testing/
 .ignore/
 rdc_dump/
 screenshots/
+videos/
 
 *.szs
 *.pack

@@ -120,6 +120,112 @@ void apply_player_aim(Engine& engine, float dt)
         });
 }
 
+void apply_player_hair(Engine& engine, float dt)
+{
+    var& w = engine.world();
+    const var& models = engine.models();
+    w.view<scene::Transform, Player>().each(
+        [&](ecs::Entity, scene::Transform& wt, Player& p)
+        {
+            var& hair = p.hair;
+            var* pose = w.try_get<Pose>(p.model);
+            if (!pose || !hair.enabled || p.squidShown)
+            {
+                for (var& c : hair.chains)
+                    c.initialized = false;
+                return;
+            }
+            const var& asset = models.get(w.get<ModelRenderer>(p.model).model);
+
+            const var rebuild = [&]
+            {
+                for (size_t i = 0; i < pose->local.size(); ++i)
+                {
+                    const var& n = pose->local[i];
+                    const int parent = asset.nodes[i].parent;
+                    const math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
+                    pose->nodeWorld[i] = parent < 0 ? local : pose->nodeWorld[size_t(parent)] * local;
+                }
+            };
+            const var at = [&](int i)
+            { return math::transform_point(pose->nodeWorld[size_t(i)], math::vec3{0, 0, 0}); };
+
+            const math::mat4 toWorld = wt.matrix() * w.get<scene::Transform>(p.model).matrix();
+            const math::mat4 toModel = math::inverse(toWorld);
+
+            const char* sides[2] = {"_L", "_R"};
+            for (int s = 0; s < 2; ++s)
+            {
+                var& c = hair.chains[size_t(s)];
+                if (c.nodes[0] < 0)
+                    for (int k = 0; k < 4; ++k)
+                        for (size_t i = 0; i < asset.nodes.size(); ++i)
+                            if (asset.nodes[i].name == "Hair" + std::to_string(k + 1) + sides[s])
+                                c.nodes[size_t(k)] = int(i);
+                if (c.nodes[3] < 0)
+                    continue;
+
+                std::array<math::vec3, 4> anim;
+                std::array<float, 4> len{};
+                for (int k = 0; k < 4; ++k)
+                    anim[size_t(k)] = math::transform_point(toWorld, at(c.nodes[size_t(k)]));
+                for (int k = 1; k < 4; ++k)
+                    len[size_t(k)] = math::length(anim[size_t(k)] - anim[size_t(k - 1)]);
+
+                if (!c.initialized || math::length(c.pos[0] - anim[0]) > hair.teleportDistance)
+                {
+                    c.pos = anim;
+                    c.prev = anim;
+                    c.initialized = true;
+                }
+
+                float remaining = std::min(dt, 0.25f);
+                while (remaining > 1e-5f)
+                {
+                    const float h = std::min(remaining, hair.maxStep);
+                    remaining -= h;
+                    const float keep = std::pow(hair.damping, h * 60.0f);
+                    const float pull = 1.0f - std::exp(-hair.stiffness * h);
+
+                    c.pos[0] = anim[0];
+                    c.prev[0] = anim[0];
+                    for (size_t k = 1; k < 4; ++k)
+                    {
+                        const math::vec3 v = (c.pos[k] - c.prev[k]) * keep;
+                        c.prev[k] = c.pos[k];
+                        c.pos[k] = c.pos[k] + v + math::vec3{0, -hair.gravity * h * h, 0};
+                        c.pos[k] = c.pos[k] + (anim[k] - c.pos[k]) * pull;
+                    }
+                    for (size_t k = 1; k < 4; ++k)
+                    {
+                        const math::vec3 d = c.pos[k] - c.pos[k - 1];
+                        const float l = math::length(d);
+                        if (l > 1e-5f)
+                            c.pos[k] = c.pos[k - 1] + d * (len[k] / l);
+                    }
+                }
+
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    const int node = c.nodes[k];
+                    const math::vec3 from = at(node);
+                    const math::vec3 cur = at(c.nodes[k + 1]) - from;
+                    const math::vec3 want = math::transform_point(toModel, c.pos[k + 1]) - from;
+                    if (math::length(cur) < 1e-5f || math::length(want) < 1e-5f)
+                        continue;
+
+                    const math::quat delta = math::from_to(math::normalize(cur), math::normalize(want));
+                    const int parent = asset.nodes[size_t(node)].parent;
+                    const math::quat parentRot =
+                        parent < 0 ? math::quat::identity() : math::rotation(pose->nodeWorld[size_t(parent)]);
+                    var& n = pose->local[size_t(node)];
+                    n.r = math::normalize(math::conjugate(parentRot) * delta * parentRot * n.r);
+                    rebuild();
+                }
+            }
+        });
+}
+
 void setup_squid_animator(Engine& engine, ecs::Entity model)
 {
     var& w = engine.world();
@@ -250,7 +356,8 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             var& particleSys = engine.world().get<fx::ParticleEmitter>(w.paintEmitter);
             particleSys.size = w.particleSize;
             particleSys.collisionRadius = w.particleSize * 0.5f;
-            particleSys.drag = 0.0f;
+            particleSys.drag = w.particleDrag;
+            particleSys.gravity = {0.0f, w.particleGravity, 0.0f, 0.0f};
 
             var& inkEmitter = engine.world().get<InkEmitter>(w.paintEmitter);
             inkEmitter.splatSize = w.inkPaintSize;
@@ -338,15 +445,37 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
         });
 }
 
-void update_player_weapons(Engine& engine, SplatGame& game)
+void update_player_weapons(Engine& engine, SplatGame& game, float dt)
 {
     engine.world().view<Player>().each(
         [&](ecs::Entity e, Player& p)
         {
-            if (!p.shooting)
+            var* weapon = engine.world().try_get<Weapon>(p.weapon);
+            if (!weapon)
                 return;
-            if (var* weapon = engine.world().try_get<Weapon>(p.weapon))
+            const bool held = p.shooting;
+
+            if (weapon->type == "Charge")
+            {
+                if (held)
+                    weapon->chargeTime += dt;
+                else if (weapon->wasHeld)
+                {
+                    weapon->fire_charge(engine, game, e);
+                    weapon->chargeTime = 0.0f;
+                }
+            }
+            else if (weapon->type == "Roller")
+            {
+                if (held && !weapon->wasHeld)
+                    weapon->roller_flick(engine, game, e);
+                else if (held && math::length(p.moveInput) > 0.1f)
+                    weapon->roller_roll(engine, game, e);
+            }
+            else if (held)
                 weapon->shoot(engine, game, e);
+
+            weapon->wasHeld = held;
         });
 }
 
@@ -600,12 +729,8 @@ void update_player_movement(Engine& engine, float dt)
         });
 }
 
-void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p) {
-
-    if (engine.time() - lastShootTime < shootCooldown)
-        return;
-    lastShootTime = engine.time();
-
+void Weapon::emit_shot(Engine& engine, SplatGame& game, ecs::Entity& p, float speed, float spread, int count)
+{
     var& w = engine.world();
     const var& player = w.get<Player>(p);
     const var& model = w.get<ModelRenderer>(player.model);
@@ -618,20 +743,59 @@ void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p) {
     const var bonePos = math::position(modelWorld * bone);
 
     const var aim = camera_aim(engine, p, aimRange);
-    var playerForward = aim.target - bonePos;
-    // target right on the muzzle (hugging a wall) would flip the direction
-    playerForward = math::length(playerForward) > 2.f ? math::normalize(playerForward) : aim.dir;
+    var dir = aim.target - bonePos;
+    dir = math::length(dir) > 2.f ? math::normalize(dir) : aim.dir;
 
-    var shootPos = bonePos + playerForward * 2.f;
-    var shootVel = playerForward * particleSpeed;
-    float spread = 2.5f;
-    math::vec4 color = math::vec4{1, 1, 1, 1} * 0.8f;
-
-    var& particleSys = engine.world().get<fx::ParticleEmitter>(paintEmitter);
-    //particleSys.gravity = {0, 0.0f, 0, 0};
-    particleSys.drag = 0.0f;
+    var& particleSys = w.get<fx::ParticleEmitter>(paintEmitter);
     particleSys.lifetimeLoss = 1.0f;
-    game.particles->emit(particleSys, shootPos, shootVel, spread, shootCount, color);
+    game.particles->emit(particleSys, bonePos + dir * 2.f, dir * speed, spread, count, math::vec4{1, 1, 1, 1} * 0.8f);
+}
+
+void Weapon::shoot(Engine& engine, SplatGame& game, ecs::Entity& p)
+{
+    if (engine.time() - lastShootTime < shootCooldown)
+        return;
+    lastShootTime = engine.time();
+    const var& player = engine.world().get<Player>(p);
+    emit_shot(engine, game, p, particleSpeed, player.wasGrounded ? spreadDeg : spreadJumpDeg, shootCount);
+}
+
+void Weapon::fire_charge(Engine& engine, SplatGame& game, ecs::Entity& p)
+{
+    const float span = std::max(chargeMaxTime - chargeMinTime, 1e-3f);
+    const float t = std::clamp((chargeTime - chargeMinTime) / span, 0.0f, 1.0f);
+    const float speed = t >= 1.0f ? chargeSpeedFull : math::lerp(chargeSpeedLow, chargeSpeedHigh, t);
+    emit_shot(engine, game, p, speed, 0.0f, 1);
+}
+
+void Weapon::roller_flick(Engine& engine, SplatGame& game, ecs::Entity& p)
+{
+    if (engine.time() - lastShootTime < flickCooldown)
+        return;
+    lastShootTime = engine.time();
+    emit_shot(engine, game, p, splashSpeed, splashDeg, splashCount);
+}
+
+void Weapon::roller_roll(Engine& engine, SplatGame& game, ecs::Entity& p)
+{
+    if (engine.time() - lastShootTime < 1.0f / 30.0f)
+        return;
+    lastShootTime = engine.time();
+
+    var& w = engine.world();
+    const var& t = w.get<scene::Transform>(p);
+    const var fwd = t.forward();
+    const math::vec3 right = math::normalize(math::cross(fwd, math::vec3{0, 1, 0}));
+    const math::vec3 center = t.position + fwd * 6.0f + math::vec3{0, 2.0f, 0};
+
+    var& particleSys = w.get<fx::ParticleEmitter>(paintEmitter);
+    constexpr int lanes = 5;
+    for (int i = 0; i < lanes; ++i)
+    {
+        const float s = lanes == 1 ? 0.0f : (float(i) / float(lanes - 1)) * 2.0f - 1.0f;
+        game.particles->emit(particleSys, center + right * (s * rollerHalfWidth), math::vec3{0, -300.0f, 0}, 0.0f, 1,
+                             math::vec4{1, 1, 1, 1} * 0.8f);
+    }
 }
 
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass)

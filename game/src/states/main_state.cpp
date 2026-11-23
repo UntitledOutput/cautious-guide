@@ -16,6 +16,7 @@
 #include "loaders/bfres/sarc.hpp"
 #include "scene/transform_system.hpp"
 #include "fx/particle.hpp"
+#include "game/weapon_params.hpp"
 
 
 // base state
@@ -129,6 +130,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     player.moveSpeed = 57.6f;
     player.jumpSpeed = 125;
     player.gravity = 400;
+    apply_weapon_params(engine, weapon, player, "Shot_First_00");
 }
 
 ecs::Entity spawn_on_skeleton(Engine& engine, graphics::ModelHandle handle, ecs::Entity body,
@@ -409,6 +411,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
     scene::run_animators(engine.world(), engine.models(), delta);
     apply_player_aim(engine, delta);
+    apply_player_hair(engine, delta);
     scene::follow_poses(engine.world(), engine.models());
     update_player_weapons(engine, dynamic_cast<SplatGame&>(game));
     graphics::update_camera(engine);
@@ -578,10 +581,52 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
                 ImGui::DragFloat("shoot cooldown", &w.shootCooldown, 0.001f, 0.0f, 2.0f);
                 ImGui::DragInt("shots per burst", &w.shootCount, 0.1f, 1, 32);
                 ImGui::DragFloat("aim range", &w.aimRange, 1.0f, 0.0f, 2000.0f);
+                ImGui::DragFloat("drag", &w.particleDrag, 0.01f, 0.0f, 20.0f);
+                ImGui::DragFloat("gravity", &w.particleGravity, 0.1f, -2000.0f, 0.0f);
                 ImGui::Separator();
                 ImGui::PopID();
             });
     }
+
+            if (ImGui::CollapsingHeader("hair physics"))
+    {
+        engine.world().view<Player>().each(
+            [&](ecs::Entity, Player& p)
+            {
+                ImGui::Checkbox("enabled", &p.hair.enabled);
+                ImGui::DragFloat("stiffness", &p.hair.stiffness, 0.1f, 0.0f, 100.0f);
+                ImGui::DragFloat("damping", &p.hair.damping, 0.005f, 0.0f, 1.0f);
+                ImGui::DragFloat("gravity", &p.hair.gravity, 1.0f, 0.0f, 1000.0f);
+            });
+    }
+    
+        engine.world().view<Player>().each(
+        [&](ecs::Entity, Player& p)
+        {
+            var* w = engine.world().try_get<Weapon>(p.weapon);
+            if (!w)
+                return;
+            if (ImGui::BeginCombo("weapon selector", w->infoName.c_str()))
+            {
+                for (const WeaponInfo& info : weapon_list(engine))
+                    if (ImGui::Selectable((info.name + " (" + info.type + ")").c_str(), info.name == w->infoName))
+                        apply_weapon_params(engine, *w, p, info.name);
+                ImGui::EndCombo();
+            }
+
+            bool changed = false;
+            changed |= ImGui::DragFloat("speed scale", &gWeaponScale.speed, 0.5f, 1.0f, 500.0f);
+            changed |= ImGui::DragFloat("particle size (Jr. ref)", &gWeaponScale.particleSize, 0.01f, 0.01f, 20.0f);
+            changed |= ImGui::DragFloat("paint size (Jr. ref)", &gWeaponScale.paintSize, 0.01f, 0.01f, 50.0f);
+            if (ImGui::Button("reset scales"))
+            {
+                gWeaponScale = {};
+                changed = true;
+            }
+            if (changed)
+                apply_weapon_params(engine, *w, p, w->infoName);
+            ImGui::Separator();
+        });
 
     ImGui::End();
 }

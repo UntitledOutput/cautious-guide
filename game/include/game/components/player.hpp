@@ -1,8 +1,28 @@
 #pragma once
 #include "engine.hpp"
 #include "core/ecs.hpp"
+#include "loaders/text_params.hpp"
 
 struct SplatGame;
+
+struct HairChain
+{
+    std::array<int, 4> nodes{-1, -1, -1, -1};
+    std::array<math::vec3, 4> pos{};
+    std::array<math::vec3, 4> prev{};
+    bool initialized = false;
+};
+
+struct HairPhysics
+{
+    std::array<HairChain, 2> chains;
+    bool enabled = true;
+    float stiffness = 6.0f;
+    float damping = 0.85f;
+    float gravity = 100.0f;
+    float maxStep = 1.0f / 60.0f;
+    float teleportDistance = 50.0f;
+};
 
 struct Player
 {
@@ -68,13 +88,22 @@ struct Player
     bool transforming = false;
     float toHumanMaxTime = 0.5f;
 
-        float squidTiltSharpness = 15.f;
+    float squidTiltSharpness = 15.f;
+
+
 
     ecs::Entity weapon;
     ecs::Entity model;
     std::vector<ecs::Entity> outfit; // gear following the body, hidden with it
     ecs::Entity squid = ecs::null_entity;
+    HairPhysics hair;
 };
+
+
+
+
+void apply_player_hair(Engine& engine, float dt);
+
 
 namespace PlayerAnim
 {
@@ -92,10 +121,38 @@ void update_player_stain(Engine& engine, float dt);
 struct Weapon 
 {
     float particleSpeed = 600.0f;
+    float particleDrag = 0.0f;
+    float particleGravity = -9.8f;
     float particleSize = 1.0f;
     float inkPaintSize = 2.0f;
     float shootCooldown = 0.1f;
     int shootCount = 3;
+
+    std::string infoName = "Shot_First_00";
+    std::string type = "Shot";
+    TextParams params;
+    float spreadDeg = 12.0f;
+    float spreadJumpDeg = 18.0f;
+    float straightTime = 0.05f;
+
+        ecs::Entity model = ecs::null_entity;
+    bool wasHeld = false;
+    float chargeTime = 0.0f;
+    float chargeMinTime = 0.13f;
+    float chargeMaxTime = 1.0f;
+    float chargeSpeedLow = 800.0f;
+    float chargeSpeedHigh = 1600.0f;
+    float chargeSpeedFull = 2400.0f;
+    float rollerHalfWidth = 13.0f;
+    int splashCount = 10;
+    float splashSpeed = 800.0f;
+    float splashDeg = 30.0f;
+    float flickCooldown = 0.33f;
+
+    void emit_shot(Engine& engine, SplatGame& game, ecs::Entity& p, float speed, float spread, int count);
+    void fire_charge(Engine& engine, SplatGame& game, ecs::Entity& p);
+    void roller_flick(Engine& engine, SplatGame& game, ecs::Entity& p);
+    void roller_roll(Engine& engine, SplatGame& game, ecs::Entity& p);
 
     float aimRange = 200.f;
 
