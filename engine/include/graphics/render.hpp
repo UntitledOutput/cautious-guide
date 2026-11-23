@@ -156,6 +156,14 @@ namespace graphics
         float dofStart = 250.0f;
         float dofEnd = 5000.0f;
         float dofLevel = 1.5f;
+        bool autoExposure = true;
+        float exposure = 1.0f;
+        float exposureRefLuminance = 0.0876f;
+        float exposureRefValue = 1.38f;
+        float exposureStrength = 0.75f;
+        float exposureMin = 0.4f;
+        float exposureMax = 2.5f;
+        float exposureSpeed = 1.5f;
     };
 
     struct RenderConfiguration
@@ -203,6 +211,11 @@ namespace graphics
         void set_shadow_material(MaterialHandle h) { shadowMaterial = h; }
         int material_int(MaterialHandle h, std::string_view name) const;
 
+        void set_exposure_shaders(ShaderHandle lum, ShaderHandle adapt)
+        {
+            postLum = lum;
+            postAdapt = adapt;
+        }
         void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
         PostSettings& post_settings() { return post_; }
 
@@ -326,6 +339,13 @@ namespace graphics
         ShaderHandle postBright = invalid_handle;
         ShaderHandle postBlur = invalid_handle;
         ShaderHandle postComposite = invalid_handle;
+        ShaderHandle postLum = invalid_handle;
+        ShaderHandle postAdapt = invalid_handle;
+        RenderTargetHandle lum64 = invalid_handle, lum16 = invalid_handle, lum4 = invalid_handle, lum1 = invalid_handle;
+        RenderTargetHandle expA = invalid_handle, expB = invalid_handle;
+        bool expFlip = false;
+        bool expReset = true;
+        std::chrono::steady_clock::time_point lastPostTime{};
         uint postVao = 0;
         RenderTargetHandle hdrTarget = invalid_handle;
         RenderTargetHandle bloomA = invalid_handle, bloomB = invalid_handle;

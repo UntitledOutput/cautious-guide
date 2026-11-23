@@ -387,7 +387,7 @@ RenderMgr::RenderMgr(const RenderConfiguration& cfg)
 
     GLint align = 0;
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &align);
-    materialStride = std::max<u32>(512, u32(align));
+    materialStride = std::max<u32>(1024, u32(align));
 
     cameraBuffer = make_buffer(sizeof(CameraData));
     glBindBufferBase(GL_UNIFORM_BUFFER, camera_binding, cameraBuffer);
@@ -476,6 +476,16 @@ void RenderMgr::ensure_post_targets(int w, int h)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
+    if (lum64 == invalid_handle)
+    {
+        lum64 = create_render_target({64, 64, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+        lum16 = create_render_target({16, 16, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+        lum4 = create_render_target({4, 4, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+        lum1 = create_render_target({1, 1, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
+        expA = create_render_target({1, 1, {GL_RGBA32F}, 0, {0, 0, 0, 0}});
+        expB = create_render_target({1, 1, {GL_RGBA32F}, 0, {0, 0, 0, 0}});
+        expReset = true;
+    }
     postW = w;
     postH = h;
 }
@@ -561,6 +571,51 @@ void RenderMgr::run_post(const int* vp)
     if (post_.dof)
         blur(sceneTex, dofA, dofB, 2);
 
+    TextureHandle exposureTex = whiteTexture;
+    if (postLum != invalid_handle && postAdapt != invalid_handle)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        float dt =
+            lastPostTime.time_since_epoch().count() ? std::chrono::duration<float>(now - lastPostTime).count() : 0.0f;
+        lastPostTime = now;
+        dt = std::clamp(dt, 0.0f, 0.25f);
+
+        const uint lp = use(postLum);
+        glUniform1i(glGetUniformLocation(lp, "uSource"), 0);
+        const GLint firstLoc = glGetUniformLocation(lp, "uFirst");
+        const GLint sizeLoc = glGetUniformLocation(lp, "uDstSize");
+        TextureHandle src = sceneTex;
+        int first = 1;
+        for (RenderTargetHandle t : {lum64, lum16, lum4, lum1})
+        {
+            draw_to(t);
+            bind_tex(0, src);
+            glUniform1i(firstLoc, first);
+            glUniform2f(sizeLoc, float(targets[t].width), float(targets[t].height));
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            src = targets[t].colors[0];
+            first = 0;
+        }
+
+        const RenderTargetHandle prev = expFlip ? expB : expA;
+        const RenderTargetHandle next = expFlip ? expA : expB;
+        expFlip = !expFlip;
+        const uint ap = use(postAdapt);
+        draw_to(next);
+        bind_tex(0, targets[lum1].colors[0]);
+        bind_tex(1, targets[prev].colors[0]);
+        glUniform1i(glGetUniformLocation(ap, "uAvg"), 0);
+        glUniform1i(glGetUniformLocation(ap, "uPrev"), 1);
+        const float blend = expReset ? 1.0f : 1.0f - std::exp(-dt * post_.exposureSpeed);
+        expReset = false;
+        glUniform4f(glGetUniformLocation(ap, "uParams"), post_.exposureRefLuminance, post_.exposureRefValue,
+                    post_.exposureStrength, blend);
+        glUniform2f(glGetUniformLocation(ap, "uRange"), post_.exposureMin, post_.exposureMax);
+        glUniform1f(glGetUniformLocation(ap, "uFixed"), post_.autoExposure ? 0.0f : post_.exposure);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        exposureTex = targets[next].colors[0];
+    }
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(vp[0], vp[1], vp[2], vp[3]);
     const uint p = use(postComposite);
@@ -574,6 +629,8 @@ void RenderMgr::run_post(const int* vp)
     const auto curve = globalTextures.find("ccCurve");
     bind_tex(4, curve != globalTextures.end() ? curve->second : whiteTexture);
     glUniform1i(glGetUniformLocation(p, "ccCurve"), 4);
+    bind_tex(5, exposureTex);
+    glUniform1i(glGetUniformLocation(p, "uExposure"), 5);
     bind_tex(0, sceneTex);
     bind_tex(1, targets[bloomA].colors[0]);
     bind_tex(2, targets[dofB].colors[0]);
