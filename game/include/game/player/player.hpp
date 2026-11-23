@@ -155,5 +155,10 @@ struct PlayerCamera
     float currentDist = -1.f;
     u32 collisionMask = 1 << 0;
 
+        math::vec3 followTarget{};
+    bool followInit = false;
+    float followSharpnessH = 8.f;
+    float followSharpnessV = 4.f;
+
     ecs::Entity player = ecs::null_entity;
 };

@@ -57,7 +57,7 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     engine.world().get<PlayerCamera>(cam).player = plr;
 
     auto map = engine.world().create();
-    auto mapScene = setup_map(engine, map, *game_.paint, "Fld_Warehouse00_Vss");
+    auto mapScene = setup_map(engine, map, *game_.paint, "Fld_Crank00_Vss");
 
     engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
 }

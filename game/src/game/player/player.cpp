@@ -115,7 +115,17 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             if (!target)
                 return;
             const auto playerEntity = _cam.player;
-            const auto playerPosition = target->position;
+            if (!_cam.followInit)
+            {
+                _cam.followTarget = target->position;
+                _cam.followInit = true;
+            }
+            const float kh = 1.f - std::exp(-_cam.followSharpnessH * deltaTime);
+            const float kv = 1.f - std::exp(-_cam.followSharpnessV * deltaTime);
+            _cam.followTarget.x = math::lerp(_cam.followTarget.x, target->position.x, kh);
+            _cam.followTarget.z = math::lerp(_cam.followTarget.z, target->position.z, kh);
+            _cam.followTarget.y = math::lerp(_cam.followTarget.y, target->position.y, kv);
+            const auto playerPosition = _cam.followTarget;
             const float pitchDeg = math::lerp(_cam.pitchUp, _cam.pitchDown, _cam.yValue);
             const float pitch = math::radians(pitchDeg);
             float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
