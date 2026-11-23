@@ -23,7 +23,6 @@ void main()
         return;
     }
 
-    // outside every island: copy the closest island texel so filtering doesn't bleed black
     float best = 1e9;
     vec4 value = vec4(0.0);
     for (int y = -extendRadius; y <= extendRadius; ++y)

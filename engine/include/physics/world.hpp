@@ -1,15 +1,15 @@
 #pragma once
-#include <functional>
-#include <optional>
-#include <unordered_map>
-#include <vector>
-
-#include "contact.hpp"
-#include "mesh.hpp"
-#include "core/ecs.hpp"
-#include "core/util.hpp"
+#include "core/types.hpp"
+#include "ecs/world.hpp"
 #include "math/matrix.hpp"
 #include "math/vector.hpp"
+#include "physics/contact.hpp"
+#include "physics/mesh.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace graphics
 {
@@ -51,23 +51,27 @@ namespace physics
     struct Collider
     {
         ShapeType shape = ShapeType::Sphere;
+
         union
         {
             struct
             {
                 float radius;
             } sphere{0.5f};
+
             struct
             {
                 float radius, halfHeight;
             } capsule;
+
             struct
             {
                 math::vec3 halfExtents;
             } box;
+
             struct
             {
-                u32 id; // from PhysicsWorld::create_mesh
+                u32 id;
             } mesh;
         };
 
@@ -78,24 +82,22 @@ namespace physics
 
         math::mat4 matrix() const
         {
-            // offset matrix applying the collider's offset and scale to the transform's matrix
-            var mat = math::translate(offset);
+            auto mat = math::translate(offset);
 
-            math::vec3 scale = {1,1,1};
+            math::vec3 scale = {1, 1, 1};
 
             switch (shape)
             {
-
                 case ShapeType::Sphere:
                     scale *= sphere.radius;
                     break;
                 case ShapeType::Capsule:
-                    scale.y *= capsule.halfHeight*2;
+                    scale.y *= capsule.halfHeight * 2;
                     scale.x *= capsule.radius;
                     scale.z *= capsule.radius;
                     break;
                 case ShapeType::AABB:
-                    scale = box.halfExtents/2.f;
+                    scale = box.halfExtents / 2.f;
                     break;
                 case ShapeType::Mesh:
                     break;
@@ -119,17 +121,17 @@ namespace physics
     struct CastHit
     {
         ecs::Entity entity;
-        math::vec3 point; // where the surface was touched
-        math::vec3 normal; // surface normal at the touch, facing the caster
-        float distance; // how far the ray / sphere center travelled
-        u16 surface = 0; // mesh triangle attribute
+        math::vec3 point;
+        math::vec3 normal;
+        float distance;
+        u16 surface = 0;
         u32 triangle = UINT32_MAX;
-        math::vec3 barycentric{}; // mesh hits only
+        math::vec3 barycentric{};
     };
 
     struct CastFilter
     {
-        u32 mask = ~0u; // layers to hit
+        u32 mask = ~0u;
         ecs::Entity ignore = ecs::null_entity;
         bool hitTriggers = false;
     };
@@ -137,7 +139,7 @@ namespace physics
     struct Overlap
     {
         ecs::Entity entity;
-        math::vec3 normal; 
+        math::vec3 normal;
         float depth;
         u16 surface = 0;
     };
@@ -146,11 +148,10 @@ namespace physics
     {
         float maxSlopeDeg = 50.0f;
         float stepHeight = 0.35f;
-        float snapDistance = 0.25f; 
-        float skin = 0.01f; 
+        float snapDistance = 0.25f;
+        float skin = 0.01f;
         u32 mask = ~0u;
 
-        // written by move_character
         bool grounded = false;
         math::vec3 groundNormal{0.0f, 1.0f, 0.0f};
         ecs::Entity ground = ecs::null_entity;
@@ -171,8 +172,8 @@ namespace physics
 
         CollisionEvents& events() { return events_; }
 
-        explicit PhysicsWorld(std::shared_ptr<MeshCache> meshes = std::make_shared<MeshCache>()) :
-            meshes_(std::move(meshes))
+        explicit PhysicsWorld(std::shared_ptr<MeshCache> meshes = std::make_shared<MeshCache>())
+            : meshes_(std::move(meshes))
         {
         }
 
@@ -180,22 +181,24 @@ namespace physics
         {
             return meshes_->add(std::move(vertices), std::move(indices), std::move(attributes));
         }
+
         const TriangleMesh* mesh(MeshId id) const { return meshes_->get(id); }
+
         MeshCache& meshes() { return *meshes_; }
-        
+
         std::vector<InternalPhysicsBody> bodies() const { return bodies_; }
 
-                // casts read the ecs directly so they're safe to call any time. shapes the cast starts inside are skipped
         std::optional<CastHit> raycast(ecs::World& w, math::vec3 origin, math::vec3 dir, float maxDist,
                                        const CastFilter& filter = {}) const;
         std::optional<CastHit> sphere_cast(ecs::World& w, math::vec3 origin, float radius, math::vec3 dir,
                                            float maxDist, const CastFilter& filter = {}) const;
-        
+
         std::optional<CastHit> capsule_cast(ecs::World& w, math::vec3 center, float radius, float halfHeight,
                                             math::vec3 dir, float maxDist, const CastFilter& filter = {}) const;
 
         void overlap_capsule(ecs::World& w, math::vec3 center, float radius, float halfHeight,
                              std::vector<Overlap>& out, const CastFilter& filter = {}) const;
+
         void overlap_sphere(ecs::World& w, math::vec3 center, float radius, std::vector<Overlap>& out,
                             const CastFilter& filter = {}) const
         {
@@ -220,4 +223,4 @@ namespace physics
         std::vector<CollisionEvent> pending_;
         CollisionEvents events_;
     };
-} // namespace physics
+}
