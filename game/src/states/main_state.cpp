@@ -485,6 +485,8 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
         changed |= ImGui::DragFloat("ambient scale (postParams.z)", &sl.postParams.z, 0.01f);
         ImGui::TextDisabled("target 1.0");
 
+        changed |= ImGui::DragFloat("sun intensity", &sl.sunColor.w);
+
         if (changed)
             r.set_scene_lighting(sl);
     }
