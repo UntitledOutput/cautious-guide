@@ -57,8 +57,13 @@ int Engine::start(GameCtrl& game)
     while (_running)
     {
         var nowCtr = SDL_GetPerformanceCounter();
-        const bool recording = _frame_count < gif_frames && capture_gif;
-        dbl frame = recording ? _gif->frame_interval() : (nowCtr - previousCtr) / frequency;
+        const bool gifRecording = capture_gif && _frame_count < gif_frames;
+        const bool videoRecording = _renderMgr->video_recorder().recording();
+        dbl frame = (nowCtr - previousCtr) / frequency;
+        if (videoRecording)
+            frame = _renderMgr->video_recorder().frame_interval();
+        else if (gifRecording)
+            frame = _gif->frame_interval();
         
         previousCtr = nowCtr;
         acc += std::min(frame, 0.25);
