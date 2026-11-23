@@ -1,0 +1,28 @@
+#pragma once
+
+#include "ecs/entity.hpp"
+#include "math/matrix.hpp"
+#include "math/quaternion.hpp"
+#include "math/vector.hpp"
+
+#include <vector>
+
+struct NodeTRS
+{
+    math::vec3 t;
+    math::quat r;
+    math::vec3 s;
+};
+
+struct Pose
+{
+    std::vector<NodeTRS> local;
+    std::vector<math::mat4> nodeWorld;
+};
+
+struct PoseFollower
+{
+    ecs::Entity source = ecs::null_entity;
+    std::vector<u32> sourceNode;
+    std::vector<math::mat4> offset;
+};

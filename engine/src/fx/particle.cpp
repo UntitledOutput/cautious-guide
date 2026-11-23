@@ -1,17 +1,19 @@
 #include "fx/particle.hpp"
+
 #include <algorithm>
+#include <cmath>
 #include <random>
+#include <vector>
 
 namespace
 {
     math::vec3 xyz(const math::vec4& v) { return {v.x, v.y, v.z}; }
+
     math::vec4 with_w(math::vec3 v, float w) { return {v.x, v.y, v.z, w}; }
-} // namespace
+}
 
 namespace fx
 {
-
-
     ParticleMgr::ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s) : renderer(r), shaders(s)
     {
         const Vertex verts[] = {
@@ -28,7 +30,6 @@ namespace fx
     {
         ParticleEmitter e;
         e.capacity = capacity;
-
 
         const std::vector<Particle> dead(capacity, Particle{});
         e.particleBuffer =
@@ -83,8 +84,8 @@ namespace fx
             {
                 const math::vec3 dir = step / dist;
                 const auto hit = e.collisionRadius > 0.0f
-                    ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
-                    : physics->raycast(w, pos, dir, dist, filter);
+                                     ? physics->sphere_cast(w, pos, e.collisionRadius, dir, dist, filter)
+                                     : physics->raycast(w, pos, dir, dist, filter);
 
                 if (hit)
                 {
@@ -150,6 +151,7 @@ namespace fx
             ParticleEmitter* e;
             u32 offset, count, total;
         };
+
         std::vector<Batch> batches;
         emitStaging.clear();
         ++frame;
@@ -195,7 +197,7 @@ namespace fx
                 }
                 else
                 {
-                    var d = renderer.make_dispatch(shaders.update);
+                    auto d = renderer.make_dispatch(shaders.update);
                     d.groups = renderer.groups_for(shaders.update, e.capacity);
                     renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::ReadWrite);
                     renderer.set_dispatch_param(d, "gravity", e.gravity);
@@ -212,4 +214,4 @@ namespace fx
                                            .instanceBuffer = e.particleBuffer});
             });
     }
-} // namespace fx
+}

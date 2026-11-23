@@ -1,0 +1,122 @@
+#include "animation/animator.hpp"
+#include "animation/pose.hpp"
+#include "ecs/world.hpp"
+#include "formats/bfres/bfres_file.hpp"
+#include "formats/kcl.hpp"
+#include "formats/sarc.hpp"
+#include "game/game.hpp"
+#include "game/map/map.hpp"
+#include "game/map/map_scene.hpp"
+#include "graphics/model.hpp"
+#include "map_internal.hpp"
+#include "scene/hierarchy.hpp"
+#include "scene/render_system.hpp"
+#include "scene/transform.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+
+graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name)
+{
+    auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
+    const SarcFile* cmn = pack->find("Env/Cmn.szs");
+    if (!cmn)
+        return graphics::invalid_handle;
+    const SarcFile* genvb = cmn->get_archive()->find("Gambit.genvb");
+    if (!genvb)
+        return graphics::invalid_handle;
+    const SarcFile* res = genvb->get_archive()->find("collect.genvres");
+    if (!res)
+        return graphics::invalid_handle;
+
+    const BfresModel data = res->get_bfres()->parse();
+    for (const auto& t : data.textures)
+    {
+        if (t.name != name || t.mips.empty())
+            continue;
+        const u32 fmt = t.format == graphics::TextureFormat::R8     ? 0x1903u
+                        : t.format == graphics::TextureFormat::RG8  ? 0x8227u
+                        : t.format == graphics::TextureFormat::RGB8 ? 0x1907u
+                                                                    : 0x1908u;
+        return engine.renderer().create_texture({int(t.width), int(t.height), t.mips[0], fmt, false});
+    }
+    return graphics::invalid_handle;
+}
+
+void update_scene_fx(Engine& engine, math::vec3 focus)
+{
+    auto& r = engine.renderer();
+    engine.world().view<SceneFx>().each(
+        [&](ecs::Entity, SceneFx& fx)
+        {
+            const double now =
+                std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (fx.startTime < 0.0)
+                fx.startTime = now;
+            const float seconds = float(now - fx.startTime);
+
+            graphics::SceneLighting l = r.scene_lighting();
+            l.cloudScroll.x = std::fmod(fx.cloudVelocity.x * seconds, 1.0f);
+            l.cloudScroll.y = std::fmod(fx.cloudVelocity.y * seconds, 1.0f);
+            l.blobShadow = {focus.x, focus.y, focus.z, l.blobShadow.w};
+            r.set_scene_lighting(l);
+        });
+}
+
+void update_sun_shadows(Engine& engine, math::vec3 focus)
+{
+    constexpr u32 depth32f = 0x8CAC;
+    auto& r = engine.renderer();
+    engine.world().view<SunShadow>().each(
+        [&](ecs::Entity, SunShadow& s)
+        {
+            if (s.target == graphics::invalid_handle)
+            {
+                s.target = r.create_render_target({s.size, s.size, {}, depth32f});
+                r.set_global_texture("shadowMap", r.render_target_depth(s.target));
+            }
+
+            graphics::SceneLighting light = r.scene_lighting();
+            const math::vec3 toSun =
+                math::normalize(math::vec3{light.sunDirection.x, light.sunDirection.y, light.sunDirection.z});
+            const math::vec3 up = std::abs(toSun.y) > 0.99f ? math::vec3{0, 0, 1} : math::vec3{0, 1, 0};
+
+            const math::mat4 view = math::look_at(toSun, math::vec3{0, 0, 0}, up);
+            const math::vec3 lp = math::transform_point(view, focus);
+            const float texel = 2.0f * s.extent / float(s.size);
+            const float cx = std::round(lp.x / texel) * texel;
+            const float cy = std::round(lp.y / texel) * texel;
+            const float half = s.depthRange * 0.5f;
+
+            graphics::CameraData cam{};
+            cam.view = view;
+            cam.projection =
+                math::ortho(cx - s.extent, cx + s.extent, cy - s.extent, cy + s.extent, -lp.z - half, -lp.z + half);
+            cam.viewProjection = cam.projection * cam.view;
+            const math::vec3 eye = focus + toSun * half;
+            cam.position = {eye.x, eye.y, eye.z, 1.0f};
+
+            r.render_shadow_map(s.target, cam, [&] { scene::render_models(engine.world(), engine.models(), r); });
+
+            light.shadowViewProj = cam.viewProjection;
+            light.shadowParams = {1.0f, s.bias, 1.0f / float(s.size), s.strength};
+            r.set_scene_lighting(light);
+        });
+}
+
+void capture_env_probes(Engine& engine)
+{
+    auto& r = engine.renderer();
+    engine.world().view<EnvProbe>().each(
+        [&](ecs::Entity, EnvProbe& p)
+        {
+            if (p.captured)
+                return;
+            r.capture_cubemap(p.cube, p.position, p.zNear, p.zFar,
+                              [&] { scene::render_models(engine.world(), engine.models(), r); });
+            r.set_global_texture(p.sampler, p.cube);
+            p.captured = true;
+        });
+}

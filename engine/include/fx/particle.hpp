@@ -1,15 +1,17 @@
 #pragma once
 
-#include <core/ecs.hpp>
-#include <graphics/render.hpp>
-#include <graphics/vertex.hpp>
-#include <physics/world.hpp>
-#include <random>
+#include "ecs/world.hpp"
+#include "graphics/render.hpp"
+#include "graphics/vertex.hpp"
 #include "math/vector.hpp"
+#include "physics/world.hpp"
+
+#include <functional>
+#include <random>
+#include <vector>
 
 namespace fx
 {
-
     struct Particle
     {
         math::vec4 position;
@@ -84,7 +86,7 @@ namespace fx
         ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s);
         ParticleEmitter create_emitter(u32 capacity);
         void emit(ParticleEmitter& e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color);
-        // physics is passed per call: Engine::regen_world() replaces the PhysicsWorld on every state change
+
         void simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt);
         void flush(ecs::World& world, float dt);
         std::function<void(const ParticleHit&)> onHit;
@@ -100,10 +102,8 @@ namespace fx
         void emit_cpu(ParticleEmitter& e, const EmitRequest& r);
         void simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt);
 
-        physics::PhysicsWorld* physics = nullptr; // valid during flush only
+        physics::PhysicsWorld* physics = nullptr;
         std::minstd_rand rng{1234};
         std::vector<ParticleHit> hits;
     };
-
-
-} // namespace fx
+}

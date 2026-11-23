@@ -1,15 +1,17 @@
 #pragma once
 
-#include "core/ecs.hpp"
+#include "ecs/world.hpp"
 #include "graphics/model.hpp"
 #include "graphics/render.hpp"
 #include "physics/world.hpp"
-#include <functional>
-#include <span>
-#include <string>
-#include <unordered_map>
 
 #include <array>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace fx
@@ -18,34 +20,33 @@ namespace fx
     {
         math::vec4 positionSize;
         math::vec4 normalFalloff;
-        math::vec4 colorStrength; 
+        math::vec4 colorStrength;
         math::vec4 stamp;
     };
 
     struct PaintSample
     {
-        int team = -1; 
+        int team = -1;
         float coverage = 0.0f;
-        bool hit = false; 
+        bool hit = false;
     };
 
-    
     struct PaintProbe
     {
-        math::vec3 offset{}; 
-        math::vec3 direction{0, -1, 0}; 
+        math::vec3 offset{};
+        math::vec3 direction{0, -1, 0};
         float distance = 1.0f;
         u32 mask = ~0u;
-        PaintSample result; 
+        PaintSample result;
     };
 
     struct PaintableObject
     {
-        graphics::RenderTargetHandle bakeTarget = graphics::invalid_handle; 
+        graphics::RenderTargetHandle bakeTarget = graphics::invalid_handle;
         graphics::TextureHandle paintTexture = graphics::invalid_handle;
-        graphics::TextureHandle displayTexture = graphics::invalid_handle; 
+        graphics::TextureHandle displayTexture = graphics::invalid_handle;
         std::vector<Splat> pending;
-        std::shared_ptr<const graphics::CollisionGeometry> geometry; 
+        std::shared_ptr<const graphics::CollisionGeometry> geometry;
     };
 
     struct PaintShaders
@@ -91,9 +92,8 @@ namespace fx
             {1, 1, 0, 1},
         }};
 
-        
         std::function<PaintableObject*(ecs::Entity)> resolvePaintable;
-        float inkThreshold = 0.5f; 
+        float inkThreshold = 0.5f;
 
     private:
         void flush_splats(ecs::World& world);

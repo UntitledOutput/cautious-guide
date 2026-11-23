@@ -1,10 +1,14 @@
+#include "core/engine.hpp"
+#include "game/game.hpp"
+
 #include <SDL.h>
-#include <algorithm>
+
 #include <csignal>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <game/game.hpp>
-#include "engine.hpp"
+#include <stdexcept>
+#include <string>
 
 static std::string as_dir(std::string p)
 {
@@ -32,14 +36,15 @@ static filesys::FilesystemConfiguration load_fs_config()
             fs.overlayPaths.push_back(value);
     }
     if (fs.localPath.empty())
-        throw_error("splat1.cfg needs game_path=<your Splatoon content folder>");
+        throw std::runtime_error("splat1.cfg needs game_path=<your Splatoon content folder>");
     if (!std::filesystem::exists(fs.localPath + "Pack/Player.pack"))
-        throw_error("game_path doesn't look like a Splatoon content folder: " + fs.localPath);
+        throw std::runtime_error("game_path doesn't look like a Splatoon content folder: " + fs.localPath);
     return fs;
 }
 
 #if defined(_MSC_VER) && !defined(NDEBUG)
 extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent();
+
 static void break_on_abort(int)
 {
     if (IsDebuggerPresent())
@@ -47,13 +52,11 @@ static void break_on_abort(int)
 }
 #endif
 
-
 int main(int argc, char* argv[])
 {
-    #if defined(_MSC_VER) && !defined(NDEBUG)
-        std::signal(SIGABRT, break_on_abort);
-    #endif
-
+#if defined(_MSC_VER) && !defined(NDEBUG)
+    std::signal(SIGABRT, break_on_abort);
+#endif
 
     try
     {
@@ -69,4 +72,3 @@ int main(int argc, char* argv[])
         return 1;
     }
 }
-

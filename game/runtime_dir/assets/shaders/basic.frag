@@ -13,7 +13,6 @@ layout(std140) uniform Camera
     vec4 camPos;
 };
 
-// names match the Gambit_UBER material params / shader options, so the resolver can copy them straight from the bfres
 layout(std140) uniform Material
 {
     vec4 paintColor0;
@@ -62,8 +61,8 @@ layout(std140) uniform Material
     int bake_shadow_type;
     int bake_light_type;
 
-    vec4 gsys_bake_st0;            // shadow/ao atlas rect, already baked into uv1 by the loader
-    vec4 gsys_bake_st1;            // light atlas
+    vec4 gsys_bake_st0;
+    vec4 gsys_bake_st1;
     vec3 gsys_bake_light_scale;    float gsys_bake_opacity;
     float ao_density;
     float shadow_density;
@@ -124,12 +123,11 @@ layout(std140) uniform Scene
     vec4 debugParams;
 };
 
-// shader-side sampler names from the bfsha; _g0.._g4 are general slots picked by the tex_idx_* options
 uniform sampler2D _a0;
 uniform sampler2D _n0;
 uniform sampler2D _s0;
-uniform sampler2D _e0; // gltf emissive
-uniform sampler2D _b0; // baked shadow/ao, the baked light goes through _g0
+uniform sampler2D _e0;
+uniform sampler2D _b0;
 uniform sampler2D _g0;
 uniform sampler2D _g1;
 uniform sampler2D _g2;
@@ -142,16 +140,16 @@ uniform samplerCube envCube;
 uniform samplerCube envCubeInk;
 uniform sampler2D shadowMap;
 uniform sampler2D cloudMap;
-uniform sampler2D ccCurve; // copy of the scene behind, for glass
+uniform sampler2D ccCurve;
 
 const float EXPOSURE = 1.0;
-const float NORMAL_Y_SIGN = 1.0; // flip to -1 if bumps look inverted
+const float NORMAL_Y_SIGN = 1.0;
 const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
 const float INK_BUMP = 1.5;
 const float REFRACTION_STRENGTH = 0.03;
-const float BAKE_INDIRECT_SCALE = 1.0; // set to 0 to compare against switch toolbox, which skips the light bake
+const float BAKE_INDIRECT_SCALE = 1.0;
 const float PI = 3.14159265;
 const float CHARA_INK_ROUGHNESS = 0.025;
 const float CHARA_INK_FLATTEN = 0.978;
@@ -293,7 +291,6 @@ vec4 sample_g(int idx, vec2 uv)
     return vec4(1.0);
 }
 
-// tangent frame from screen derivatives, the engine vertex has no tangents
 mat3 cotangent_frame(vec3 N, vec3 p, vec2 uv)
 {
     vec3 dp1 = dFdx(p), dp2 = dFdy(p);
@@ -311,7 +308,6 @@ float ink_height(vec2 uv)
     return smoothstep(INK_THRESHOLD - 0.2, INK_THRESHOLD + 0.2, sample_paint(paintMap, uv).x);
 }
 
-// bumps the ink edges up so splats read as a raised layer
 vec3 ink_normal(vec3 N, vec3 p, vec2 uv)
 {
     vec2 dx = dFdx(uv), dy = dFdy(uv);
@@ -342,7 +338,6 @@ float vis_smith(float NdotV, float NdotL, float a)
     return gv * gl / max(4.0 * NdotV * NdotL, 1e-4);
 }
 
-// keeps midtones as-is and rolls off highlights
 vec3 tonemap(vec3 c)
 {
     c = max(c * EXPOSURE, vec3(0.0));
@@ -367,7 +362,6 @@ void main()
         discard;
     albedo.a *= transparency;
 
-    // the multi texture acts as the mask for where albedo_tex_color (the tentacle/team tint) goes
     bool chara = use_chara_ambient != 0;
     if (enable_multi_texture != 0 && tex_idx_multi_a >= 0 && multi_tex_calc_type_color == 1)
         albedo.rgb = mix(albedo.rgb, albedo.rgb * albedo_tex_color, sample_g(tex_idx_multi_a, uv0).r);
@@ -467,8 +461,6 @@ void main()
     float VdotH = max(dot(V, H), 0.0);
     float hemi = N.y * 0.5 + 0.5;
 
-    // baked lighting for the map. the loader already applies gsys_bake_st0 to uv1 (the paint map relies on that),
-    // so vUV1 is in shadow-atlas space and the light atlas uv is rebuilt from it
     float bakeShadow = 1.0;
     float bakeAO = 1.0;
     vec3 bakeLight = vec3(0.0);
@@ -476,7 +468,6 @@ void main()
     {
         if (bake_shadow_type >= 0)
         {
-            // type 0 = ao in r, 1 = shadow in r, 2 = ao in r + shadow in g
             vec2 sa = texture(_b0, vUV1).rg;
             float ao = bake_shadow_type == 1 ? 1.0 : sa.r;
             float sh = bake_shadow_type == 1 ? sa.r : (bake_shadow_type == 2 ? sa.g : 1.0);
@@ -491,7 +482,6 @@ void main()
         }
     }
 
-    // slightly wrapped diffuse for the soft, bright look
     float dynShadow = enable_dynamic_depth_shadow != 0 ? sample_shadow(vWorldPos, NdotL) : 1.0;
     float lightShadow = mix(postParams.w, 1.0, min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos));
     float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * lightShadow;
@@ -562,7 +552,6 @@ void main()
     if (gambit_enable_conservation_spec_energy != 0 && !chara)
         diffuseLit *= 1.0 - Fa;
 
-    // glass: see the scene behind through the tint, bent a little by the normal map
     if (enable_color_buffer != 0)
     {
         mat3 v = mat3(view);
@@ -616,6 +605,5 @@ void main()
         return;
     }
 
-    // framebuffer is GL_FRAMEBUFFER_SRGB, so output stays linear
     FragColor = postParams.x != 0.0 ? vec4(color, albedo.a) : vec4(color_correct(tonemap(color)), albedo.a);
 }

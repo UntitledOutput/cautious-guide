@@ -24,5 +24,4 @@ namespace graphics
     };
 
     void update_camera(Engine& engine);
-
 }

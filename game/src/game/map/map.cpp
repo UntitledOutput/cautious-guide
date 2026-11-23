@@ -1,0 +1,250 @@
+#include "game/map/map.hpp"
+
+#include "animation/animator.hpp"
+#include "animation/pose.hpp"
+#include "ecs/world.hpp"
+#include "formats/bfres/bfres_file.hpp"
+#include "formats/kcl.hpp"
+#include "formats/sarc.hpp"
+#include "game/game.hpp"
+#include "game/map/map_scene.hpp"
+#include "graphics/model.hpp"
+#include "map_internal.hpp"
+#include "scene/hierarchy.hpp"
+#include "scene/render_system.hpp"
+#include "scene/transform.hpp"
+
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile)
+{
+    MapScene mapScene = load_map_scene(engine, mapFile);
+    const std::string mapId =
+        mapScene.fieldName.starts_with("Fld_") ? mapScene.fieldName.substr(4) : mapScene.fieldName;
+    auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_" + mapId + ".szs"));
+
+    const SarcFile* entry = &archive->require("Output.bfres");
+    const KclFile* kcl = archive->require("Fld_" + mapId + ".kcl").get_kcl();
+
+    BfresModel mapData = entry->get_bfres()->parse();
+    exclude_grates_from_paint(mapData.models[0], *kcl);
+
+    scene::Transform gt;
+
+    ecs::Entity mainMapModel = ecs::null_entity;
+    graphics::ModelHandle mainMapModelHandle = graphics::invalid_model;
+    auto bfres = entry->get_bfres();
+    for (int i = 0; i < bfres->models.size(); ++i)
+    {
+        if (bfres->models[i].name.ends_with("_drcmap"))
+        {
+            continue;
+        }
+
+        auto mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
+        auto model = scene::spawn_model(engine.world(), mapModelHandle, gt);
+
+        engine.world().get<ModelRenderer>(model).castShadow = false;
+
+        if (bfres->models[i].name == "Fld_" + mapId)
+        {
+            mainMapModel = model;
+            mainMapModelHandle = mapModelHandle;
+        }
+        else
+        {
+        }
+
+        if (mapData.models[i].animations.size() > 0)
+        {
+            engine.world().add<Pose>(model);
+            auto& animator = engine.world().add<Animator>(model);
+            for (const auto& skeletal_anim : bfres->skeletalAnims)
+            {
+                if (skeletal_anim.name == bfres->models[i].name + "_auto")
+                {
+                    if (skeletal_anim.name.ends_with("_auto"))
+                    {
+                        AnimationLayer layer;
+                        layer.handler.currentAnimation =
+                            AnimationRef::from_name(mapModelHandle, skeletal_anim.name, engine.models());
+
+                        animator.layers.push_back(std::move(layer));
+                    }
+                }
+            }
+        }
+    }
+    if (mainMapModel == ecs::null_entity)
+        throw std::runtime_error("map: no Fld_" + mapId + " model in the field archive");
+
+    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"});
+
+    const math::mat4 m = gt.matrix();
+    std::vector<math::vec3> verts[2];
+    std::vector<u32> indices[2];
+    std::vector<u16> attrs[2];
+    for (size_t t = 0; t < kcl->attributes.size(); ++t)
+    {
+        const int g = (kcl->attributes[t] & kcl_grate) ? 1 : 0;
+        for (int k = 0; k < 3; ++k)
+        {
+            indices[g].push_back(u32(verts[g].size()));
+            verts[g].push_back(math::transform_point(m, kcl->positions[kcl->indices[t * 3 + k]]));
+        }
+        attrs[g].push_back(kcl->attributes[t]);
+    }
+
+    const u32 layers[2] = {L_Ground, L_Grate};
+    for (int g = 0; g < 2; ++g)
+    {
+        if (attrs[g].empty())
+            continue;
+        auto collider = engine.world().create();
+        engine.world().add<scene::Transform>(collider);
+        auto& kc = engine.world().add<physics::Collider>(collider);
+        kc.shape = physics::ShapeType::Mesh;
+        kc.mesh.id = engine.physics().meshes().add(std::move(verts[g]), std::move(indices[g]), std::move(attrs[g]));
+        kc.layer = layers[g];
+        if (g == 0)
+            engine.world().add<Map>(collider).model = mainMapModel;
+    }
+
+    const auto& asset = engine.models().get(mainMapModelHandle);
+    auto& paintable = engine.world().add<fx::PaintableObject>(mainMapModel, paint.create_paintable(asset));
+
+    if (asset.collision)
+    {
+        std::vector<math::vec3> paintVerts = asset.collision->positions;
+        for (auto& v : paintVerts)
+            v = math::transform_point(m, v);
+
+        auto paintCol = engine.world().create();
+        engine.world().add<scene::Transform>(paintCol);
+        auto& pc = engine.world().add<physics::Collider>(paintCol);
+        pc.shape = physics::ShapeType::Mesh;
+        pc.mesh.id = engine.physics().create_mesh(std::move(paintVerts), asset.collision->indices);
+        pc.layer = 1 << 2;
+        engine.world().add<Map>(paintCol).model = mainMapModel;
+    }
+
+    auto& r = engine.renderer();
+    for (auto mat : asset.materials)
+    {
+        r.set_material_param(mat, "usePaintMap", 1);
+        r.set_material_texture(mat, "paintMap", paintable.displayTexture);
+        for (int i = 0; i < 4; ++i)
+            r.set_material_param(mat, "paintColor" + std::to_string(i), paint.paintColors[i]);
+    }
+
+    const MapLighting light = mapScene.lighting();
+    const auto linear = [](math::vec4 c, float k)
+    { return math::vec4{std::pow(c.x, 2.2f) * k, std::pow(c.y, 2.2f) * k, std::pow(c.z, 2.2f) * k, 0.0f}; };
+    const auto raw = [](math::vec4 c, float k) { return math::vec4{c.x * k, c.y * k, c.z * k, 0.0f}; };
+
+    graphics::SceneLighting sl;
+    sl.sunDirection = {-light.sunDirection.x, -light.sunDirection.y, -light.sunDirection.z, 0.0f};
+    sl.sunColor = raw(light.sunColor, light.sunIntensity);
+    sl.skyColor = linear(light.skyColor, light.hemisphereIntensity);
+    sl.groundColor = linear(light.groundColor, light.hemisphereIntensity);
+    sl.fogColor = linear(light.fogColor, 1.0f);
+    sl.fogColor.w = light.fogColor.w;
+    sl.fogParams = {light.fogStart, light.fogEnd, 0.0f, 0.0f};
+    sl.fog2Color = linear(light.fog2Color, 1.0f);
+    sl.fog2Color.w = light.fog2Color.w;
+    sl.fog2Params = {light.fog2Start, light.fog2End, 0.0f, 0.0f};
+
+    const graphics::TextureHandle cloudTex =
+        light.cloudEnabled ? load_env_texture(engine, "gambit_cloud") : graphics::invalid_handle;
+    if (cloudTex != graphics::invalid_handle)
+        r.set_global_texture("cloudMap", cloudTex);
+    sl.cloudParams = {1.0f / light.cloudSize, light.cloudDensity, cloudTex != graphics::invalid_handle ? 1.0f : 0.0f,
+                      0.0f};
+    sl.cloudScroll = {0.0f, 0.0f, light.cloudScale.x, light.cloudScale.y};
+
+    sl.blobShadow = {0.0f, 0.0f, 0.0f, 6.0f};
+    sl.blobParams = {light.sealAlphaMax, 12.0f, 1.0f, 0.0f};
+
+    sl.ccParams = {light.ccSaturation, light.ccBrightness, light.ccGamma, light.ccEnabled ? 1.0f : 0.0f};
+    sl.ccTint = {light.ccTint.x, light.ccTint.y, light.ccTint.z, light.ccContrast};
+
+    if (light.hasCharaHemisphere)
+    {
+        sl.charaSkyColor = raw(light.charaSkyColor, light.charaHemisphereIntensity * 0.675f);
+        sl.charaGroundColor = raw(light.charaGroundColor, light.charaHemisphereIntensity * 0.675f);
+    }
+    else
+    {
+        sl.charaSkyColor = sl.skyColor;
+        sl.charaGroundColor = sl.groundColor;
+    }
+    const math::vec3 cd = math::normalize(light.charaHemisphereDir);
+    sl.charaHemiDir = {cd.x, cd.y, cd.z, light.specularShadowEffect};
+
+    if (light.ccHasCurves)
+    {
+        const std::vector<byte> lut = light.cc_lut();
+        const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, 0x1908u, false, false});
+        r.set_global_texture("ccCurve", curveTex);
+    }
+    sl.postParams = {0.0f, light.ccHasCurves ? 1.0f : 0.0f, 1.3f, 0.2f};
+
+    r.set_scene_lighting(sl);
+
+    for (size_t i = 0; i < 5; ++i)
+    {
+        if (i < light.inkIlluminants.size())
+        {
+            const auto& il = light.inkIlluminants[i];
+            sl.inkHighlightDir[i] = {il.toLight.x, il.toLight.y, il.toLight.z, il.intensity};
+            sl.inkHighlightColor[i] = {il.color.x, il.color.y, il.color.z, il.radius};
+        }
+        else
+            sl.inkHighlightDir[i] = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+
+    auto& post = r.post_settings();
+    post.enabled = true;
+    post.bloom = light.bloomEnabled;
+    post.bloomIntensity = light.bloomIntensity;
+    post.bloomIterations = light.bloomIterations;
+    post.bloomThreshold = 0.75f;
+    post.dof = light.dofEnabled;
+    post.dofStart = light.dofStart;
+    post.dofEnd = light.dofEnd;
+    post.dofLevel = light.dofLevel;
+
+    const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
+    auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));
+    auto skyBfres = skyArchive->find("Output.bfres")->get_bfres();
+
+    graphics::ModelData skyData = skyBfres->parse().models[0];
+    for (auto& node : skyData.nodes)
+        std::erase_if(node.meshes,
+                      [&](u32 mi) { return skyData.materials[skyData.meshes[mi].material].name.starts_with("VRC_"); });
+
+    scene::Transform skyT;
+    skyT.rotation = math::from_euler({0.0f, math::radians(mapScene.info["RotateVR"].as_float()), 0.0f});
+    skyT.position.y = mapScene.info["YoffsetVR"].as_float();
+    auto skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
+    scene::spawn_model(engine.world(), skyModelHandle, skyT);
+
+    for (const MapCubemap& c : mapScene.cubemaps())
+    {
+        auto probe = engine.world().create();
+        auto& p = engine.world().add<EnvProbe>(probe);
+        p.cube = r.create_cubemap(256);
+        p.position = c.position;
+        p.zNear = c.zNear;
+        p.zFar = c.zFar;
+        p.sampler = c.name == "DefaultInk" ? "envCubeInk" : "envCube";
+    }
+
+    engine.world().add<SunShadow>(engine.world().create());
+    engine.world().add<SceneFx>(engine.world().create()).cloudVelocity = light.cloudVelocity;
+
+    return mapScene;
+}

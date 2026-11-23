@@ -1,0 +1,26 @@
+#pragma once
+#include "ecs/entity.hpp"
+#include "game/states/game_state.hpp"
+
+#include <vector>
+
+struct SplatGame;
+
+class MatchScene : public GameState
+{
+public:
+    void on_enter(GameCtrl& game, Engine& engine) override;
+    void on_exit(GameCtrl& game, Engine& engine) override;
+    void on_update(GameCtrl& game, Engine& engine, float delta) override;
+    void on_fixed_update(GameCtrl& game, Engine& engine, float delta) override;
+    void on_render(GameCtrl& game, Engine& engine, float delta) override;
+
+private:
+    void draw_tweak_window(SplatGame& game, Engine& engine);
+
+    std::vector<ecs::Entity> _balls;
+    int _ballCount = 200;
+    float _restitution = 0.2f;
+    int _groundHits = 0;
+    int debugImage = 0;
+};

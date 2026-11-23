@@ -1,8 +1,13 @@
 #include "scene/transform_system.hpp"
 
-#include "core/components/hierarchy.hpp"
-#include "core/components/transform.hpp"
-#include "graphics/components.hpp"
+#include "animation/animator.hpp"
+#include "animation/pose.hpp"
+#include "graphics/model_renderer.hpp"
+#include "scene/hierarchy.hpp"
+#include "scene/transform.hpp"
+
+#include <cstdint>
+#include <string_view>
 
 namespace scene
 {
@@ -46,13 +51,12 @@ namespace scene
             {
                 const Hierarchy* h = w.try_get<Hierarchy>(e);
                 if (h && h->parent != ecs::null_entity)
-                    return; 
+                    return;
 
                 propagate(w, models, e, math::mat4::identity());
             });
     }
 
-    
     u32 find_node(const graphics::ModelCache& models, graphics::ModelHandle model, std::string_view name)
     {
         const auto& nodes = models.get(model).nodes;
@@ -62,13 +66,11 @@ namespace scene
         return UINT32_MAX;
     }
 
-    
     math::mat4 node_world_matrix(ecs::World& w, const graphics::ModelCache& models, ecs::Entity e, u32 node)
     {
         const auto* wt = w.try_get<WorldTransform>(e);
-        const math::mat4 entityWorld = wt ? wt->matrix
-                                    : (w.contains<Transform>(e) ? w.get<Transform>(e).matrix() : math::mat4::identity());
+        const math::mat4 entityWorld =
+            wt ? wt->matrix : (w.contains<Transform>(e) ? w.get<Transform>(e).matrix() : math::mat4::identity());
         return entityWorld * node_matrix(w, models, e, node);
     }
-
 }

@@ -27,7 +27,6 @@ void main()
     float weights[4] = float[4]((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
 
-    // same as paint_sample.glsl so gameplay matches what's drawn
     float teamCoverage[4] = float[4](0.0, 0.0, 0.0, 0.0);
     for (int k = 0; k < 4; ++k)
     {

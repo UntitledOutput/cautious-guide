@@ -1,11 +1,11 @@
 #pragma once
-#include <algorithm>
-
 #include "math/vector.hpp"
 
-// most of this code i *did not* write because i simply don't understand the physics equations going on here
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <optional>
 
-// closest point helpers shared by the narrowphase and mesh colliders
 namespace physics::geo
 {
     struct Segment
@@ -13,8 +13,15 @@ namespace physics::geo
         math::vec3 p0, p1;
     };
 
-    inline math::vec3 vmin(math::vec3 a, math::vec3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
-    inline math::vec3 vmax(math::vec3 a, math::vec3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)}; }
+    inline math::vec3 vmin(math::vec3 a, math::vec3 b)
+    {
+        return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+    }
+
+    inline math::vec3 vmax(math::vec3 a, math::vec3 b)
+    {
+        return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+    }
 
     inline math::vec3 closest_on_segment(const Segment& s, math::vec3 p)
     {
@@ -191,7 +198,7 @@ namespace physics::geo
                 return std::nullopt;
         }
         if (axis < 0)
-            return std::nullopt; // started inside
+            return std::nullopt;
         math::vec3 n{};
         n[axis] = sign;
         return RayT{tmin, n};

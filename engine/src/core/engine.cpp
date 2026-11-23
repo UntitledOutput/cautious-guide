@@ -1,13 +1,18 @@
-#include "engine.hpp"
-#include <SDL.h>
-#include <algorithm>
-#include <glad/glad.h>
+#include "core/engine.hpp"
 
+#include "graphics/gltf_loader.hpp"
 #include "graphics/model.hpp"
 #include "graphics/render.hpp"
-#include <chrono>
-#include <format>
 
+#include <glad/glad.h>
+
+#include <SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <vector>
 
 static void APIENTRY gl_debug_callback(GLenum, GLenum, GLuint, GLenum severity, GLsizei, const GLchar* msg, const void*)
 {
@@ -25,9 +30,13 @@ static void enable_gl_dbg()
     glDebugMessageCallback(gl_debug_callback, nullptr);
 }
 
-
-Engine::Engine(EngineConfiguration cfg) : _cfg(std::move(cfg)), _window(std::make_unique<Window>(_cfg.window)), _renderMgr(std::make_unique<graphics::RenderMgr>(_cfg.renderer)),
-    _filesystem(std::make_unique<filesys::FilesystemOperator>(std::move(_cfg.filesystem))), _input(std::make_unique<input::Input>()), _actions(std::make_unique<input::ActionMap>())
+Engine::Engine(EngineConfiguration cfg)
+    : _cfg(std::move(cfg))
+    , _window(std::make_unique<Window>(_cfg.window))
+    , _renderMgr(std::make_unique<graphics::RenderMgr>(_cfg.renderer))
+    , _filesystem(std::make_unique<filesys::FilesystemOperator>(std::move(_cfg.filesystem)))
+    , _input(std::make_unique<input::Input>())
+    , _actions(std::make_unique<input::ActionMap>())
 {
 #ifndef NDEBUG
     enable_gl_dbg();
@@ -46,25 +55,24 @@ int Engine::start(GameCtrl& game)
 {
     game.on_init(*this);
 
-    dblc tick_step = 1.0 / _cfg.tick_rate;
-    dblc frequency = double(SDL_GetPerformanceFrequency());
-    var previousCtr = SDL_GetPerformanceCounter();
-    dbl acc = 0.0;
+    const double tick_step = 1.0 / _cfg.tick_rate;
+    const double frequency = double(SDL_GetPerformanceFrequency());
+    auto previousCtr = SDL_GetPerformanceCounter();
+    double acc = 0.0;
     constexpr int gif_frames = 120;
     constexpr bool capture_gif = false;
 
-
     while (_running)
     {
-        var nowCtr = SDL_GetPerformanceCounter();
+        auto nowCtr = SDL_GetPerformanceCounter();
         const bool gifRecording = capture_gif && _frame_count < gif_frames;
         const bool videoRecording = _renderMgr->video_recorder().recording();
-        dbl frame = (nowCtr - previousCtr) / frequency;
+        double frame = (nowCtr - previousCtr) / frequency;
         if (videoRecording)
             frame = _renderMgr->video_recorder().frame_interval();
         else if (gifRecording)
             frame = _gif->frame_interval();
-        
+
         previousCtr = nowCtr;
         acc += std::min(frame, 0.25);
         _input->begin_frame();
@@ -95,10 +103,9 @@ int Engine::start(GameCtrl& game)
             if (_frame_count == gif_frames - 1)
             {
                 _gif->save("screenshot.gif");
-                _running = false; // for the remote test, we just want to take a capture and exit
+                _running = false;
             }
         }
-        
 
         _window->present();
         _frame_count++;
@@ -123,7 +130,7 @@ physics::MeshId Engine::collision_mesh(graphics::ModelHandle model, math::vec3 s
 
     const auto& asset = _models->get(model);
     if (!asset.collision)
-        throw_error("model was loaded with keepCollisionGeometry off");
+        throw std::runtime_error("model was loaded with keepCollisionGeometry off");
 
     std::vector<math::vec3> verts = asset.collision->positions;
     for (auto& v : verts)
@@ -141,13 +148,11 @@ physics::MeshId Engine::collision_mesh(graphics::ModelHandle model, math::vec3 s
 
 Engine::SDLContext::SDLContext()
 {
-
 #if _WIN32
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 #endif
     if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) != 0)
-        throw_error(SDL_GetError());
+        throw std::runtime_error(SDL_GetError());
 }
 
-Engine::SDLContext::~SDLContext()
-{ SDL_Quit(); }
+Engine::SDLContext::~SDLContext() { SDL_Quit(); }

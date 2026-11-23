@@ -1,10 +1,11 @@
+#include "physics/geometry.hpp"
 #include "physics/world.hpp"
+#include "scene/transform.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
-
-#include "core/components/transform.hpp"
-#include "physics/geometry.hpp"
+#include <optional>
 
 namespace physics
 {
@@ -12,7 +13,6 @@ namespace physics
 
     namespace
     {
-        // moving sphere vs aabb = ray vs the box grown by radius, with rounded edges (ericson 5.5.7)
         std::optional<RayT> cast_box(math::vec3 o, math::vec3 dir, float maxT, math::vec3 lo, math::vec3 hi, float r)
         {
             const math::vec3 pad{r, r, r};
@@ -21,15 +21,13 @@ namespace physics
             if (r <= 0.0f)
                 return h;
 
-            // the grown box Fhas square edges, the real shape is rounded there. starting inside the grown
-            // box but out in an edge or corner region still counts as outside
             math::vec3 p;
             if (h)
                 p = o + dir * h->t;
             else
             {
-                const bool inGrown = o.x >= plo.x && o.y >= plo.y && o.z >= plo.z && o.x <= phi.x && o.y <= phi.y &&
-                                     o.z <= phi.z;
+                const bool inGrown =
+                    o.x >= plo.x && o.y >= plo.y && o.z >= plo.z && o.x <= phi.x && o.y <= phi.y && o.z <= phi.z;
                 if (!inGrown)
                     return std::nullopt;
                 p = o;
@@ -45,7 +43,7 @@ namespace physics
             }
             const int outside = below | above;
             if (std::popcount(unsigned(outside)) <= 1)
-                return h; // flat face region (or truly inside if we started in the grown box)
+                return h;
 
             auto corner = [&](int bits)
             {
@@ -58,7 +56,6 @@ namespace physics
             std::optional<RayT> best;
             auto edge = [&](int fixedBits, int axis)
             {
-                // edge along axis, other coords picked by fixedBits
                 const math::vec3 a = corner(fixedBits & ~(1 << axis));
                 const math::vec3 b = corner(fixedBits | (1 << axis));
                 if (const auto e = ray_capsule(o, dir, best ? best->t : maxT, a, b, r))
@@ -92,9 +89,6 @@ namespace physics
         return cast(w, center, std::max(radius, 0.0f), std::max(halfHeight, 0.0f), dir, maxDist, filter);
     }
 
-    // casts a y-up capsule (halfHeight 0 = sphere, radius 0 too = ray). against primitives this is exact
-    // because a vertical segment swept around a sphere / vertical capsule / aabb is still one of those shapes.
-    // against meshes the capsule is sampled as a stack of spheres
     std::optional<CastHit> PhysicsWorld::cast(ecs::World& w, math::vec3 o, float r, float hh, math::vec3 dir,
                                               float maxDist, const CastFilter& filter) const
     {
@@ -147,13 +141,13 @@ namespace physics
                         h = cast_box(o, dir, bestT, lo - up, hi + up, r);
                         if (h)
                         {
-                            // closest point on the box to the capsule's segment at the hit
                             const math::vec3 p = o + dir * h->t;
                             math::vec3 q = p;
                             const float segLo = p.y - hh, segHi = p.y + hh;
                             const float ylo = std::max(segLo, lo.y), yhi = std::min(segHi, hi.y);
                             q.y = ylo <= yhi ? (ylo + yhi) * 0.5f : (segLo > hi.y ? segLo : segHi);
-                            touch = {std::clamp(q.x, lo.x, hi.x), std::clamp(q.y, lo.y, hi.y), std::clamp(q.z, lo.z, hi.z)};
+                            touch = {std::clamp(q.x, lo.x, hi.x), std::clamp(q.y, lo.y, hi.y),
+                                     std::clamp(q.z, lo.z, hi.z)};
                         }
                         break;
                     }
@@ -163,7 +157,6 @@ namespace physics
                         if (!m)
                             return;
 
-                        // spheres no further apart than one radius, so the dips between them stay small
                         int samples = 1;
                         if (hh > 0.0f)
                             samples = std::clamp(int(std::ceil(2.0f * hh / std::max(r, 1e-3f))) + 1, 2, 16);
@@ -175,8 +168,13 @@ namespace physics
                             if (const auto mh = m->cast(so - center, dir, r, bestT))
                             {
                                 bestT = mh->t;
-                                best = CastHit{e, mh->point + center, mh->normal, mh->t, m->attribute(mh->triangle),
-                                               mh->triangle, mh->barycentric};
+                                best = CastHit{e,
+                                               mh->point + center,
+                                               mh->normal,
+                                               mh->t,
+                                               m->attribute(mh->triangle),
+                                               mh->triangle,
+                                               mh->barycentric};
                             }
                         }
                         return;

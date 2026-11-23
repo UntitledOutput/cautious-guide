@@ -1,97 +1,25 @@
 #include "game/game.hpp"
 
-#include "game/input.hpp"
+#include "formats/bfres/bfres_file.hpp"
+#include "formats/sarc.hpp"
+#include "formats/sarc_file_operator.hpp"
+#include "fx/particle.hpp"
+#include "game/actions.hpp"
+#include "game/map/map.hpp"
+#include "game/paint.hpp"
+#include "game/states/boot_state.hpp"
+#include "game/states/game_state.hpp"
+#include "game/states/match_scene.hpp"
 #include "graphics/model.hpp"
 #include "graphics/primitive.hpp"
-#include "loaders/bfres/bfres.hpp"
-#include "loaders/bfres/sarc.hpp"
-#include "states/main_state.hpp"
-#include "states/state_base.hpp"
-#include "fx/particle.hpp"
-#include "game/components/map.hpp"
-#include "game/components/paint.hpp"
+#include "scene/transform.hpp"
 
-#include <filesystem>
-#include <functional>
-
-#include "core/components/transform.hpp"
-
-struct WatchedShader
-{
-    std::vector<std::string> paths;
-    std::function<bool(std::string*)> reload;
-    std::filesystem::file_time_type stamp{};
-};
-static std::vector<WatchedShader> watchedShaders;
-static double shaderWatchTimer = 0.0;
-
-static std::filesystem::file_time_type newest_write(Engine& engine, const std::vector<std::string>& paths)
-{
-    std::filesystem::file_time_type t{};
-    for (const auto& p : paths)
-    {
-        std::error_code ec;
-        const auto w = std::filesystem::last_write_time(engine.filesystem().resolve_path(p), ec);
-        if (!ec && w > t)
-            t = w;
-    }
-    return t;
-}
-
-static void watch_shader(Engine& engine, graphics::ShaderHandle h, std::string vert, std::string frag)
-{
-    WatchedShader w;
-    w.paths = {vert, frag};
-    w.reload = [&engine, h, vert, frag](std::string* err)
-    {
-        var& fs = engine.filesystem();
-        return engine.renderer().reload_shader(h, {fs.read_file_str(vert), fs.read_file_str(frag)}, err);
-    };
-    w.stamp = newest_write(engine, w.paths);
-    watchedShaders.push_back(std::move(w));
-}
-
-static void watch_compute_shader(Engine& engine, graphics::ComputeShaderHandle h, std::string path)
-{
-    WatchedShader w;
-    w.paths = {path};
-    w.reload = [&engine, h, path](std::string* err)
-    { return engine.renderer().reload_compute_shader(h, {engine.filesystem().read_file_str(path)}, err); };
-    w.stamp = newest_write(engine, w.paths);
-    watchedShaders.push_back(std::move(w));
-}
-
-static void poll_shaders(Engine& engine, double dt)
-{
-    shaderWatchTimer += dt;
-    if (shaderWatchTimer < 0.5)
-        return;
-    shaderWatchTimer = 0.0;
-
-    for (auto& w : watchedShaders)
-    {
-        const auto t = newest_write(engine, w.paths);
-        if (t == w.stamp)
-            continue;
-        w.stamp = t;
-
-        std::string err;
-        bool ok = false;
-        try
-        {
-            ok = w.reload(&err);
-        }
-        catch (const std::exception& e)
-        {
-            err = e.what();
-        } // file mid-save etc
-
-        if (ok)
-            std::printf("[shader] reloaded %s\n", w.paths.back().c_str());
-        else
-            std::printf("[shader] reload failed, keeping the old one:\n%s\n", err.c_str());
-    }
-}
+#include <cstdlib>
+#include <memory>
+#include <span>
+#include <string>
+#include <tuple>
+#include <variant>
 
 static graphics::ShaderHandle defaultShader;
 
@@ -100,40 +28,39 @@ void SplatGame::on_init(Engine& engine)
     SplatActions actions;
     actions.register_with(engine.actions());
     actions.default_bindings(engine.actions());
-    engine.filesystem().register_file_operator( SARCFileOperator::initialize(engine) );
+    engine.filesystem().register_file_operator(SARCFileOperator::initialize(engine));
 
-    var shader_descriptor = graphics::ShaderDescriptor{};
+    auto shader_descriptor = graphics::ShaderDescriptor{};
     shader_descriptor.vertexSource = engine.filesystem().read_file_str("assets/shaders/basic.vert");
     shader_descriptor.fragmentSource = engine.filesystem().read_file_str("assets/shaders/basic.frag");
     currentGameState = (std::make_unique<BootState>());
 
     defaultShader = engine.renderer().create_shader(shader_descriptor);
-    watch_shader(engine, defaultShader, "assets/shaders/basic.vert", "assets/shaders/basic.frag");
+    shaderWatcher.watch(engine, defaultShader, "assets/shaders/basic.vert", "assets/shaders/basic.frag");
 
-    var& rr = engine.renderer();
-    const var shadowShader = rr.create_shader(
+    auto& rr = engine.renderer();
+    const auto shadowShader = rr.create_shader(
         {engine.filesystem().read_file_str("assets/shaders/basic.vert"), "#version 440 core\nvoid main() {}\n"});
-    const var shadowMat = rr.create_material(shadowShader);
+    const auto shadowMat = rr.create_material(shadowShader);
     rr.set_material_render_params(shadowMat, {.blend = false, .depthWrite = true, .cullBack = false});
     rr.set_shadow_material(shadowMat);
 
-    const var postVert = engine.filesystem().read_file_str("assets/shaders/post.vert");
+    const auto postVert = engine.filesystem().read_file_str("assets/shaders/post.vert");
     rr.set_post_shaders(
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_bright.frag")}),
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_blur.frag")}),
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_composite.frag")}));
 
     rr.set_exposure_shaders(
-    rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_lum.frag")}),
-    rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_adapt.frag")}));
+        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_lum.frag")}),
+        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_adapt.frag")}));
 
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
         {
-            var& r = engine.renderer();
-            var h = r.create_material(defaultShader);
+            auto& r = engine.renderer();
+            auto h = r.create_material(defaultShader);
 
-            // defaults for models that don't come with gambit params
             const math::vec3 white{1.0f, 1.0f, 1.0f};
             r.set_material_param(h, "albedo_tex_color", white);
             r.set_material_param(h, "transparency", 1.0f);
@@ -155,7 +82,6 @@ void SplatGame::on_init(Engine& engine)
                  {"tex_idx_transmit", "tex_idx_team", "tex_idx_emission", "tex_idx_multi_a", "tex_idx_two_color"})
                 r.set_material_param(h, idx, -1);
 
-            // gltf names
             if (auto it = md.params.find("baseColor"); it != md.params.end())
             {
                 const auto c = std::get<math::vec4>(it->second);
@@ -181,7 +107,6 @@ void SplatGame::on_init(Engine& engine)
             r.set_material_render_params(h, md.state);
             r.set_material_param(h, "alpha_test", md.state.blend ? 0 : 1);
 
-            // bfres params/options override the defaults
             for (const auto& [name, value] : md.params)
                 std::visit([&](const auto& v) { r.set_material_param(h, name, v); }, value);
             for (const auto& [sampler, index] : md.textures)
@@ -215,15 +140,15 @@ void SplatGame::on_init(Engine& engine)
 
             return h;
         });
-    
+
     setup_primitives(engine);
 
     currentGameState = (std::make_unique<BootState>());
 
     currentGameState->on_enter(*this, engine);
 
-    var& r = engine.renderer();
-    var& fs = engine.filesystem();
+    auto& r = engine.renderer();
+    auto& fs = engine.filesystem();
 
     fx::PaintShaders paintShaders;
     paintShaders.bake = r.create_shader(
@@ -232,20 +157,20 @@ void SplatGame::on_init(Engine& engine)
     paintShaders.extend = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_extend.comp")});
     paintShaders.query = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_query.comp")});
     paint = std::make_unique<fx::PaintMgr>(r, paintShaders);
-    var playerPack = static_cast<SarcArchive*>(fs.read_file_auto("G:/Pack/Player.pack"));
+    auto playerPack = static_cast<SarcArchive*>(fs.read_file_auto("G:/Pack/Player.pack"));
     const BfresModel stamps =
         playerPack->require("Model/PaintTexture.szs").get_archive()->require("Output.bfres").get_bfres()->parse();
     paint->set_stamps(stamps.textures);
 
     paint->resolvePaintable = [&engine](ecs::Entity e) -> fx::PaintableObject*
     {
-        var& w = engine.world();
+        auto& w = engine.world();
         const Map* m = w.try_get<Map>(e);
         return m ? w.try_get<fx::PaintableObject>(m->model) : nullptr;
     };
 
     fx::ParticleShaderContainer particleShaders;
-    particleShaders.emit   = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_emit.comp")});
+    particleShaders.emit = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_emit.comp")});
     particleShaders.update = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_update.comp")});
     particleShaders.render = r.create_shader(
         {fs.read_file_str("assets/shaders/particle.vert"), fs.read_file_str("assets/shaders/particle.frag")});
@@ -253,10 +178,10 @@ void SplatGame::on_init(Engine& engine)
 
     particles->onHit = [this, &engine](const fx::ParticleHit& h)
     {
-        if (h.bounce != 0)               // paint on first impact only
+        if (h.bounce != 0)
             return;
 
-        var& w = engine.world();         // look it up each call: regen_world() replaces it
+        auto& w = engine.world();
         const InkEmitter* ink = w.try_get<InkEmitter>(h.emitter);
         if (!ink)
             return;
@@ -271,17 +196,14 @@ void SplatGame::on_init(Engine& engine)
         }
     };
 
-    watch_shader(engine, paintShaders.bake, "assets/shaders/paint_bake.vert", "assets/shaders/paint_bake.frag");
-    watch_compute_shader(engine, paintShaders.splat, "assets/shaders/paint_splat.comp");
-    watch_compute_shader(engine, particleShaders.update, "assets/shaders/particle_update.comp");
-
+    shaderWatcher.watch(engine, paintShaders.bake, "assets/shaders/paint_bake.vert", "assets/shaders/paint_bake.frag");
+    shaderWatcher.watch_compute(engine, paintShaders.splat, "assets/shaders/paint_splat.comp");
+    shaderWatcher.watch_compute(engine, particleShaders.update, "assets/shaders/particle_update.comp");
 }
-
-
 
 void SplatGame::on_update(Engine& engine, double dt)
 {
-    poll_shaders(engine, dt);
+    shaderWatcher.poll(engine, dt);
     if (cachedGameState)
     {
         currentGameState->on_exit(*this, engine);
@@ -303,15 +225,11 @@ void SplatGame::on_fixed_update(Engine& engine, double d)
     commandBuffer.apply(engine.world());
 }
 
-void SplatGame::load_new_state(std::unique_ptr<GameState> state)
-{
-    cachedGameState = std::move(state);
-}
+void SplatGame::load_new_state(std::unique_ptr<GameState> state) { cachedGameState = std::move(state); }
 
 void SplatGame::on_render(Engine& engine, double alpha)
 {
-    var& win = engine.window();
+    auto& win = engine.window();
 
     currentGameState->on_render(*this, engine, alpha);
-
 }

@@ -4,29 +4,29 @@ project(GambitPC VERSION 0.1 LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(GAMBIT_BUILD_TESTS "Build the engine test suite" OFF)
+
 if (MSVC)
     add_compile_options(/W0 /MP)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug>:EditAndContinue>$<$<NOT:$<CONFIG:Debug>>:ProgramDatabase>")
+    add_link_options($<$<CONFIG:Debug>:/INCREMENTAL> $<$<CONFIG:Debug>:/DEBUG:FULL>)
 else()
     add_compile_options(-w)
 endif()
 
-if (MSVC)
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug>:EditAndContinue>$<$<NOT:$<CONFIG:Debug>>:ProgramDatabase>")
-    add_link_options($<$<CONFIG:Debug>:/INCREMENTAL> $<$<CONFIG:Debug>:/DEBUG:FULL>)
-endif()
+set(GAMBIT_PCH_HEADERS
+    <string> <vector> <memory> <unordered_map> <span>
+    <filesystem> <functional> <variant> <array>
+)
 
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_sdl2)
 
 add_subdirectory(engine)
+add_subdirectory(formats)
 add_subdirectory(game)
-#add_subdirectory(tests)
 
-target_precompile_headers(engine PRIVATE
-    <string> <vector> <memory> <unordered_map> <span>
-    <filesystem> <functional> <variant> <array>
-)
-target_precompile_headers(game PRIVATE
-    <string> <vector> <memory> <unordered_map> <span>
-    <filesystem> <functional> <variant> <array>
-)
+if (GAMBIT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

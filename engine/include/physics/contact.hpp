@@ -1,14 +1,17 @@
 #pragma once
-#include "core/ecs.hpp"
-#include "core/util.hpp"
+#include "core/types.hpp"
+#include "ecs/world.hpp"
 #include "math/vector.hpp"
+
+#include <functional>
+#include <unordered_map>
+#include <vector>
 
 namespace physics
 {
-
     struct ContactManifold
     {
-        math::vec3 point, normal; // normal points a -> b
+        math::vec3 point, normal;
         float depth;
         u16 surface = 0;
     };
@@ -52,6 +55,7 @@ namespace physics
         void report(CollisionEvent ev);
         void endStep(std::vector<CollisionEvent>& out);
         void forget(ecs::Entity e, std::vector<CollisionEvent>& out);
+
         void clear()
         {
             prev_.clear();
@@ -67,9 +71,9 @@ namespace physics
     public:
         using Handler = std::function<void(const CollisionEvent&)>;
 
-        // handler always gets ev.a from layerA and ev.b from layerB
         void subscribe(u32 layerA, u32 layerB, Handler h);
         void dispatch(const std::vector<CollisionEvent>& events) const;
+
         void clear() { subs_.clear(); }
 
     private:
@@ -78,7 +82,7 @@ namespace physics
             u32 a, b;
             Handler fn;
         };
+
         std::vector<Sub> subs_;
     };
-
-} // namespace
+}
