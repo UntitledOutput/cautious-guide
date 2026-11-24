@@ -27,12 +27,107 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstring>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "game/splat_dev_bridge.hpp"
+
+namespace
+{
+    struct CemuBridge
+    {
+        HANDLE mapping = nullptr;
+        const SplatDevBridge* view = nullptr;
+
+        void close()
+        {
+            if (view)
+                UnmapViewOfFile(view);
+            if (mapping)
+                CloseHandle(mapping);
+            view = nullptr;
+            mapping = nullptr;
+        }
+
+        bool open()
+        {
+            if (view)
+                return true;
+            mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, SPDB_MAPPING_NAME_W);
+            if (!mapping)
+                return false;
+            view = static_cast<const SplatDevBridge*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SplatDevBridge)));
+            if (!view || std::memcmp(view->magic, "SPDB", 4) != 0 || view->version != SPDB_VERSION ||
+                view->struct_size != sizeof(SplatDevBridge))
+            {
+                close();
+                return false;
+            }
+            return true;
+        }
+
+        bool read(SplatDevBridge& out)
+        {
+            if (!open())
+                return false;
+            for (int tries = 0; tries < 64; ++tries)
+            {
+                const uint32_t s1 = view->seq;
+                if (s1 & 1u)
+                    continue;
+                std::atomic_thread_fence(std::memory_order_acquire);
+                std::memcpy(&out, static_cast<const void*>(view), offsetof(SplatDevBridge, control));
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (view->seq == s1)
+                    return true;
+            }
+            return false;
+        }
+    };
+
+    CemuBridge& cemu_bridge()
+    {
+        static CemuBridge b;
+        return b;
+    }
+}
+#endif
 
 void free_cam(Engine& engine, float dt)
 {
     engine.world().view<scene::Transform, FreeCam>().each(
         [&](ecs::Entity e, scene::Transform& wt, FreeCam& _cam)
         {
+            #ifdef _WIN32
+            if (_cam.followCemu)
+            {
+                SplatDevBridge snap;
+                _cam.cemuConnected = cemu_bridge().read(snap) && snap.camera.valid;
+                if (_cam.cemuConnected)
+                {
+                    const math::vec3 pos{snap.camera.position.x, snap.camera.position.y, snap.camera.position.z};
+                    const math::vec3 look{snap.camera.look_at.x, snap.camera.look_at.y, snap.camera.look_at.z};
+                    wt.position = pos;
+                    wt.rotation = math::look_rotation(math::normalize(look - pos), math::vec3{0, 1, 0});
+                    if (auto* gc = engine.world().try_get<graphics::Camera>(e))
+                    {
+                        gc->fov = snap.camera.fov_deg;
+                        gc->z_near = snap.camera.near_z;
+                        gc->z_far = snap.camera.far_z;
+                    }
+                    if (_cam.mirrorPlayer && snap.player.valid)
+                        if (const auto* pc = engine.world().try_get<PlayerCamera>(e))
+                            if (auto* pt = engine.world().try_get<scene::Transform>(pc->player))
+                                pt->position = {snap.player.position.x, snap.player.position.y, snap.player.position.z};
+                }
+                return;
+            }
+#endif
             auto& in = engine.input();
 
             bool wantLook = in.mouse_down(SDL_BUTTON_RIGHT);

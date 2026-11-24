@@ -131,13 +131,21 @@ struct CameraCurvePoint
 
 struct PlayerCamera
 {
+    float pivotHeight = 16.5f;
+    float sensitivity = 3.854f;
+    float swingRate = 0.03f;
+    float smoothY = 0.f;
+    float followRate = 0.03f;
+    float airFrames = 0.f;
+    bool followInit = false;
+    bool wasAirborne = false;
+
     float angle = 0.f;
     float yValue = 0.4457f;
 
     float pitchUp = -50.f;
     float pitchDown = 79.f;
 
-    float pivotHeight = 22.f;
     float lookAhead = 5.f;
     float distanceScale = 1.f;
 
@@ -147,7 +155,6 @@ struct PlayerCamera
         {42.9f, 69.8f},  {62.4f, 70.0f},  {72.3f, 70.3f},  {78.9f, 70.9f},
     };
 
-    float sensitivity = 3.7f;
     float mouseScale = 0.002f;
 
     float collisionRadius = 1.f;
@@ -156,7 +163,6 @@ struct PlayerCamera
     u32 collisionMask = 1 << 0;
 
         math::vec3 followTarget{};
-    bool followInit = false;
     float followSharpnessH = 8.f;
     float followSharpnessV = 4.f;
 

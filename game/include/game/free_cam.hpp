@@ -6,6 +6,9 @@ struct FreeCam
     float sensitivity = 0.002f;
 
     bool looking = false;
+    bool followCemu = false;
+    bool mirrorPlayer = false;
+    bool cemuConnected = false;
 };
 
 class Engine;

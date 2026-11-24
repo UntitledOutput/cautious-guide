@@ -125,21 +125,62 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             _cam.followTarget.x = math::lerp(_cam.followTarget.x, target->position.x, kh);
             _cam.followTarget.z = math::lerp(_cam.followTarget.z, target->position.z, kh);
             _cam.followTarget.y = math::lerp(_cam.followTarget.y, target->position.y, kv);
-            const auto playerPosition = _cam.followTarget;
+            const auto playerPosition = target->position;
+            const float frames = deltaTime * 60.f;
+            const auto* controller = engine.world().try_get<physics::CharacterController>(playerEntity);
+            const bool airborne = controller && !controller->grounded;
+
+            if (!_cam.followInit)
+            {
+                _cam.smoothY = playerPosition.y;
+                _cam.followInit = true;
+            }
+            if (airborne && !_cam.wasAirborne)
+            {
+                _cam.followRate = 0.03f;
+                _cam.airFrames = 0.f;
+            }
+            if (airborne)
+            {
+                _cam.airFrames += frames;
+                _cam.followRate = 0.03f + 3.08e-5f * std::pow(std::max(_cam.airFrames - 3.f, 0.f), 2.3f);
+            }
+            else
+                _cam.followRate = 0.25f - (0.25f - _cam.followRate) * std::pow(1.f - 0.0099f, frames);
+            _cam.followRate = std::min(_cam.followRate, 1.f);
+            _cam.wasAirborne = airborne;
+            _cam.smoothY += (playerPosition.y - _cam.smoothY) * (1.f - std::pow(1.f - _cam.followRate, frames));
+
+            if (const auto* pl = engine.world().try_get<Player>(playerEntity); pl && math::length(pl->moveInput) > 0.1f)
+            {
+                const auto facing = math::rotate(target->rotation, math::vec3{0, 0, 1});
+                const float behind = std::atan2(-facing.x, -facing.z);
+                const float gap = std::remainder(behind - _cam.angle, 6.28318531f);
+                _cam.angle += gap * (1.f - std::pow(1.f - _cam.swingRate, frames));
+            }
+
             const float pitchDeg = math::lerp(_cam.pitchUp, _cam.pitchDown, _cam.yValue);
+            const float aim = std::clamp((-pitchDeg + 7.5f) / 67.5f, -1.f, 1.f);
+            float lookHeight = _cam.pivotHeight;
+            if (aim > 0.f)
+            {
+                const float a = _cam.pivotHeight, b = _cam.pivotHeight + 1.f, c = _cam.pivotHeight + 5.f;
+                const float u = 1.f - aim;
+                lookHeight = u * u * u * a + 3.f * u * u * aim * b + 3.f * u * aim * aim * c + aim * aim * aim * c;
+            }
             const float pitch = math::radians(pitchDeg);
-            float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
+            const float dist = sample_curve(_cam.distanceCurve, pitchDeg) * _cam.distanceScale;
 
+            const math::vec3 up{0, 1, 0};
             const math::vec3 flatForward{-std::sin(_cam.angle), 0.f, -std::cos(_cam.angle)};
-            auto pivot = playerPosition + math::vec3{0, _cam.pivotHeight, 0} + flatForward * _cam.lookAhead;
+            const auto lookAt = playerPosition + up *lookHeight + flatForward * _cam.lookAhead;
+            const math::vec3 cameraBase{playerPosition.x, _cam.smoothY, playerPosition.z};
 
-            auto dir = math::vec3{-std::sin(_cam.angle) * std::cos(pitch), -std::sin(pitch),
-                                  -std::cos(_cam.angle) * std::cos(pitch)};
+            const auto dir = math::vec3{-std::sin(_cam.angle) * std::cos(pitch), -std::sin(pitch),
+                                        -std::cos(_cam.angle) * std::cos(pitch)};
 
-            wt.rotation = math::look_rotation(dir, math::vec3{0, 1, 0});
-
-            const auto head = playerPosition + math::vec3{0, _cam.pivotHeight, 0};
-            const auto desired = pivot - dir * dist;
+            const auto head = cameraBase + up * lookHeight;
+            const auto desired = head + flatForward * _cam.lookAhead - dir * dist;
             const auto toCam = desired - head;
             const float fullLen = math::length(toCam);
 
@@ -159,6 +200,8 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
                     math::lerp(_cam.currentDist, wanted, 1.f - std::exp(-_cam.returnSharpness * deltaTime));
 
             wt.position = head + toCam * _cam.currentDist;
+            const auto view = lookAt - wt.position;
+            wt.rotation = math::look_rotation(math::length(view) > 1e-3f ? math::normalize(view) : dir, up);
         });
 
     engine.world().view<Weapon>().each(

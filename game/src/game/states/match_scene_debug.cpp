@@ -48,6 +48,14 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
         ImGui::DragFloat("grav", &player->gravity);
     }
 
+    if (auto* fc = w.try_get<FreeCam>(camEntity))
+    {
+        ImGui::Checkbox("follow cemu", &fc->followCemu);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(fc->followCemu ? (fc->cemuConnected ? "connected" : "waiting for cemu") : "");
+        ImGui::Checkbox("move player to cemu", &fc->mirrorPlayer);
+    }
+
     if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))
     {
         auto& pc = engine.world().get<PlayerCamera>(camEntity);
