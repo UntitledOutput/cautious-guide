@@ -181,7 +181,7 @@ const float NORMAL_Y_SIGN = -1.0;
 const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
-const float INK_BUMP = 1.5;
+const float INK_BUMP = 0.6;
 const float REFRACTION_STRENGTH = 0.03;
 const float BAKE_INDIRECT_SCALE = 1.0;
 const float PI = 3.14159265;
@@ -387,25 +387,29 @@ mat3 cotangent_frame(vec3 N, vec3 p, vec2 uv)
     float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
     return mat3(T * invmax, B * invmax, N);
 }
-
 float ink_height(vec2 uv)
 {
-    return smoothstep(INK_THRESHOLD - 0.2, INK_THRESHOLD + 0.2, sample_paint(paintMap, uv).x);
+    return sample_paint(paintMap, uv).x;
 }
 
 vec3 ink_normal(vec3 N, vec3 p, vec2 uv)
 {
-    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 texel = 0.8 / vec2(textureSize(paintMap, 0));
     float h = ink_height(uv);
-    float dBs = ink_height(uv + dx) - h;
-    float dBt = ink_height(uv + dy) - h;
+    float dhu = ink_height(uv + vec2(texel.x, 0.0)) - h;
+    float dhv = ink_height(uv + vec2(0.0, texel.y)) - h;
 
-    vec3 dpdx = dFdx(p), dpdy = dFdy(p);
-    vec3 r1 = cross(dpdy, N);
-    vec3 r2 = cross(N, dpdx);
-    float det = dot(dpdx, r1);
-    vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
-    return normalize(abs(det) * N - INK_BUMP * grad);
+    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
+    T = normalize(T * invmax);
+    B = normalize(B * invmax);
+
+    return normalize(N - INK_BUMP * (dhu * T + dhv * B));
 }
 
 float D_GGX(float NdotH, float a)
@@ -445,8 +449,7 @@ vec3 irradiance(vec3 N, vec3 V, vec3 up, vec3 sky, vec3 ground, float shadow, bo
     vec4 m1 = chara ? lmapCharaMip1 : lmapStageMip1;
     vec3 hemiC = mix(ground, sky, dot(N, up) * 0.5 + 0.5);
     float nl = dot(N, normalize(sunDirection.xyz));
-    vec3 sun = sunColor.rgb * proj_bright() * sun_lut(nl, m0.w, chara) + sunBackside.rgb * clamp(-nl, 0.0, 1.0);
-    vec3 amb = ambientColor.rgb;
+    vec3 sun = (sunColor.rgb * proj_bright() * sun_lut(nl, m0.w, chara) + sunBackside.rgb * clamp(-nl, 0.0, 1.0)) * (1.0 / 3.14159265);    vec3 amb = ambientColor.rgb;
     vec3 lit = hemiC * m0.x + sun * m0.y + amb * m0.z;
     vec3 dark = hemiC * m1.x + sun * m1.y + amb * m1.z;
     vec3 result = mix(lit, dark, shadow);
