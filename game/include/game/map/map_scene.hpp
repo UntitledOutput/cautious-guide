@@ -104,6 +104,7 @@ struct MapLighting
     std::array<Curve, 4> ccCurves{};
     bool ccHasCurves = false;
     std::vector<byte> cc_lut(int size = 256) const;
+    std::vector<byte> lmap_lut(int size = 64) const;
 
     bool ccEnabled = false;
     float ccSaturation = 1.0f;
@@ -111,6 +112,136 @@ struct MapLighting
     float ccGamma = 1.0f;
     float ccContrast = 1.0f;
     math::vec3 ccTint{1, 1, 1};
+
+    std::string envSetting;
+
+    std::string sunName;
+    math::vec4 sunSpecular{1, 1, 1, 1};
+    math::vec4 sunBackside{0, 0, 0, 1};
+    math::vec4 ambientColor{0, 0, 0, 1};
+    float ambientIntensity = 0.0f;
+
+    struct Fog
+    {
+        std::string name;
+        math::vec4 color{1, 1, 1, 0};
+        float start = 0.0f;
+        float end = 0.0f;
+        math::vec3 direction{0, 0, -1};
+        bool world = false;
+    };
+
+    std::vector<Fog> fogs;
+
+    float bakeLightIntensity = 1.0f;
+    float emissionIntensity = 1.0f;
+    float lightPrePassDiffuse = 1.0f;
+    float lightPrePassSpecular = 1.0f;
+    float lightPrePassShadow = 0.0f;
+
+    std::string shadowLightName;
+    bool hasShadowDirection = false;
+    math::vec3 shadowToLight{0, 1, 0};
+
+    struct LightMap
+    {
+        bool found = false;
+        std::string hemiName;
+        std::string sunName;
+        float hemiMip0 = 1.0f, hemiMip1 = 1.0f;
+        float sunMip0 = 1.0f, sunMip1 = 0.0f;
+        float ambMip0 = 1.0f, ambMip1 = 1.0f;
+        int sunLut = 0;
+        bool rimEnable = false;
+        float rimEffect = 0.0f;
+        float rimWidth = 1.0f;
+        float rimAngle = 1.0f;
+        float rimPow = 1.0f;
+        std::string rimLight;
+        bool rimFound = false;
+        math::vec3 rimToLight{0, 1, 0};
+        math::vec3 rimColor{0, 0, 0};
+        Curve sunCurve{};
+        bool hasSunCurve = false;
+    };
+
+    LightMap lmapStage;
+    LightMap lmapChara;
+
+    struct Projection
+    {
+        bool enabled = false;
+        std::string name;
+        int type = 0;
+        math::vec3 viewPos{0, 1000, 0};
+        math::vec3 viewAt{0, 0, 0.1f};
+        math::vec3 viewUp{0, 0, 1};
+        float zNear = 1.0f;
+        float zFar = 10000.0f;
+        float aspect = 1.0f;
+        float fovy = 45.0f;
+        float height = 1000.0f;
+        math::vec2 scale{1, 1};
+        math::vec2 velocity{0, 0};
+        math::vec2 swingAmp{0, 0};
+        int swingCycX = 0;
+        int swingCycY = 0;
+        math::vec2 trans{0, 0};
+        float rotSpeed = 0.0f;
+        float rotate = 0.0f;
+        bool repeat = true;
+        math::vec4 bright{1, 1, 1, 1};
+        float density = 1.0f;
+    };
+
+    std::array<Projection, 2> projections{};
+
+    math::vec3 sealDir{0, -1, 0};
+    float sealBokeh = 10.0f;
+    bool sealForceY0 = false;
+    bool sealAlphaOut = false;
+    float sealAlphaOutStart = 0.0f;
+    float sealAlphaOutEnd = 1000.0f;
+
+    bool hasAutoExposure = false;
+    float aeBlendUp = 0.15f;
+    float aeBlendDown = 0.025f;
+    float aeMid = 0.3f;
+    float aeRangeMin = 0.25f;
+    float aeRangeMax = 5.0f;
+    math::vec2 aeOffset{0, 0};
+    math::vec2 aeScale{1, 1};
+
+    math::vec4 bloomBalance{1, 1, 1, 1};
+    bool bloomLuminanceOffset = false;
+    float bloomLuminance = 1.0f;
+    float bloomExpand = 1.0f;
+
+    bool ccFromCcrex = false;
+    float ccHue = 0.0f;
+    bool ccToycam = false;
+    math::vec3 ccOffset1{0, 0, 0};
+    math::vec3 ccOffset2{0, 0, 0};
+    math::vec3 ccLevel1{1, 1, 1};
+    math::vec3 ccLevel2{1, 1, 1};
+    math::vec3 ccMul{1, 1, 1};
+    float ccSat1 = 1.0f;
+    float ccSat2 = 1.0f;
+    float ccToyBrightness = 1.0f;
+
+    struct Flare
+    {
+        bool large = false;
+        std::string name;
+        std::string modelName;
+        std::string bonePrefix;
+        std::string materialPrefix;
+        int preset = 0;
+        math::vec3 offset{0, 0, 0};
+        math::vec3 direction{0, 0, 1};
+    };
+
+    std::vector<Flare> flares;
 };
 
 struct MapCubemap

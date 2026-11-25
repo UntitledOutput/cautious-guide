@@ -60,6 +60,39 @@ void update_scene_fx(Engine& engine, math::vec3 focus)
             graphics::SceneLighting l = r.scene_lighting();
             l.cloudScroll.x = std::fmod(fx.cloudVelocity.x * seconds, 1.0f);
             l.cloudScroll.y = std::fmod(fx.cloudVelocity.y * seconds, 1.0f);
+            for (size_t i = 0; i < 2; ++i)
+            {
+                const MapLighting::Projection& p = fx.projections[i];
+                if (!p.enabled)
+                {
+                    l.projShadowBright[i] = {1.0f, 1.0f, 1.0f, 0.0f};
+                    continue;
+                }
+                const math::mat4 view = math::look_at(p.viewPos, p.viewAt, p.viewUp);
+                const float halfH = p.height * 0.5f;
+                const math::mat4 proj =
+                    p.type == 1 ? math::ortho(-halfH * p.aspect, halfH * p.aspect, -halfH, halfH, p.zNear, p.zFar)
+                                : math::perspective(math::radians(p.fovy), p.aspect, p.zNear, p.zFar);
+                l.projShadowMtx[i] = proj * view;
+
+                constexpr float tau = 6.2831853f;
+                math::vec2 t{p.trans.x + p.velocity.x * seconds, p.trans.y + p.velocity.y * seconds};
+                if (p.swingCycX > 0)
+                    t.x += p.swingAmp.x * std::sin(tau * seconds * 60.0f / float(p.swingCycX));
+                if (p.swingCycY > 0)
+                    t.y += p.swingAmp.y * std::sin(tau * seconds * 60.0f / float(p.swingCycY));
+                t.x = std::fmod(t.x, 1.0f);
+                t.y = std::fmod(t.y, 1.0f);
+                const float a = math::radians(p.rotate + p.rotSpeed * seconds);
+                const float c = std::cos(a), s = std::sin(a);
+                const float m00 = c * p.scale.x, m01 = -s * p.scale.y;
+                const float m10 = s * p.scale.x, m11 = c * p.scale.y;
+                const float ox = 0.5f + t.x - (m00 + m01) * 0.5f;
+                const float oy = 0.5f + t.y - (m10 + m11) * 0.5f;
+                l.projShadowUvA[i] = {m00, m01, ox, p.density};
+                l.projShadowUvB[i] = {m10, m11, oy, p.repeat ? 1.0f : 0.0f};
+                l.projShadowBright[i] = {p.bright.x, p.bright.y, p.bright.z, 1.0f};
+            }
             l.blobShadow = {focus.x, focus.y, focus.z, l.blobShadow.w};
             r.set_scene_lighting(l);
         });
@@ -79,8 +112,8 @@ void update_sun_shadows(Engine& engine, math::vec3 focus)
             }
 
             graphics::SceneLighting light = r.scene_lighting();
-            const math::vec3 toSun =
-                math::normalize(math::vec3{light.sunDirection.x, light.sunDirection.y, light.sunDirection.z});
+            const math::vec4 dir = light.shadowLightDir.w > 0.0f ? light.shadowLightDir : light.sunDirection;
+            const math::vec3 toSun = math::normalize(math::vec3{dir.x, dir.y, dir.z});
             const math::vec3 up = std::abs(toSun.y) > 0.99f ? math::vec3{0, 0, 1} : math::vec3{0, 1, 0};
 
             const math::mat4 view = math::look_at(toSun, math::vec3{0, 0, 0}, up);

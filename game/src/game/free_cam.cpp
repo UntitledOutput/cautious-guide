@@ -123,7 +123,8 @@ void free_cam(Engine& engine, float dt)
                     if (_cam.mirrorPlayer && snap.player.valid)
                         if (const auto* pc = engine.world().try_get<PlayerCamera>(e))
                             if (auto* pt = engine.world().try_get<scene::Transform>(pc->player))
-                                pt->position = {snap.player.position.x, snap.player.position.y, snap.player.position.z};
+                                pt->position = {snap.player.camera_target.x, snap.player.camera_target.y,
+                                                snap.player.camera_target.z};
                 }
                 return;
             }

@@ -121,6 +121,37 @@ layout(std140) uniform Scene
     vec4 charaGroundColor;
     vec4 charaHemiDir;
     vec4 debugParams;
+
+    vec4 sunSpecular;
+    vec4 sunBackside;
+    vec4 ambientColor;
+    vec4 shadowLightDir;
+    vec4 fogColors[4];
+    vec4 fogRanges[4];
+    vec4 fogDirs[4];
+    vec4 lightScales;
+    vec4 lmapStage;
+    vec4 lmapStageMip1;
+    vec4 lmapChara;
+    vec4 lmapCharaMip1;
+    vec4 rimStage;
+    vec4 rimChara;
+    vec4 rimStageLight;
+    vec4 rimCharaLight;
+    vec4 rimStageColor;
+    vec4 rimCharaColor;
+    mat4 projShadowMtx[2];
+    vec4 projShadowUvA[2];
+    vec4 projShadowUvB[2];
+    vec4 projShadowBright[2];
+    vec4 sealDir;
+    vec4 sealParams;
+    vec4 sealColor;
+    vec4 ccHue;
+    vec4 ccOffset1;
+    vec4 ccOffset2;
+    vec4 ccLevel2;
+    vec4 ccMul;
 };
 
 uniform sampler2D _a0;
@@ -141,6 +172,7 @@ uniform samplerCube envCubeInk;
 uniform sampler2D shadowMap;
 uniform sampler2D cloudMap;
 uniform sampler2D ccCurve;
+uniform sampler2D lmapLut;
 
 const float EXPOSURE = 1.0;
 const float NORMAL_Y_SIGN = 1.0;
@@ -152,7 +184,8 @@ const float REFRACTION_STRENGTH = 0.03;
 const float BAKE_INDIRECT_SCALE = 1.0;
 const float PI = 3.14159265;
 const float CHARA_INK_ROUGHNESS = 0.025;
-const float CHARA_INK_FLATTEN = 0.978;
+const float CHARA_INK_FLATTEN = 0.858;
+const vec3 CHARA_AO_COLOR = vec3(0.1725, 0.1765, 0.251);
 const float CHARA_MIN_ROUGHNESS = 0.1;
 const float CHARA_INK_GLOW = 0.25;
 const float CHARA_INK_FRESNEL_SCALE = 0.02;
@@ -200,22 +233,64 @@ float sample_shadow(vec3 wp, float NdotL)
     return mix(1.0, mix(1.0, lit / 9.0, shadowParams.w), smoothstep(0.0, 0.1, edgeDist));
 }
 
+float proj_shadow(int i, vec3 wp)
+{
+    if (projShadowBright[i].w == 0.0)
+        return 1.0;
+    vec4 c = projShadowMtx[i] * vec4(wp, 1.0);
+    if (c.w <= 0.0)
+        return 1.0;
+    vec3 p = vec3(c.xy / c.w * 0.5 + 0.5, 1.0);
+    vec2 uv = vec2(dot(projShadowUvA[i].xyz, p), dot(projShadowUvB[i].xyz, p));
+    if (projShadowUvB[i].w == 0.0 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))))
+        return 1.0;
+    return mix(1.0, texture(cloudMap, uv).r, projShadowUvA[i].w);
+}
+
 float cloud_shadow(vec3 wp)
 {
     if (cloudParams.z == 0.0)
         return 1.0;
-    vec2 uv = wp.xz * cloudParams.x * cloudScroll.zw + cloudScroll.xy;
-    return mix(1.0, texture(cloudMap, uv).r, cloudParams.y);
+    return proj_shadow(0, wp) * proj_shadow(1, wp);
 }
 
-float blob_shadow(vec3 wp)
+vec3 proj_bright()
+{
+    vec3 b = vec3(1.0);
+    for (int i = 0; i < 2; ++i)
+        if (projShadowBright[i].w != 0.0)
+            b *= projShadowBright[i].rgb;
+    return b;
+}
+
+vec3 blob_shadow(vec3 wp)
 {
     if (blobParams.z == 0.0)
-        return 1.0;
-    vec3 d = wp - blobShadow.xyz;
-    float radial = 1.0 - smoothstep(blobShadow.w * 0.3, blobShadow.w, length(d.xz));
-    float vertical = 1.0 - smoothstep(0.0, blobParams.y, abs(d.y));
-    return 1.0 - blobParams.x * radial * vertical;
+        return vec3(1.0);
+    vec3 center = blobShadow.xyz;
+    if (sealDir.w != 0.0)
+        center.y = 0.0;
+    vec3 d = wp - center;
+    vec3 ld = normalize(sealDir.xyz);
+    if (abs(ld.y) > 1e-3)
+        d.xz -= ld.xz / ld.y * d.y;
+    float soft = clamp(1.0 - sealParams.x * 0.07, 0.0, 0.95);
+    float radial = 1.0 - smoothstep(blobShadow.w * soft, blobShadow.w, length(d.xz));
+    float vertical = sealParams.y != 0.0 ? 1.0 - smoothstep(sealParams.z, sealParams.w, abs(d.y))
+                                         : 1.0 - smoothstep(0.0, blobParams.y, abs(d.y));
+    return mix(vec3(1.0), sealColor.rgb, sealColor.a * radial * vertical);
+}
+
+const vec3 CC_LUMA = vec3(0.299, 0.587, 0.114);
+
+vec3 hue_rotate(vec3 c, float deg)
+{
+    if (deg == 0.0)
+        return c;
+    float a = radians(deg);
+    vec3 k = vec3(0.57735027);
+    float ca = cos(a);
+    return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
 }
 
 vec3 color_correct(vec3 linearColor)
@@ -223,9 +298,17 @@ vec3 color_correct(vec3 linearColor)
     if (ccParams.w == 0.0)
         return linearColor;
     vec3 c = pow(max(linearColor, vec3(0.0)), vec3(1.0 / 2.2));
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, ccParams.x);
-    c *= ccParams.y * ccTint.rgb;
+    c = hue_rotate(c, ccHue.x);
+    c = mix(vec3(dot(c, CC_LUMA)), c, ccParams.x);
+    c *= ccParams.y;
+    if (ccMul.w != 0.0)
+    {
+        c = c * ccTint.rgb + ccOffset1.rgb;
+        c = mix(vec3(dot(c, CC_LUMA)), c, ccOffset1.w);
+        c = c * ccLevel2.rgb + ccOffset2.rgb;
+        c = mix(vec3(dot(c, CC_LUMA)), c, ccLevel2.w);
+        c *= ccMul.rgb * ccOffset2.w;
+    }
     c = (c - 0.5) * ccTint.a + 0.5;
     if (postParams.y != 0.0)
     {
@@ -341,9 +424,47 @@ float vis_smith(float NdotV, float NdotL, float a)
 vec3 tonemap(vec3 c)
 {
     c = max(c * EXPOSURE, vec3(0.0));
-    vec3 k = max(c - 0.6, vec3(0.0));
-    vec3 shoulder = 0.6 + k / (1.0 + k / 0.4);
-    return clamp(mix(c, shoulder, step(vec3(0.6), c)), 0.0, 1.0);
+    vec3 f = (c * (6.2 * c + 0.5)) / (c * (6.2 * c + 1.7) + 0.06);
+    return pow(f, vec3(2.2));
+}
+
+const float ENV_RANGE = 1024.0;
+
+float sun_lut(float nl, float type, bool chara)
+{
+    float h = nl * 0.5 + 0.5;
+    float x = type > 1.5 ? h : type > 0.5 ? h * h : clamp(nl, 0.0, 1.0);
+    return textureLod(lmapLut, vec2((x * 63.0 + 0.5) / 64.0, chara ? 0.75 : 0.25), 0.0).r;
+}
+
+vec3 irradiance(vec3 N, vec3 V, vec3 up, vec3 sky, vec3 ground, float shadow, bool chara)
+{
+    vec4 m0 = chara ? lmapChara : lmapStage;
+    vec4 m1 = chara ? lmapCharaMip1 : lmapStageMip1;
+    vec3 hemiC = mix(ground, sky, dot(N, up) * 0.5 + 0.5);
+    float nl = dot(N, normalize(sunDirection.xyz));
+    vec3 sun = sunColor.rgb * proj_bright() * sun_lut(nl, m0.w, chara) + sunBackside.rgb * clamp(-nl, 0.0, 1.0);
+    vec3 amb = ambientColor.rgb;
+    vec3 lit = hemiC * m0.x + sun * m0.y + amb * m0.z;
+    vec3 dark = hemiC * m1.x + sun * m1.y + amb * m1.z;
+    vec3 result = mix(lit, dark, shadow);
+
+    vec4 rp = chara ? rimChara : rimStage;
+    if (rp.w > 0.0)
+    {
+        vec3 rl = chara ? rimCharaLight.xyz : rimStageLight.xyz;
+        vec3 rc = chara ? rimCharaColor.rgb : rimStageColor.rgb;
+        float width = max(rp.x, 1e-3);
+        float edge = clamp((1.0 - max(dot(N, V), 0.0) - (1.0 - width)) / width, 0.0, 1.0);
+        float facing = clamp((dot(N, rl) + rp.y) / (1.0 + rp.y), 0.0, 1.0);
+        result += rc * rp.w * pow(edge, max(rp.z, 0.01)) * facing * (1.0 - shadow);
+    }
+    return result;
+}
+
+vec3 decode_env(vec4 e)
+{
+    return e.rgb * ENV_RANGE * pow(e.a, 4.0);
 }
 
 void main()
@@ -431,6 +552,7 @@ void main()
             emission *= tex_idx_emission >= 0 ? sample_g(tex_idx_emission, uv0).rgb : texture(_e0, uv0).rgb;
         if (gambit_enable_albedo_emission != 0)
             emission *= pow(albedo.rgb, vec3(albedo_emission_power));
+        emission *= lightScales.y;
     }
 
     float ink = 0.0;
@@ -446,7 +568,7 @@ void main()
         N = normalize(mix(N, ink_normal(Ngeo, vWorldPos, vUV1), ink));
         albedo.rgb = mix(albedo.rgb, inkColor, ink);
         specColor = mix(specColor, vec3(1.0), ink);
-        roughness = mix(roughness, 0.12, ink);
+        roughness = mix(roughness, CHARA_INK_ROUGHNESS, ink);
         f0 = mix(f0, 0.06, ink);
         emission += inkColor * 0.06 * ink;
     }
@@ -478,28 +600,27 @@ void main()
         {
             vec2 rawUV = (vUV1 - gsys_bake_st0.zw) / max(abs(gsys_bake_st0.xy), vec2(1e-6)) * sign(gsys_bake_st0.xy);
             vec4 bl = texture(_g0, rawUV * gsys_bake_st1.xy + gsys_bake_st1.zw);
-            bakeLight = bl.rgb * bl.a * gsys_bake_light_scale * BAKE_INDIRECT_SCALE;
+            bakeLight = bl.rgb * bl.a * gsys_bake_light_scale * BAKE_INDIRECT_SCALE * lightScales.x;
         }
     }
 
     float dynShadow = enable_dynamic_depth_shadow != 0 ? sample_shadow(vWorldPos, NdotL) : 1.0;
-    float lightShadow = mix(postParams.w, 1.0, min(bakeShadow, dynShadow) * cloud_shadow(vWorldPos));
-    float diff = clamp((NdotL + 0.25) / 1.25, 0.0, 1.0) * lightShadow;
-    vec3 ambient = mix(groundColor.rgb, skyColor.rgb, hemi) * bakeAO + bakeLight;
-    float charaShadow = 1.0 - dynShadow * cloud_shadow(vWorldPos);
+    float cloud = cloud_shadow(vWorldPos);
+    float lightShadow = mix(postParams.w, 1.0, min(bakeShadow, dynShadow) * cloud);
+    float stageShadow = 1.0 - min(bakeShadow, dynShadow) * cloud;
+    float charaShadow = 1.0 - dynShadow * cloud;
+    float diff = 0.0;
+    vec3 ambient;
     if (chara)
-    {
-        ambient = mix(charaGroundColor.rgb, charaSkyColor.rgb, dot(N, charaHemiDir.xyz) * 0.5 + 0.5);
-        diff = NdotLc * (1.0 - charaShadow);
-    }
+        ambient = irradiance(N, V, normalize(charaHemiDir.xyz), charaSkyColor.rgb, charaGroundColor.rgb, charaShadow, true);
     else
-        ambient *= postParams.z;
+        ambient = (irradiance(N, V, vec3(0.0, 1.0, 0.0), skyColor.rgb, groundColor.rgb, stageShadow, false) * bakeAO + bakeLight) * postParams.z;
     if (gambit_paint_indirect_illumination != 0)
         ambient += paint_indirect_color.rgb * paint_indirect_color.a * paint_indirect_illumination_eff * (1.0 - hemi);
 
     float a = roughness * roughness;
     float F = f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0);
-    vec3 spec = chara ? vec3(0.0) : PI * D_GGX(NdotH, a) * vis_smith(NdotV, NdotLc, a) * F * specColor * NdotLc * mix(1.0, lightShadow, charaHemiDir.w);
+    vec3 spec = vec3(0.0);
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));
@@ -522,18 +643,29 @@ void main()
         float rim = clamp(1.0 - NdotV, 0.0, 1.0);
         float fres = mix(specular_intensity * specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
                          CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), charaInk);
-        envSpec = env * specColor * fres * clamp(1.0 - roughness, 0.0, 1.0) * (1.0 - charaShadow * charaHemiDir.w);
+        envSpec = env * specColor * fres * clamp(1.0 - roughness, 0.0, 1.0) * (1.0 - charaHemiDir.w * charaShadow);
+    }
+    if (!chara)
+    {
+        float rim = clamp(1.0 - NdotV, 0.0, 1.0);
+        float fres = mix(specular_intensity * specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
+                         CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), ink);
+        envSpec = env * specColor * fres * (1.0 - charaHemiDir.w * stageShadow);
     }
 
     vec3 lightFres = vec3(0.0);
     if (gambit_enable_light_fresnel != 0 && !glass && !chara)
-        lightFres = albedo.rgb * sunColor.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35 * lightShadow;
+        lightFres = albedo.rgb * sunColor.rgb * sunSpecular.rgb * pow(1.0 - NdotV, light_fresnel_power) * clamp(NdotL + 0.5, 0.0, 1.0) * 0.35 * lightShadow;
 
     vec3 edge = vec3(0.0);
-    if (enable_edge_light != 0 && !chara)
-        edge = edge_light_color * edge_light_intensity * edge_light_rim_i
-             * pow(1.0 - NdotV, 1.0 / max(edge_light_sharpness, 0.05)) * mix(0.5, 1.0, hemi);
-
+    if (enable_edge_light != 0)
+    {
+        vec3 edgeTint = chara ? irradiance(N, V, normalize(charaHemiDir.xyz), charaSkyColor.rgb, charaGroundColor.rgb, 0.0, true)
+                              : irradiance(N, V, vec3(0.0, 1.0, 0.0), skyColor.rgb, groundColor.rgb, 0.0, false);
+        edge = edge_light_color * edge_light_intensity
+             * pow(clamp(1.0 - NdotV, 0.0, 1.0), edge_light_sharpness * 10.0)
+             * mix(vec3(1.0), edgeTint, edge_light_rim_i);
+    }
     vec3 transmit = vec3(0.0);
     if (enable_opa_trans != 0 && (!chara || gambit_enable_team_color_transmit != 0))
     {
@@ -566,7 +698,7 @@ void main()
     }
 
     vec3 color = diffuseLit
-               + spec * sunColor.rgb
+               + spec * sunColor.rgb * sunSpecular.rgb
                + envSpec
                + lightFres
                + edge
@@ -574,12 +706,19 @@ void main()
                + emission;
     if (chara)
         color += team_color * CHARA_INK_GLOW * charaInk;
+    if (chara)
+        color *= mix(vec3(1.0), CHARA_AO_COLOR, 1.0 - bakeAO);
 
     if (enable_fog != 0 && !glass)
     {
-        float d = length(camPos.xyz - vWorldPos);
-        color = mix(color, fogColor.rgb, smoothstep(fogParams.x, fogParams.y, d) * fogColor.a);
-        color = mix(color, fog2Color.rgb, smoothstep(fog2Params.x, fog2Params.y, d) * fog2Color.a);
+        vec3 viewPos = (view * vec4(vWorldPos, 1.0)).xyz;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (fogRanges[i].z == 0.0)
+                continue;
+            float d = fogRanges[i].z > 1.5 ? dot(vWorldPos, fogDirs[i].xyz) : dot(viewPos, fogDirs[i].xyz);
+            color = mix(color, fogColors[i].rgb, smoothstep(fogRanges[i].x, fogRanges[i].y, d) * fogColors[i].a);
+        }
     }
 
     int view = int(debugParams.x + 0.5);

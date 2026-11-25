@@ -30,6 +30,37 @@ namespace graphics
         math::vec4 charaGroundColor{0.0f, 0.0f, 0.0f, 1.0f};
         math::vec4 charaHemiDir{0.0f, 1.0f, 0.0f, 1.0f};
         math::vec4 debugParams{0.0f, 0.0f, 0.0f, 0.0f};
+
+        math::vec4 sunSpecular{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 sunBackside{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 ambientColor{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 shadowLightDir{0.0f, 1.0f, 0.0f, 0.0f};
+        math::vec4 fogColors[4]{};
+        math::vec4 fogRanges[4]{};
+        math::vec4 fogDirs[4]{};
+        math::vec4 lightScales{1.0f, 1.0f, 1.0f, 1.0f};
+        math::vec4 lmapStage{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 lmapStageMip1{1.0f, 0.0f, 1.0f, 0.0f};
+        math::vec4 lmapChara{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 lmapCharaMip1{1.0f, 0.0f, 1.0f, 0.0f};
+        math::vec4 rimStage{1.0f, 1.0f, 2.0f, 0.0f};
+        math::vec4 rimChara{0.6f, 0.5f, 1.0f, 0.0f};
+        math::vec4 rimStageLight{0.0f, 1.0f, 0.0f, 0.0f};
+        math::vec4 rimCharaLight{0.0f, 1.0f, 0.0f, 0.0f};
+        math::vec4 rimStageColor{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 rimCharaColor{0.0f, 0.0f, 0.0f, 0.0f};
+        math::mat4 projShadowMtx[2]{math::mat4::identity(), math::mat4::identity()};
+        math::vec4 projShadowUvA[2]{};
+        math::vec4 projShadowUvB[2]{};
+        math::vec4 projShadowBright[2]{};
+        math::vec4 sealDir{0.0f, -1.0f, 0.0f, 0.0f};
+        math::vec4 sealParams{10.0f, 0.0f, 0.0f, 1000.0f};
+        math::vec4 sealColor{0.75f, 0.75f, 0.75f, 0.25f};
+        math::vec4 ccHue{0.0f, 0.0f, 0.0f, 0.0f};
+        math::vec4 ccOffset1{0.0f, 0.0f, 0.0f, 1.0f};
+        math::vec4 ccOffset2{0.0f, 0.0f, 0.0f, 1.0f};
+        math::vec4 ccLevel2{1.0f, 1.0f, 1.0f, 1.0f};
+        math::vec4 ccMul{1.0f, 1.0f, 1.0f, 0.0f};
     };
 
     struct PostSettings
@@ -45,11 +76,16 @@ namespace graphics
         float dofLevel = 1.5f;
         bool autoExposure = true;
         float exposure = 1.0f;
-        float exposureRefLuminance = 0.0876f;
-        float exposureRefValue = 1.38f;
-        float exposureStrength = 0.75f;
-        float exposureMin = 0.4f;
-        float exposureMax = 2.5f;
-        float exposureSpeed = 1.5f;
+        float exposureMin = 0.25f;
+        float exposureMax = 5.0f;
+        float exposureMid = 0.3f;
+        float exposureMidRef = 0.3f;
+        float exposureBlendUp = 0.15f;
+        float exposureBlendDown = 0.025f;
+        math::vec2 exposureMeterOffset{0.0f, 0.0f};
+        math::vec2 exposureMeterScale{1.0f, 1.0f};
+        math::vec4 bloomBalance{1.0f, 1.0f, 1.0f, 1.0f};
+        float bloomLuminance = 1.0f;
+        float bloomExpand = 1.0f;
     };
 }

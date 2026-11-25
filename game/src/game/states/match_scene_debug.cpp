@@ -103,10 +103,8 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
         auto& ps = engine.renderer().post_settings();
         ImGui::Checkbox("auto", &ps.autoExposure);
         ImGui::DragFloat("fixed exposure", &ps.exposure, 0.01f, 0.05f, 8.0f);
-        ImGui::DragFloat("strength", &ps.exposureStrength, 0.01f, 0.0f, 1.0f);
         ImGui::DragFloat("min", &ps.exposureMin, 0.01f, 0.05f, 8.0f);
         ImGui::DragFloat("max", &ps.exposureMax, 0.01f, 0.05f, 8.0f);
-        ImGui::DragFloat("speed", &ps.exposureSpeed, 0.05f, 0.0f, 10.0f);
     }
 
     if (ImGui::CollapsingHeader("team colors"))

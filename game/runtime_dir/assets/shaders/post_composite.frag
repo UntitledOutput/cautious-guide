@@ -36,6 +36,37 @@ layout(std140) uniform Scene
     vec4 charaGroundColor;
     vec4 charaHemiDir;
     vec4 debugParams;
+
+    vec4 sunSpecular;
+    vec4 sunBackside;
+    vec4 ambientColor;
+    vec4 shadowLightDir;
+    vec4 fogColors[4];
+    vec4 fogRanges[4];
+    vec4 fogDirs[4];
+    vec4 lightScales;
+    vec4 lmapStage;
+    vec4 lmapStageMip1;
+    vec4 lmapChara;
+    vec4 lmapCharaMip1;
+    vec4 rimStage;
+    vec4 rimChara;
+    vec4 rimStageLight;
+    vec4 rimCharaLight;
+    vec4 rimStageColor;
+    vec4 rimCharaColor;
+    mat4 projShadowMtx[2];
+    vec4 projShadowUvA[2];
+    vec4 projShadowUvB[2];
+    vec4 projShadowBright[2];
+    vec4 sealDir;
+    vec4 sealParams;
+    vec4 sealColor;
+    vec4 ccHue;
+    vec4 ccOffset1;
+    vec4 ccOffset2;
+    vec4 ccLevel2;
+    vec4 ccMul;
 };
 
 uniform sampler2D uScene;
@@ -54,14 +85,34 @@ vec3 tonemap(vec3 c)
     return pow(g, vec3(2.2));
 }
 
+const vec3 CC_LUMA = vec3(0.299, 0.587, 0.114);
+
+vec3 hue_rotate(vec3 c, float deg)
+{
+    if (deg == 0.0)
+        return c;
+    float a = radians(deg);
+    vec3 k = vec3(0.57735027);
+    float ca = cos(a);
+    return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
+}
+
 vec3 color_correct(vec3 linearColor)
 {
     if (ccParams.w == 0.0)
         return linearColor;
     vec3 c = pow(max(linearColor, vec3(0.0)), vec3(1.0 / 2.2));
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, ccParams.x);
-    c *= ccParams.y * ccTint.rgb;
+    c = hue_rotate(c, ccHue.x);
+    c = mix(vec3(dot(c, CC_LUMA)), c, ccParams.x);
+    c *= ccParams.y;
+    if (ccMul.w != 0.0)
+    {
+        c = c * ccTint.rgb + ccOffset1.rgb;
+        c = mix(vec3(dot(c, CC_LUMA)), c, ccOffset1.w);
+        c = c * ccLevel2.rgb + ccOffset2.rgb;
+        c = mix(vec3(dot(c, CC_LUMA)), c, ccLevel2.w);
+        c *= ccMul.rgb * ccOffset2.w;
+    }
     c = (c - 0.5) * ccTint.a + 0.5;
     if (postParams.y != 0.0)
     {

@@ -97,6 +97,22 @@ struct Player
     float toHumanMaxTime = 0.5f;
 
     float squidTiltSharpness = 15.f;
+    float accel = 360.f;
+    float stopDecel = 288.f;
+    float glideDecel = 118.8f;
+    float glideDrag = 1.62f;
+    float stickCurve = 4.f;
+    float airDrag = 0.98f;
+    float airTime = 0.f;
+    bool jumping = false;
+    float lightGravity = 103.f;
+    float lightMinTime = 0.13f;
+    float lightMaxTime = 0.5f;
+    float airSpeed = 52.5f;
+    float airAccel = 240.f;
+    float airDragH = 0.998f;
+    math::vec3 horizontalVelocity{};
+    math::vec3 moveDir{};
 
     ecs::Entity weapon;
     ecs::Entity model;

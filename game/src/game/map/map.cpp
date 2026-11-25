@@ -169,7 +169,53 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     sl.blobParams = {light.sealAlphaMax, 12.0f, 1.0f, 0.0f};
 
     sl.ccParams = {light.ccSaturation, light.ccBrightness, light.ccGamma, light.ccEnabled ? 1.0f : 0.0f};
-    sl.ccTint = {light.ccTint.x, light.ccTint.y, light.ccTint.z, light.ccContrast};
+    sl.ccTint = {light.ccLevel1.x, light.ccLevel1.y, light.ccLevel1.z, light.ccContrast};
+    sl.ccHue = {light.ccHue, 0.0f, 0.0f, 0.0f};
+    sl.ccOffset1 = {light.ccOffset1.x, light.ccOffset1.y, light.ccOffset1.z, light.ccSat1};
+    sl.ccOffset2 = {light.ccOffset2.x, light.ccOffset2.y, light.ccOffset2.z, light.ccToyBrightness};
+    sl.ccLevel2 = {light.ccLevel2.x, light.ccLevel2.y, light.ccLevel2.z, light.ccSat2};
+    sl.ccMul = {light.ccMul.x, light.ccMul.y, light.ccMul.z, light.ccToycam ? 1.0f : 0.0f};
+
+    sl.sunSpecular = {light.sunSpecular.x, light.sunSpecular.y, light.sunSpecular.z, 0.0f};
+    sl.sunBackside = raw(light.sunBackside, light.sunIntensity);
+    sl.ambientColor = linear(light.ambientColor, light.ambientIntensity);
+    if (light.hasShadowDirection)
+        sl.shadowLightDir = {light.shadowToLight.x, light.shadowToLight.y, light.shadowToLight.z, 1.0f};
+
+    for (size_t i = 0; i < 4; ++i)
+    {
+        if (i >= light.fogs.size())
+        {
+            sl.fogRanges[i] = {0.0f, 0.0f, 0.0f, 0.0f};
+            continue;
+        }
+        const MapLighting::Fog& f = light.fogs[i];
+        sl.fogColors[i] = linear(f.color, 1.0f);
+        sl.fogColors[i].w = f.color.w;
+        sl.fogRanges[i] = {f.start, f.end, f.world ? 2.0f : 1.0f, 0.0f};
+        sl.fogDirs[i] = {f.direction.x, f.direction.y, f.direction.z, 0.0f};
+    }
+
+    sl.lightScales = {light.bakeLightIntensity, light.emissionIntensity, light.lightPrePassDiffuse,
+                      light.lightPrePassSpecular};
+
+    const auto set_lmap = [&](const MapLighting::LightMap& lm, math::vec4& m0, math::vec4& m1, math::vec4& rim,
+                              math::vec4& rimDir, math::vec4& rimColor)
+    {
+        if (!lm.found)
+            return;
+        m0 = {lm.hemiMip0, lm.sunMip0, lm.ambMip0, float(lm.sunLut)};
+        m1 = {lm.hemiMip1, lm.sunMip1, lm.ambMip1, 0.0f};
+        rim = {lm.rimWidth, lm.rimAngle, lm.rimPow, lm.rimEnable && lm.rimFound ? lm.rimEffect : 0.0f};
+        rimDir = {lm.rimToLight.x, lm.rimToLight.y, lm.rimToLight.z, 0.0f};
+        rimColor = {lm.rimColor.x, lm.rimColor.y, lm.rimColor.z, 0.0f};
+    };
+    set_lmap(light.lmapStage, sl.lmapStage, sl.lmapStageMip1, sl.rimStage, sl.rimStageLight, sl.rimStageColor);
+    set_lmap(light.lmapChara, sl.lmapChara, sl.lmapCharaMip1, sl.rimChara, sl.rimCharaLight, sl.rimCharaColor);
+
+    sl.sealDir = {light.sealDir.x, light.sealDir.y, light.sealDir.z, light.sealForceY0 ? 1.0f : 0.0f};
+    sl.sealParams = {light.sealBokeh, light.sealAlphaOut ? 1.0f : 0.0f, light.sealAlphaOutStart, light.sealAlphaOutEnd};
+    sl.sealColor = {light.sealColor.x, light.sealColor.y, light.sealColor.z, light.sealAlphaMax};
 
     if (light.hasCharaHemisphere)
     {
@@ -189,10 +235,10 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         const std::vector<byte> lut = light.cc_lut();
         const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, 0x1908u, false, false});
         r.set_global_texture("ccCurve", curveTex);
+        const std::vector<byte> lmapLut = light.lmap_lut();
+        r.set_global_texture("lmapLut", r.create_texture({64, 2, lmapLut, 0x1908u, false, false}));
     }
     sl.postParams = {0.0f, light.ccHasCurves ? 1.0f : 0.0f, 1.3f, 0.2f};
-
-    r.set_scene_lighting(sl);
 
     for (size_t i = 0; i < 5; ++i)
     {
@@ -206,6 +252,8 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
             sl.inkHighlightDir[i] = {0.0f, 0.0f, 0.0f, 0.0f};
     }
 
+    r.set_scene_lighting(sl);
+
     auto& post = r.post_settings();
     post.enabled = true;
     post.bloom = light.bloomEnabled;
@@ -216,6 +264,20 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     post.dofStart = light.dofStart;
     post.dofEnd = light.dofEnd;
     post.dofLevel = light.dofLevel;
+    post.bloomBalance = light.bloomBalance;
+    post.bloomLuminance = light.bloomLuminanceOffset ? light.bloomLuminance : 1.0f;
+    post.bloomExpand = light.bloomExpand;
+    if (light.hasAutoExposure)
+    {
+        post.exposureBlendUp = light.aeBlendUp;
+        post.exposureBlendDown = light.aeBlendDown;
+        post.exposureMid = light.aeMid;
+        post.exposureMin = light.aeRangeMin;
+        post.exposureMax = light.aeRangeMax;
+        post.exposureMeterScale = light.aeScale;
+        post.exposureMeterOffset = {0.5f - 0.5f * light.aeScale.x + 0.5f * light.aeOffset.x,
+                                    0.5f - 0.5f * light.aeScale.y + 0.5f * light.aeOffset.y};
+    }
 
     const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
     auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));
@@ -244,7 +306,9 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     }
 
     engine.world().add<SunShadow>(engine.world().create());
-    engine.world().add<SceneFx>(engine.world().create()).cloudVelocity = light.cloudVelocity;
+    auto& fx = engine.world().add<SceneFx>(engine.world().create());
+    fx.cloudVelocity = light.cloudVelocity;
+    fx.projections = light.projections;
 
     return mapScene;
 }

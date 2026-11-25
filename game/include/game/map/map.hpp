@@ -36,6 +36,7 @@ struct SunShadow
 struct SceneFx
 {
     math::vec2 cloudVelocity{0, 0};
+    std::array<MapLighting::Projection, 2> projections{};
     double startTime = -1.0;
 };
 

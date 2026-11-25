@@ -19,10 +19,15 @@ void update_player_movement(Engine& engine, float dt)
     auto& w = engine.world();
     auto cameraEntity = w.view<PlayerCamera>().first();
     const bool hasControl = cameraEntity != ecs::null_entity && !w.contains<FreeCam>(cameraEntity);
+    const auto* freeCam = cameraEntity != ecs::null_entity ? w.try_get<FreeCam>(cameraEntity) : nullptr;
+    const bool mirroring = freeCam && freeCam->followCemu && freeCam->mirrorPlayer && freeCam->cemuConnected;
 
     w.view<scene::Transform, Player, physics::CharacterController>().each(
         [&](ecs::Entity e, scene::Transform& wt, Player& p, physics::CharacterController& cc)
         {
+            if (mirroring)
+                return;
+
             if (wt.position.y < -100)
             {
                 wt.position.y = 100;
@@ -109,7 +114,7 @@ void update_player_movement(Engine& engine, float dt)
             if (p.climbing)
                 targetSpeed *= p.climbSpeedScale;
             else if (p.swimming)
-                targetSpeed *= inOwnInk ? 1.6f : 0.4f;
+                targetSpeed *= inOwnInk ? 2.0f : 0.4f;
             else if (inEnemyInk)
                 targetSpeed *= 0.5f;
 
@@ -117,7 +122,35 @@ void update_player_movement(Engine& engine, float dt)
                 p.takeoffSpeed = targetSpeed;
             else
                 targetSpeed = p.takeoffSpeed;
-            p.currentSpeed = math::lerp(p.currentSpeed, targetSpeed, 1.f - std::exp(-p.speedSharpness * dt));
+            const float desiredSpeed = targetSpeed * std::pow(std::min(moveAmount, 1.f), p.stickCurve);
+            if (moveAmount > 0.05f)
+                p.moveDir = move / moveAmount;
+            if (desiredSpeed >= p.currentSpeed)
+                p.currentSpeed = std::min(desiredSpeed, p.currentSpeed + p.accel * dt);
+            else if (p.swimming && !p.climbing)
+                p.currentSpeed =
+                    std::max(desiredSpeed, p.currentSpeed - (p.glideDecel + p.glideDrag * p.currentSpeed) * dt);
+            else
+                p.currentSpeed = std::max(desiredSpeed, p.currentSpeed - p.stopDecel * dt);
+
+            if (!cc.grounded && !p.climbing)
+            {
+                if (moveAmount > 0.05f)
+                {
+                    const auto target =
+                        (move / moveAmount) * (p.airSpeed * std::pow(std::min(moveAmount, 1.f), p.stickCurve));
+                    const auto diff = target - p.horizontalVelocity;
+                    const float len = math::length(diff);
+                    const float step = p.airAccel * dt;
+                    p.horizontalVelocity = len <= step ? target : p.horizontalVelocity + diff * (step / len);
+                }
+                p.horizontalVelocity = p.horizontalVelocity * std::pow(p.airDragH, dt * 60.f);
+                p.currentSpeed = math::length(p.horizontalVelocity);
+                if (p.currentSpeed > 1e-3f)
+                    p.moveDir = p.horizontalVelocity / p.currentSpeed;
+            }
+            else
+                p.horizontalVelocity = p.moveDir * p.currentSpeed;
 
             bool wallJump = false;
             if (p.climbing)
@@ -176,13 +209,24 @@ void update_player_movement(Engine& engine, float dt)
                 p.moveInput = {0, moveAmount};
             }
 
+            const bool jumpHeld = engine.actions().down(engine.actions().find("jump"));
             if (cc.grounded && p.verticalVelocity <= 0.f)
+            {
                 p.verticalVelocity = -1.0f;
+                p.airTime = 0.f;
+                p.jumping = false;
+            }
             else if (!cc.grounded)
             {
                 if (cc.hitCeiling && p.verticalVelocity > 0.0f)
                     p.verticalVelocity = 0.0f;
-                p.verticalVelocity -= p.gravity * dt;
+                p.airTime += dt;
+                const bool light =
+                    p.jumping && (p.airTime < p.lightMinTime || (jumpHeld && p.airTime < p.lightMaxTime));
+                if (!light)
+                    p.jumping = false;
+                const float g = light ? p.lightGravity : p.gravity;
+                p.verticalVelocity = p.verticalVelocity * std::pow(p.airDrag, dt * 60.f) - g * dt;
             }
 
             const bool canJump = p.sinceGrounded <= p.coyoteTime && p.verticalVelocity <= 0.f;
@@ -190,9 +234,11 @@ void update_player_movement(Engine& engine, float dt)
             {
                 p.verticalVelocity = p.jumpSpeed;
                 p.sinceJumpPressed = p.sinceGrounded = 1e3f;
+                p.jumping = true;
+                p.airTime = 0.f;
             }
 
-            const math::vec3 vel = move * p.currentSpeed + math::vec3{0, p.verticalVelocity, 0};
+            const math::vec3 vel = p.horizontalVelocity + math::vec3{0, p.verticalVelocity, 0};
             engine.physics().move_character(w, e, vel * dt);
         });
 }
