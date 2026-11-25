@@ -9,14 +9,73 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+
 namespace
 {
+    float sample_baked(const std::vector<float>& s, float frame)
+    {
+        if (s.empty())
+            return 0.0f;
+        if (s.size() == 1)
+            return s[0];
+        const float f = std::clamp(frame, 0.0f, float(s.size() - 1));
+        const size_t i = size_t(f);
+        const size_t j = std::min(i + 1, s.size() - 1);
+        return s[i] + (s[j] - s[i]) * (f - float(i));
+    }
+
+    float wrap_frame(float frame, u32 frameCount, bool loop)
+    {
+        if (frameCount == 0)
+            return 0.0f;
+        if (!loop)
+            return std::clamp(frame, 0.0f, float(frameCount));
+        frame = std::fmod(frame, float(frameCount));
+        return frame < 0.0f ? frame + float(frameCount) : frame;
+    }
+
+    template <typename T>
+    int find_named(const std::vector<T>& v, std::string_view name)
+    {
+        for (size_t i = 0; i < v.size(); ++i)
+            if (v[i].name == name)
+                return int(i);
+        return -1;
+    }
+
+    void set_component(graphics::ParamValue& value, u32 c, float x)
+    {
+        std::visit(
+            [&](auto& v)
+            {
+                using T = std::decay_t<decltype(v)>;
+                if constexpr (std::is_same_v<T, float>)
+                {
+                    if (c == 0)
+                        v = x;
+                }
+                else if constexpr (std::is_same_v<T, int>)
+                {
+                    if (c == 0)
+                        v = int(std::lround(x));
+                }
+                else
+                {
+                    constexpr u32 n = u32(sizeof(T) / sizeof(float));
+                    if (c < n)
+                        reinterpret_cast<float*>(&v)[c] = x;
+                }
+            },
+            value);
+    }
+
     math::vec4 sample(const graphics::AnimationData::Channel& c, float t)
     {
         using graphics::AnimInterp;
@@ -136,6 +195,7 @@ namespace
     }
 }
 
+
 namespace animation
 {
     void run_animators(ecs::World& world, const graphics::ModelCache& models, float dt)
@@ -178,7 +238,8 @@ namespace animation
                         const bool finished =
                             clip.duration > 0.0f && h.animationTime + step * h.animationSpeed >= clip.duration;
 
-                        auto from_here = [&](const AnimationTransition& t) {
+                        auto from_here = [&](const AnimationTransition& t)
+                        {
                             return t.sourceName == clip.name || (t.sourceName == "*" && t.destinationName != clip.name);
                         };
 
@@ -322,6 +383,144 @@ namespace animation
                     const math::mat4 local =
                         math::translate(n.translation) * math::to_mat4(n.rotation) * math::scale(n.scale);
                     pose.nodeWorld[i] = n.parent < 0 ? local : pose.nodeWorld[size_t(n.parent)] * local;
+                }
+            });
+    }
+
+
+    void run_material_anims(ecs::World& world, const graphics::ModelCache& models, graphics::RenderMgr& r, float dt)
+    {
+        world.view<MaterialAnimator, ModelRenderer>().each(
+            [&](ecs::Entity e, MaterialAnimator& ma, ModelRenderer& mr)
+            {
+                if (mr.model == graphics::invalid_model)
+                    return;
+                const auto& asset = models.get(mr.model);
+
+                std::vector<std::pair<int, float>> matActive;
+                std::vector<std::pair<int, float>> visActive;
+                const auto add = [&](std::string_view clip, float seconds, bool loop)
+                {
+                    if (const int i = find_named(asset.materialAnims, clip); i >= 0)
+                    {
+                        const auto& a = asset.materialAnims[size_t(i)];
+                        matActive.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
+                    }
+                    if (const int i = find_named(asset.visibilityAnims, clip); i >= 0)
+                    {
+                        const auto& a = asset.visibilityAnims[size_t(i)];
+                        visActive.push_back({i, wrap_frame(seconds * 60.0f, a.frameCount, a.loop || loop)});
+                    }
+                };
+
+                if (const auto* animator = world.try_get<Animator>(e);
+                    animator && ma.followLayer >= 0 && size_t(ma.followLayer) < animator->layers.size())
+                {
+                    const auto& h = animator->layers[size_t(ma.followLayer)].handler;
+                    if (h.currentAnimation.valid())
+                    {
+                        const auto& clip = h.currentAnimation.get(models);
+                        add(clip.name, h.animationTime, clip.loop);
+                    }
+                }
+
+                for (auto& t : ma.tracks)
+                {
+                    t.time += dt * t.speed;
+                    add(t.clip, t.time, t.loop);
+                }
+                std::erase_if(ma.tracks,
+                              [&](const MaterialAnimTrack& t)
+                              {
+                                  if (t.loop || t.hold)
+                                      return false;
+                                  const int m = find_named(asset.materialAnims, t.clip);
+                                  const int v = find_named(asset.visibilityAnims, t.clip);
+                                  const u32 frames =
+                                      std::max(m >= 0 ? asset.materialAnims[size_t(m)].frameCount : 0u,
+                                               v >= 0 ? asset.visibilityAnims[size_t(v)].frameCount : 0u);
+                                  return t.time * 60.0f >= float(frames);
+                              });
+
+                const auto handle_for = [&](u32 slot)
+                { return slot < mr.overrides.size() ? mr.overrides[slot] : graphics::invalid_material; };
+
+                const auto set_texture = [&](const graphics::MaterialAnimData& a,
+                                             const graphics::MaterialAnimData::TextureTrack& t, u16 index)
+                {
+                    const auto h = handle_for(t.material);
+                    if (h == graphics::invalid_material || index >= a.textures.size())
+                        return;
+                    const auto it = asset.textureByName.find(a.textures[index]);
+                    if (it == asset.textureByName.end())
+                        return;
+                    for (const auto& s : t.samplers)
+                        r.set_material_texture(h, s, it->second);
+                };
+
+                std::vector<int> now;
+                for (const auto& entry : matActive)
+                    now.push_back(entry.first);
+                for (int prev : ma.applied)
+                {
+                    if (std::find(now.begin(), now.end(), prev) != now.end())
+                        continue;
+                    const auto& a = asset.materialAnims[size_t(prev)];
+                    for (const auto& p : a.params)
+                    {
+                        const auto h = handle_for(p.material);
+                        if (h == graphics::invalid_material)
+                            continue;
+                        const auto& base = asset.materialData[p.material].params;
+                        if (const auto it = base.find(p.param); it != base.end())
+                            std::visit([&](const auto& v) { r.set_material_param(h, p.param, v); }, it->second);
+                    }
+                    for (const auto& t : a.patterns)
+                        set_texture(a, t, t.base);
+                }
+                ma.applied = now;
+
+                std::map<std::pair<u32, std::string>, graphics::ParamValue> values;
+                for (const auto& [i, frame] : matActive)
+                {
+                    const auto& a = asset.materialAnims[size_t(i)];
+                    for (const auto& p : a.params)
+                    {
+                        if (handle_for(p.material) == graphics::invalid_material)
+                            continue;
+                        const auto key = std::make_pair(p.material, p.param);
+                        auto it = values.find(key);
+                        if (it == values.end())
+                        {
+                            const auto& base = asset.materialData[p.material].params;
+                            const auto b = base.find(p.param);
+                            if (b == base.end())
+                                continue;
+                            it = values.emplace(key, b->second).first;
+                        }
+                        set_component(it->second, p.component, sample_baked(p.samples, frame));
+                    }
+                    for (const auto& t : a.patterns)
+                        if (!t.samples.empty())
+                            set_texture(a, t, t.samples[std::min(size_t(frame), t.samples.size() - 1)]);
+                }
+                for (const auto& [key, value] : values)
+                    std::visit([&](const auto& v) { r.set_material_param(handle_for(key.first), key.second, v); },
+                               value);
+
+                if (auto* pose = world.try_get<Pose>(e))
+                {
+                    pose->nodeVisible.assign(asset.nodes.size(), 1);
+                    for (const auto& [i, frame] : visActive)
+                    {
+                        const auto& a = asset.visibilityAnims[size_t(i)];
+                        for (size_t n = 0; n < a.nodes.size(); ++n)
+                        {
+                            const auto& s = a.samples[n];
+                            if (!s.empty() && a.nodes[n] < pose->nodeVisible.size())
+                                pose->nodeVisible[a.nodes[n]] = s[std::min(size_t(frame), s.size() - 1)];
+                        }
+                    }
                 }
             });
     }

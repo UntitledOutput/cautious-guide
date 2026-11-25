@@ -19,7 +19,8 @@ namespace scene
                 const Pose* pose = world.try_get<Pose>(e);
                 graphics::submit_model(
                     r, models.get(mr.model), wt.matrix, mr.overrides,
-                    pose ? std::span<const math::mat4>(pose->nodeWorld) : std::span<const math::mat4>{}, mr.castShadow);
+                    pose ? std::span<const math::mat4>(pose->nodeWorld) : std::span<const math::mat4>{}, mr.castShadow,
+                    pose ? std::span<const u8>(pose->nodeVisible) : std::span<const u8>{});
             });
     }
 

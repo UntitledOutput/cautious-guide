@@ -36,6 +36,7 @@ namespace graphics
         std::vector<math::vec4> weights;
         std::vector<u32> indices;
         u32 material = 0;
+        int visNode = -1;
     };
 
     enum class TextureFormat : u8
@@ -119,6 +120,41 @@ namespace graphics
         std::vector<math::mat4> inverseBind;
     };
 
+    struct MaterialAnimData
+    {
+        struct ParamTrack
+        {
+            u32 material = 0;
+            std::string param;
+            u32 component = 0;
+            std::vector<float> samples;
+        };
+
+        struct TextureTrack
+        {
+            u32 material = 0;
+            std::vector<std::string> samplers;
+            u16 base = 0;
+            std::vector<u16> samples;
+        };
+
+        std::string name;
+        u32 frameCount = 0;
+        bool loop = false;
+        std::vector<std::string> textures;
+        std::vector<ParamTrack> params;
+        std::vector<TextureTrack> patterns;
+    };
+
+    struct VisibilityAnimData
+    {
+        std::string name;
+        u32 frameCount = 0;
+        bool loop = false;
+        std::vector<u32> nodes;
+        std::vector<std::vector<u8>> samples;
+    };
+
     struct ModelData
     {
         std::vector<MeshData> meshes;
@@ -127,6 +163,8 @@ namespace graphics
         std::vector<NodeData> nodes;
         std::vector<AnimationData> animations;
         std::vector<SkinData> skins;
+        std::vector<MaterialAnimData> materialAnims;
+        std::vector<VisibilityAnimData> visibilityAnims;
     };
 
     struct CollisionGeometry
