@@ -1,0 +1,72 @@
+#version 450 core
+layout(local_size_x = 8, local_size_y = 8) in;
+
+struct Circle
+{
+    vec4 centerRadius;
+    vec4 normalHeight;
+};
+
+layout(std430) readonly buffer Circles
+{
+    Circle circles[];
+};
+
+layout(std430) readonly buffer Jobs
+{
+    uvec2 jobs[];
+};
+
+layout(std430) buffer Areas
+{
+    uint areas[];
+};
+
+layout(std140) uniform Params
+{
+    uint jobOffset;
+    float areaScale;
+    float threshold;
+};
+
+layout(r32ui) readonly uniform uimage2D paintTex;
+layout(rgba32f) readonly uniform image2D positionTex;
+layout(rgba16f) readonly uniform image2D normalTex;
+
+#include "include/paint_surface.glsl"
+
+const int tile_texels = 64;
+
+void main()
+{
+    ivec2 size = imageSize(paintTex);
+    uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
+    uvec2 job = jobs[jobOffset + gl_WorkGroupID.x / groups];
+    int across = (size.x + tile_texels - 1) / tile_texels;
+    ivec2 px = ivec2(int(job.x) % across, int(job.x) / across) * tile_texels +
+               ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
+    if (any(greaterThanEqual(px, size)))
+        return;
+
+    vec4 pos = imageLoad(positionTex, px);
+    if (pos.w <= 0.0)
+        return;
+    Circle circle = circles[job.y];
+    vec3 normal = circle.normalHeight.xyz;
+    vec3 rel = pos.xyz - circle.centerRadius.xyz;
+    float height = dot(rel, normal);
+    vec3 flat_rel = rel - normal * height;
+    float radius = circle.centerRadius.w;
+    if (abs(height) > circle.normalHeight.w || dot(flat_rel, flat_rel) > radius * radius)
+        return;
+    vec4 facing = imageLoad(normalTex, px);
+    if (facing.w > surface_ignored - 0.5 || dot(facing.xyz, normal) <= 0.0)
+        return;
+
+    float covers = abs(dot(texel_area(px, pos.xyz, mat3(1.0)), normal)) / (radius * radius);
+    uint area = uint(covers * areaScale + 0.5);
+    atomicAdd(areas[job.y * 3u + 2u], area);
+    vec2 paint = unpackUnorm2x16(imageLoad(paintTex, px).r);
+    if (max(paint.x, paint.y) >= threshold)
+        atomicAdd(areas[job.y * 3u + (paint.y > paint.x ? 1u : 0u)], area);
+}

@@ -1,5 +1,10 @@
 #version 450 core
 
+layout(std140) uniform Material
+{
+    float surface;
+};
+
 in vec3 vPosition;
 in vec3 vNormal;
 
@@ -9,5 +14,5 @@ layout(location = 1) out vec4 oNormal;
 void main()
 {
     oPosition = vec4(vPosition, 1.0);
-    oNormal = vec4(normalize(vNormal), 1.0);
+    oNormal = vec4(normalize(vNormal), 1.0 + surface);
 }

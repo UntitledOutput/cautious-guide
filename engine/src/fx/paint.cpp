@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,9 +29,10 @@ namespace fx
             return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
         }
 
-        constexpr float coverage_floor_cos = 0.5f;
         constexpr size_t coverage_counters = 3;
-        constexpr float coverage_area_scale = 64.0f;
+        constexpr float gain_area_scale = 1024.0f;
+        constexpr float circle_area_scale = 1048576.0f;
+        constexpr float circle_filled = 0.85f;
         constexpr int tile_texels = 64;
         constexpr float tile_margin = 4.0f;
 
@@ -62,6 +64,12 @@ namespace fx
             return tiles;
         }
 
+        bool within(const PaintTile& tile, math::vec3 p, float reach)
+        {
+            const math::vec3 d = p - vec_max(tile.min, vec_min(tile.max, p));
+            return math::dot(d, d) <= reach * reach;
+        }
+
         float splat_reach(const Splat& s)
         {
             const float half = s.positionSize.w;
@@ -73,23 +81,40 @@ namespace fx
 
         bool touches(const PaintTile& tile, const Splat& s)
         {
-            const float reach = splat_reach(s);
-            const math::vec3 p{s.positionSize.x, s.positionSize.y, s.positionSize.z};
-            const math::vec3 d = p - vec_max(tile.min, vec_min(tile.max, p));
-            return math::dot(d, d) <= reach * reach;
+            return within(tile, {s.positionSize.x, s.positionSize.y, s.positionSize.z}, splat_reach(s));
         }
+
+        template <typename T>
+        std::span<const byte> bytes_of(const std::vector<T>& values)
+        {
+            return {reinterpret_cast<const byte*>(values.data()), values.size() * sizeof(T)};
+        }
+    }
+
+    PaintShares paint_shares(float first, float second, float all, float whole)
+    {
+        if (all <= 0.0f)
+            return {};
+        const float total = std::max(all, whole);
+        return {{first / total, second / total}, true};
     }
 
     PaintMgr::PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders)
         : renderer(_renderer)
         , shaders(_shaders)
     {
-        bakeMaterial = renderer.create_material(shaders.bake);
-        renderer.set_material_render_params(bakeMaterial, {.blend = false, .depthWrite = false, .cullBack = false});
+        for (size_t i = 0; i < bakeMaterials.size(); ++i)
+        {
+            bakeMaterials[i] = renderer.create_material(shaders.bake);
+            renderer.set_material_param(bakeMaterials[i], "surface", float(i));
+            renderer.set_material_render_params(bakeMaterials[i],
+                                                {.blend = false, .depthWrite = false, .cullBack = false});
+        }
         set_stamps({});
     }
 
-    PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model, int textureSize)
+    PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model, int textureSize,
+                                               const std::function<PaintFaces(u32 materialSlot)>& faces)
     {
         const int size = textureSize > 0 ? textureSize : globalPaintTextureSize;
         PaintableObject p;
@@ -111,7 +136,9 @@ namespace fx
 
         for (const auto& part : model.parts)
         {
-            graphics::DrawCall dc{.mesh = part.mesh, .material = bakeMaterial, .target = p.bakeTarget};
+            const PaintFaces kind = faces ? faces(part.materialSlot) : PaintFaces::ByAngle;
+            graphics::DrawCall dc{
+                .mesh = part.mesh, .material = bakeMaterials[size_t(kind)], .target = p.bakeTarget};
             if (part.skin >= 0 && size_t(part.skin) < model.skins.size())
             {
                 const graphics::SkinData& skin = model.skins[size_t(part.skin)];
@@ -174,7 +201,8 @@ namespace fx
                                         graphics::Access::Read);
             renderer.set_dispatch_param(d, "minY", paintMinY);
             renderer.set_dispatch_param(d, "maxY", paintMaxY);
-            renderer.set_dispatch_param(d, "floorCos", coverage_floor_cos);
+            renderer.set_dispatch_param(d, "floorCos", countFloorCos);
+            renderer.set_dispatch_param(d, "fromAbove", u32(countFromAbove));
             renderer.set_dispatch_param(d, "areaScale", coverage_area_scale);
             renderer.set_dispatch_param(d, "threshold", coverageThreshold);
             renderer.set_dispatch_param(d, "model", target.model);
@@ -190,6 +218,7 @@ namespace fx
         if (!coveragePending || !renderer.frame_complete(coverageSerial))
             return std::nullopt;
         coveragePending = false;
+        read_gains();
         std::array<u32, coverage_counters> counts{};
         renderer.read_buffer(coverageBuffer, 0, {reinterpret_cast<byte*>(counts.data()), sizeof(counts)});
         PaintCoverage out;
@@ -254,7 +283,7 @@ namespace fx
         paintable.pending.push_back({
             {p.x, p.y, p.z, mark.halfWidth},
             {n.x, n.y, n.z, paintFalloff},
-            {float(mark.color), 1.0f, 0.0f, depth},
+            {float(mark.color), 1.0f, paintable.tallied ? float(std::max(mark.tally, -1) + 1) : 0.0f, depth},
             stampData,
         });
     }
@@ -269,6 +298,8 @@ namespace fx
     void PaintMgr::flush(ecs::World& world, const physics::PhysicsWorld& physics)
     {
         read_probe_results(world);
+        read_areas(world);
+        read_gains();
         flush_splats(world);
         queue_probes(world, physics);
     }
@@ -279,6 +310,132 @@ namespace fx
             buffer = renderer.create_buffer({std::max<size_t>(bytes, 256), usage, {}});
         else if (renderer.buffer_size(buffer) < bytes)
             renderer.resize_buffer(buffer, bytes * 2);
+    }
+
+    void PaintMgr::upload(graphics::BufferHandle& buffer, std::span<const byte> bytes, graphics::BufferUsage usage)
+    {
+        ensure_buffer(buffer, bytes.size(), usage);
+        renderer.update_buffer(buffer, 0, bytes);
+    }
+
+    PaintMgr::GainSlot& PaintMgr::free_gain_slot(u32 count)
+    {
+        auto slot = std::find_if(gainSlots.begin(), gainSlots.end(), [](const GainSlot& s) { return s.count == 0; });
+        if (slot == gainSlots.end())
+            slot = gainSlots.insert(gainSlots.end(), GainSlot{});
+        upload(slot->buffer, bytes_of(std::vector<u32>(count, 0)),
+               graphics::BufferUsage::Storage | graphics::BufferUsage::Readback);
+        slot->count = count;
+        slot->serial = renderer.frame_serial();
+        return *slot;
+    }
+
+    void PaintMgr::read_gains()
+    {
+        for (GainSlot& slot : gainSlots)
+        {
+            if (slot.count == 0 || !renderer.frame_complete(slot.serial))
+                continue;
+            std::vector<u32> areas(slot.count);
+            renderer.read_buffer(slot.buffer, 0,
+                                 {reinterpret_cast<byte*>(areas.data()), areas.size() * sizeof(u32)});
+            slot.count = 0;
+            for (size_t i = 0; i < areas.size(); ++i)
+                if (areas[i] > 0 && onGain)
+                    onGain(int(i), float(areas[i]) / gain_area_scale);
+        }
+    }
+
+    void PaintMgr::forget_gains()
+    {
+        for (GainSlot& slot : gainSlots)
+        {
+            if (slot.buffer != graphics::invalid_handle)
+                renderer.destroy_buffer(slot.buffer);
+            slot = {};
+        }
+        gainSlots.clear();
+    }
+
+    void PaintMgr::read_areas(ecs::World& world)
+    {
+        for (size_t k = 0; k < areaSlots.size(); ++k)
+        {
+            AreaSlot& slot = areaSlots[(nextAreaSlot + k) % areaSlots.size()];
+            if (slot.owners.empty() || !renderer.frame_complete(slot.serial))
+                continue;
+            std::vector<std::array<u32, 3>> areas(slot.owners.size());
+            renderer.read_buffer(slot.areaBuffer, 0,
+                                 {reinterpret_cast<byte*>(areas.data()), areas.size() * sizeof(areas[0])});
+            for (size_t i = 0; i < areas.size(); ++i)
+                if (PaintProbe* probe = world.try_get<PaintProbe>(slot.owners[i]))
+                    probe->around = paint_shares(float(areas[i][0]), float(areas[i][1]), float(areas[i][2]),
+                                                 std::numbers::pi_v<float> * circle_area_scale * circle_filled);
+            slot.owners.clear();
+        }
+    }
+
+    void PaintMgr::queue_areas(std::vector<AreaQuery>& queries)
+    {
+        AreaSlot& slot = areaSlots[nextAreaSlot];
+        if (queries.empty() || shaders.area == graphics::invalid_handle || !slot.owners.empty())
+            return;
+        nextAreaSlot = (nextAreaSlot + 1) % u32(areaSlots.size());
+
+        std::sort(queries.begin(), queries.end(),
+                  [](const AreaQuery& l, const AreaQuery& r) { return l.paintable < r.paintable; });
+        std::vector<Circle> circles;
+        std::vector<std::array<u32, 2>> jobs;
+        std::vector<u32> firstJob;
+        for (const AreaQuery& q : queries)
+        {
+            const PaintableObject& p = *q.paintable;
+            const u32 across = u32((p.size + tile_texels - 1) / tile_texels);
+            const math::vec4 c = q.circle.centerRadius;
+            const float reach = std::hypot(c.w, q.circle.normalHeight.w);
+            firstJob.push_back(u32(jobs.size()));
+            for (u32 t = 0; t < across * across; ++t)
+                if (!p.tiles || ((*p.tiles)[t].min.x <= (*p.tiles)[t].max.x &&
+                                 within((*p.tiles)[t], {c.x, c.y, c.z}, reach)))
+                    jobs.push_back({t, u32(circles.size())});
+            circles.push_back(q.circle);
+            slot.owners.push_back(q.owner);
+        }
+        firstJob.push_back(u32(jobs.size()));
+        slot.serial = renderer.frame_serial();
+        upload(slot.areaBuffer, bytes_of(std::vector<u32>(queries.size() * 3, 0)),
+               graphics::BufferUsage::Storage | graphics::BufferUsage::Readback);
+        if (jobs.empty())
+            return;
+        upload(slot.circleBuffer, bytes_of(circles));
+        upload(slot.jobBuffer, bytes_of(jobs));
+
+        for (size_t i = 0; i < queries.size();)
+        {
+            size_t j = i;
+            while (j < queries.size() && queries[j].paintable == queries[i].paintable)
+                ++j;
+            const PaintableObject& p = *queries[i].paintable;
+            const u32 count = firstJob[j] - firstJob[i];
+            if (count > 0)
+            {
+                auto d = renderer.make_dispatch(shaders.area);
+                d.groups = renderer.groups_for(shaders.area, count * u32(tile_texels), u32(tile_texels));
+                renderer.set_dispatch_buffer(d, "Circles", slot.circleBuffer, graphics::Access::Read);
+                renderer.set_dispatch_buffer(d, "Jobs", slot.jobBuffer, graphics::Access::Read);
+                renderer.set_dispatch_buffer(d, "Areas", slot.areaBuffer, graphics::Access::ReadWrite);
+                renderer.set_dispatch_image(d, "paintTex", p.paintTexture, graphics::Access::Read);
+                renderer.set_dispatch_image(d, "positionTex", renderer.render_target_texture(p.bakeTarget, 0),
+                                            graphics::Access::Read);
+                renderer.set_dispatch_image(d, "normalTex", renderer.render_target_texture(p.bakeTarget, 1),
+                                            graphics::Access::Read);
+                renderer.set_dispatch_param(d, "jobOffset", firstJob[i]);
+                renderer.set_dispatch_param(d, "areaScale", circle_area_scale);
+                renderer.set_dispatch_param(d, "threshold", coverageThreshold);
+                renderer.submit_dispatch(std::move(d));
+            }
+            i = j;
+        }
     }
 
     void PaintMgr::consume_probe_slot(ecs::World& world, ProbeSlot& slot)
@@ -315,6 +472,7 @@ namespace fx
             const PaintableObject* paintable;
             u32 offset, count;
             u32 tileOffset = 0, tileCount = 0;
+            math::mat4 model = math::mat4::identity();
         };
 
         std::vector<Batch> batches;
@@ -362,7 +520,8 @@ namespace fx
                     onSplats(e, {splatStaging.data() + offset, splatStaging.size() - offset});
                 splatStaging.insert(splatStaging.end(), p.pendingLocal.begin(), p.pendingLocal.end());
 
-                Batch batch{&p, offset, u32(splatStaging.size()) - offset};
+                Batch batch{.paintable = &p, .offset = offset, .count = u32(splatStaging.size()) - offset,
+                            .model = wt.matrix};
                 p.pending.clear();
                 p.pendingLocal.clear();
                 ++p.revision;
@@ -401,6 +560,14 @@ namespace fx
         renderer.update_buffer(tileBuffer, 0, {reinterpret_cast<const byte*>(tileStaging.data()),
                                                tileStaging.size() * sizeof(u32)});
 
+        float tallies = 0.0f;
+        for (const Splat& s : splatStaging)
+            tallies = std::max(tallies, s.colorStrength.z);
+        const u32 tallyCount = u32(tallies);
+        if (noGains == graphics::invalid_handle)
+            ensure_buffer(noGains, 0);
+        const graphics::BufferHandle gains = tallyCount > 0 ? free_gain_slot(tallyCount).buffer : noGains;
+
         double tiles = 0.0;
         for (const Batch& b : batches)
         {
@@ -432,6 +599,14 @@ namespace fx
             renderer.set_dispatch_param(splat, "floorCos", floorCos);
             renderer.set_dispatch_param(splat, "wallCos", wallCos);
             renderer.set_dispatch_param(splat, "threshold", coverageThreshold);
+            renderer.set_dispatch_buffer(splat, "Gains", gains, graphics::Access::ReadWrite);
+            renderer.set_dispatch_param(splat, "tallyCount", tallyCount);
+            renderer.set_dispatch_param(splat, "minY", paintMinY);
+            renderer.set_dispatch_param(splat, "maxY", paintMaxY);
+            renderer.set_dispatch_param(splat, "countFloorCos", countFloorCos);
+            renderer.set_dispatch_param(splat, "fromAbove", u32(countFromAbove));
+            renderer.set_dispatch_param(splat, "areaScale", gain_area_scale);
+            renderer.set_dispatch_param(splat, "model", b.model);
             renderer.submit_dispatch(std::move(splat));
 
             auto extend = renderer.make_dispatch(shaders.extend);
@@ -455,11 +630,17 @@ namespace fx
         };
 
         std::vector<Query> queries;
+        std::vector<AreaQuery> areas;
 
         world.view<PaintProbe>().each(
             [&](ecs::Entity e, PaintProbe& probe)
             {
                 auto miss = [&] { probe.result = {}; };
+                auto lost = [&]
+                {
+                    miss();
+                    probe.around = {};
+                };
 
                 const auto* wt = world.try_get<scene::WorldTransform>(e);
                 const auto* t = world.try_get<scene::Transform>(e);
@@ -469,21 +650,38 @@ namespace fx
                 const auto hit = physics.raycast(world, origin, math::normalize(probe.direction), probe.distance,
                                                  {.mask = probe.mask, .ignore = e});
                 if (!hit || hit->triangle == UINT32_MAX || !resolvePaintable)
-                    return miss();
+                    return lost();
 
                 const PaintableObject* paintable = resolvePaintable(hit->entity);
                 const auto* collider = world.try_get<physics::Collider>(hit->entity);
                 const physics::TriangleMesh* mesh = collider ? physics.mesh(collider->mesh.id) : nullptr;
                 if (!paintable || !paintable->geometry || !mesh)
-                    return miss();
+                    return lost();
 
                 u32 a, b, c;
                 mesh->triangle_indices(hit->triangle, a, b, c);
                 const auto& uv = paintable->geometry->uv1;
                 if (std::max({a, b, c}) >= uv.size())
-                    return miss();
+                    return lost();
 
                 const math::vec3 w = hit->barycentric;
+                if (probe.radius > 0.0f && paintable->bakeTarget != graphics::invalid_handle)
+                {
+                    const auto& at = paintable->geometry->positions;
+                    const math::vec3 cross = math::cross(at[b] - at[a], at[c] - at[a]);
+                    const auto* place = world.try_get<scene::WorldTransform>(hit->entity);
+                    const math::mat4 inside = place ? math::inverse(place->matrix) : math::mat4::identity();
+                    const float scale = math::length(math::transform_dir(inside, {1, 0, 0}));
+                    if (const float size = math::length(cross); size > 1e-8f)
+                    {
+                        const float side = math::dot(cross, math::transform_dir(inside, hit->normal)) < 0.0f ? -1.0f : 1.0f;
+                        const math::vec3 n = cross * (side / size), center = at[a] * w.x + at[b] * w.y + at[c] * w.z;
+                        areas.push_back({paintable,
+                                         {{center.x, center.y, center.z, probe.radius * scale},
+                                          {n.x, n.y, n.z, probe.height * scale}},
+                                         e});
+                    }
+                }
                 const math::vec2 at = uv[a] * w.x + uv[b] * w.y + uv[c] * w.z;
                 if (at.x < 0.0f)
                     return miss();
@@ -491,6 +689,7 @@ namespace fx
                 probe.result.hit = true;
             });
 
+        queue_areas(areas);
         if (queries.empty())
             return;
 
