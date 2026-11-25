@@ -744,8 +744,10 @@ void main()
         {
             if (fogRanges[i].z == 0.0)
                 continue;
-            float d = fogRanges[i].z > 1.5 ? dot(vWorldPos, fogDirs[i].xyz) : dot(viewPos, fogDirs[i].xyz);
-            color = mix(color, fogColors[i].rgb, smoothstep(fogRanges[i].x, fogRanges[i].y, d) * fogColors[i].a);
+            float d = fogRanges[i].z > 1.5 ? -dot(vWorldPos, fogDirs[i].xyz) : dot(viewPos, fogDirs[i].xyz);
+            float span = fogRanges[i].y - fogRanges[i].x;
+            float t = clamp((d - fogRanges[i].x) / (abs(span) < 1e-4 ? 1e-4 : span), 0.0, 1.0);
+            color = mix(color, fogColors[i].rgb, t * t * (3.0 - 2.0 * t) * fogColors[i].a);
         }
     }
 

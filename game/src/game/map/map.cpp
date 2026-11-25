@@ -174,7 +174,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     sl.ccOffset1 = {light.ccOffset1.x, light.ccOffset1.y, light.ccOffset1.z, light.ccSat1};
     sl.ccOffset2 = {light.ccOffset2.x, light.ccOffset2.y, light.ccOffset2.z, light.ccToyBrightness};
     sl.ccLevel2 = {light.ccLevel2.x, light.ccLevel2.y, light.ccLevel2.z, light.ccSat2};
-    sl.ccMul = {light.ccMul.x, light.ccMul.y, light.ccMul.z, light.ccToycam ? 1.0f : 0.0f};
+    sl.ccMul = {light.ccMul.x, light.ccMul.y, light.ccMul.z, light.ccToycam ? 0.0f : 0.0f};
 
     sl.sunSpecular = {light.sunSpecular.x, light.sunSpecular.y, light.sunSpecular.z, 0.0f};
     sl.sunBackside = raw(light.sunBackside, light.sunIntensity);
