@@ -61,6 +61,7 @@ namespace graphics
         math::vec4 ccOffset2{0.0f, 0.0f, 0.0f, 1.0f};
         math::vec4 ccLevel2{1.0f, 1.0f, 1.0f, 1.0f};
         math::vec4 ccMul{1.0f, 1.0f, 1.0f, 0.0f};
+        math::vec4 envParams{1.0f, 1.0f, 0.0f, 0.0f};
     };
 
     struct PostSettings

@@ -67,6 +67,7 @@ layout(std140) uniform Scene
     vec4 ccOffset2;
     vec4 ccLevel2;
     vec4 ccMul;
+    vec4 envParams;
 };
 
 uniform sampler2D uScene;

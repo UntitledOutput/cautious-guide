@@ -293,17 +293,20 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     skyT.position.y = mapScene.info["YoffsetVR"].as_float();
     auto skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
     scene::spawn_model(engine.world(), skyModelHandle, skyT);
-    if (!load_snapshot_cubemaps(engine))
-        for (const MapCubemap& c : mapScene.cubemaps())
-        {
-            auto probe = engine.world().create();
-            auto& p = engine.world().add<EnvProbe>(probe);
-            p.cube = r.create_cubemap(256);
-            p.position = c.position;
-            p.zNear = c.zNear;
-            p.zFar = c.zFar;
-            p.sampler = c.name == "DefaultInk" ? "envCubeInk" : "envCube";
-        }
+    const bool snapshot = load_snapshot_cubemaps(engine);
+    for (const MapCubemap& c : mapScene.cubemaps())
+    {
+        const bool inkCube = c.name == "DefaultInk";
+        if (inkCube && snapshot)
+            continue;
+        auto probe = engine.world().create();
+        auto& p = engine.world().add<EnvProbe>(probe);
+        p.cube = r.create_cubemap(256);
+        p.position = c.position;
+        p.zNear = c.zNear;
+        p.zFar = c.zFar;
+        p.sampler = inkCube ? "envCubeInk" : "envCube";
+    }
 
     engine.world().add<SunShadow>(engine.world().create());
     auto& fx = engine.world().add<SceneFx>(engine.world().create());

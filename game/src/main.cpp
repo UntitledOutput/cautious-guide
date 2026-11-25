@@ -42,6 +42,23 @@ static filesys::FilesystemConfiguration load_fs_config()
     return fs;
 }
 
+static void load_config(SplatGame& game)
+{
+    filesys::FilesystemConfiguration fs;
+    std::ifstream in("splat1.cfg");
+    std::string line;
+    while (std::getline(in, line))
+    {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        const std::string key = line.substr(0, eq);
+        const std::string value = line.substr(eq + 1);
+
+        game.config[key] = value;
+    }
+}
+
 #if defined(_MSC_VER) && !defined(NDEBUG)
 extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent();
 
@@ -62,6 +79,7 @@ int main(int argc, char* argv[])
     {
         Engine engine({.window = {.title = "Splat1"}, .filesystem = load_fs_config()});
         SplatGame game;
+        load_config(game);
         return engine.start(game);
     }
     catch (const std::exception& e)

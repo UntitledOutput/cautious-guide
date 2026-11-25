@@ -154,6 +154,7 @@ layout(std140) uniform Scene
     vec4 ccOffset2;
     vec4 ccLevel2;
     vec4 ccMul;
+    vec4 envParams;
 };
 
 uniform sampler2D _a0;
@@ -405,9 +406,11 @@ vec3 ink_normal(vec3 N, vec3 p, vec2 uv)
     vec3 dp1perp = cross(N, dp1);
     vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
-    T = normalize(T * invmax);
-    B = normalize(B * invmax);
+    float lt = dot(T, T), lb = dot(B, B);
+    if (lt < 1e-20 || lb < 1e-20)
+        return N;
+    T *= inversesqrt(lt);
+    B *= inversesqrt(lb);
 
     return normalize(N - INK_BUMP * (dhu * T + dhv * B));
 }
@@ -434,7 +437,20 @@ vec3 tonemap(vec3 c)
     return pow(f, vec3(2.2));
 }
 
-const float ENV_RANGE = 1024.0;
+
+const int envFlip = 0;
+
+vec3 env_dir(vec3 r)
+{
+    if (envFlip == 1) return vec3(r.x, r.y, -r.z);
+    if (envFlip == 2) return vec3(-r.x, r.y, r.z);
+    if (envFlip == 3) return vec3(r.x, -r.y, r.z);
+    if (envFlip == 4) return vec3(-r.x, -r.y, r.z);
+    if (envFlip == 5) return vec3(-r.x, r.y, -r.z);
+    if (envFlip == 6) return vec3(r.x, -r.y, -r.z);
+    if (envFlip == 7) return vec3(-r.x, -r.y, -r.z);
+    return r;
+}
 
 float sun_lut(float nl, float type, bool chara)
 {
@@ -466,12 +482,12 @@ vec3 irradiance(vec3 N, vec3 V, vec3 up, vec3 sky, vec3 ground, float shadow, bo
     }
     return result;
 }
+const float SNAPSHOT_SCALE = 0.25;
 
-vec3 decode_env(vec4 e)
+vec3 decode_env(vec4 e, float encoded)
 {
-    return e.rgb * ENV_RANGE * pow(e.a, 4.0);
+    return encoded > 0.5 ? e.rgb * SNAPSHOT_SCALE : e.rgb;
 }
-
 void main()
 {
     vec2 uv0 = vUV;
@@ -574,7 +590,8 @@ void main()
         vec4 colors[4] = vec4[4](paintColor0, paintColor1, paintColor2, paintColor3);
         vec3 inkColor = colors[int(p.y)].rgb;
 
-        N = normalize(mix(N, ink_normal(Ngeo, vWorldPos, vUV1), ink));
+        if (ink > 0.0)
+            N = normalize(mix(N, ink_normal(Ngeo, vWorldPos, vUV1), ink));
         albedo.rgb = mix(albedo.rgb, inkColor, ink);
         specColor = mix(specColor, vec3(1.0), ink);
         roughness = mix(roughness, CHARA_INK_ROUGHNESS, ink);
@@ -637,13 +654,13 @@ void main()
     if (envLevels > 1)
     {
         float lod = roughness * float(min(envLevels - 1, 6));
-        env = decode_env(textureLod(envCube, R, lod));
+        env = decode_env(textureLod(envCube, env_dir(R), lod+1), envParams.x);
         if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
-            env = mix(env, decode_env(textureLod(envCubeInk, R, lod)), ink);
+            env = mix(env, decode_env(textureLod(envCubeInk, env_dir(R), lod), envParams.y), ink);
     }
     if (chara && charaInk > 0.0 && envLevels > 1 && textureQueryLevels(envCubeInk) > 1)
-        env = mix(env, decode_env(textureLod(envCubeInk, R, roughness * float(min(envLevels - 1, 6)))), charaInk);
-    if (ink > 0.0)
+        env = mix(env, decode_env(textureLod(envCubeInk, env_dir(R), roughness * float(min(envLevels - 1, 6))), envParams.y), charaInk);
+    if (ink > 0.0 && textureQueryLevels(envCubeInk) <= 1)
         env += ink * ink_highlights(R, roughness);
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
     vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
@@ -754,6 +771,9 @@ void main()
         FragColor = vec4(dbg, albedo.a);
         return;
     }
+
+    if (any(isnan(color)) || any(isinf(color)))
+        color = vec3(0.0);
 
     FragColor = postParams.x != 0.0 ? vec4(color, albedo.a) : vec4(color_correct(tonemap(color)), albedo.a);
 }

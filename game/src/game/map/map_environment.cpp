@@ -46,6 +46,15 @@ graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name
     return graphics::invalid_handle;
 }
 
+static std::vector<byte> rotate_face(const std::vector<byte>& src)
+{
+    std::vector<byte> out(src.size());
+    const size_t n = src.size() / 4;
+    for (size_t i = 0; i < n; ++i)
+        std::memcpy(&out[(n - 1 - i) * 4], &src[i * 4], 4);
+    return out;
+}
+
 bool load_snapshot_cubemaps(Engine& engine)
 {
     auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
@@ -65,10 +74,15 @@ bool load_snapshot_cubemaps(Engine& engine)
         auto& r = engine.renderer();
         const auto upload = [&](u32 first)
         {
+            static constexpr u32 order[6] = {0, 1, 2, 3, 5, 4};
+            static constexpr bool flip[6] = {true, true, false, false, true, true};
             std::vector<std::vector<byte>> faces;
             for (const auto& level : levels)
                 for (u32 f = 0; f < 6; ++f)
-                    faces.push_back(level[first + f]);
+                {
+                    const auto& src = level[first + order[f]];
+                    faces.push_back(flip[f] ? rotate_face(src) : src);
+                }
             return r.create_cubemap(int(t.width), faces);
         };
         r.set_global_texture("envCube", upload(0));
@@ -176,14 +190,27 @@ void update_sun_shadows(Engine& engine, math::vec3 focus)
 void capture_env_probes(Engine& engine)
 {
     auto& r = engine.renderer();
+    bool linearEnv = false, linearInk = false;
     engine.world().view<EnvProbe>().each(
         [&](ecs::Entity, EnvProbe& p)
         {
-            if (p.captured)
-                return;
-            r.capture_cubemap(p.cube, p.position, p.zNear, p.zFar,
-                              [&] { scene::render_models(engine.world(), engine.models(), r); });
-            r.set_global_texture(p.sampler, p.cube);
-            p.captured = true;
+            if (!p.captured)
+            {
+                r.capture_cubemap(p.cube, p.position, p.zNear, p.zFar,
+                                  [&] { scene::render_models(engine.world(), engine.models(), r); });
+                r.set_global_texture(p.sampler, p.cube);
+                p.captured = true;
+            }
+            (p.sampler == "envCubeInk" ? linearInk : linearEnv) = true;
         });
+
+    graphics::SceneLighting l = r.scene_lighting();
+    const float x = linearEnv ? 0.0f : 1.0f;
+    const float y = linearInk ? 0.0f : 1.0f;
+    if (l.envParams.x != x || l.envParams.y != y)
+    {
+        l.envParams.x = x;
+        l.envParams.y = y;
+        r.set_scene_lighting(l);
+    }
 }

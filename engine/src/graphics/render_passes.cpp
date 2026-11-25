@@ -30,6 +30,15 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     dispatches.clear();
 
     const CameraData saved = camera_;
+    const auto bound = [&](const char* name)
+    {
+        auto it = globalTextures.find(name);
+        return it != globalTextures.end() ? it->second : invalid_handle;
+    };
+    const TextureHandle savedEnv = bound("envCube");
+    const TextureHandle savedInk = bound("envCubeInk");
+    set_global_texture("envCube", blackCube);
+    set_global_texture("envCubeInk", blackCube);
     const math::mat4 proj = math::perspective(math::radians(90.0f), 1.0f, zNear, zFar);
     const u32 src = textures[targets[cubeCaptureTarget].colors[0]].handle;
     cullOffscreen = true;
@@ -50,7 +59,17 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     }
     cullOffscreen = false;
 
+
     camera_ = saved;
+    const auto restore = [&](const char* name, TextureHandle h)
+    {
+        if (h == invalid_handle)
+            globalTextures.erase(name);
+        else
+            set_global_texture(name, h);
+    };
+    restore("envCube", savedEnv);
+    restore("envCubeInk", savedInk);
     drawCalls = std::move(pendingDraws);
     jointStaging = std::move(pendingJoints);
     dispatches = std::move(pendingDispatches);

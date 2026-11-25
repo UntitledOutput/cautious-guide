@@ -23,6 +23,8 @@ struct SplatGame : GameCtrl
     std::unique_ptr<fx::PaintMgr> paint;
     std::unique_ptr<fx::ParticleMgr> particles;
 
+    std::map<std::string, std::string> config;
+
 private:
     ecs::CommandBuffer commandBuffer;
     ShaderWatcher shaderWatcher;
