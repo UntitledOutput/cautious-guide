@@ -135,6 +135,7 @@ namespace graphics
     };
 
     TextureHandle create_texture(RenderMgr& r, const TextureData& t, bool generateMips = true);
+    MeshHandle create_mesh(RenderMgr& r, const MeshData& m);
     void compute_node_world(std::span<const NodeData> nodes, std::span<math::mat4> out);
 
     void submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,

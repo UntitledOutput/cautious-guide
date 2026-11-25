@@ -114,7 +114,8 @@ namespace fx
     }
 
     PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model, int textureSize,
-                                               const std::function<PaintFaces(u32 materialSlot)>& faces)
+                                               const std::function<PaintFaces(u32 materialSlot)>& faces,
+                                               std::span<const PaintPatch> patches)
     {
         const int size = textureSize > 0 ? textureSize : globalPaintTextureSize;
         PaintableObject p;
@@ -154,6 +155,18 @@ namespace fx
             renderer.submit_draw_call(dc);
         }
 
+        for (const PaintPatch& patch : patches)
+        {
+            if (!patch.mesh || patch.mesh->indices.empty())
+                continue;
+            p.patches.push_back(graphics::create_mesh(renderer, *patch.mesh));
+            renderer.submit_draw_call({.mesh = p.patches.back(),
+                                       .material = bakeMaterials[size_t(patch.faces)],
+                                       .model = math::mat4::identity(),
+                                       .order = 1,
+                                       .target = p.bakeTarget});
+        }
+
         return p;
     }
 
@@ -162,6 +175,9 @@ namespace fx
         renderer.destroy_render_target(p.bakeTarget);
         renderer.destroy_texture(p.paintTexture);
         renderer.destroy_texture(p.displayTexture);
+        for (graphics::MeshHandle patch : p.patches)
+            renderer.destroy_mesh(patch);
+        p.patches.clear();
         p.bakeTarget = graphics::invalid_handle;
         p.paintTexture = graphics::invalid_handle;
         p.displayTexture = graphics::invalid_handle;

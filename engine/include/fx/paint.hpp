@@ -47,6 +47,12 @@ namespace fx
         Ignored
     };
 
+    struct PaintPatch
+    {
+        const graphics::MeshData* mesh = nullptr;
+        PaintFaces faces = PaintFaces::Ignored;
+    };
+
     struct PaintSample
     {
         int team = -1;
@@ -89,6 +95,7 @@ namespace fx
         std::vector<Splat> pendingLocal;
         bool clearing = false;
         bool tallied = true;
+        std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
         int size = 0;
@@ -124,7 +131,8 @@ namespace fx
         PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders);
 
         PaintableObject create_paintable(const graphics::ModelAsset& model, int textureSize = 0,
-                                         const std::function<PaintFaces(u32 materialSlot)>& faces = {});
+                                         const std::function<PaintFaces(u32 materialSlot)>& faces = {},
+                                         std::span<const PaintPatch> patches = {});
 
         void set_stamps(std::span<const graphics::TextureData> stamps);
         int stamp_index(std::string_view name) const;
