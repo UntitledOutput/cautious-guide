@@ -308,6 +308,35 @@ TextureHandle RenderMgr::create_cubemap(int size)
     return TextureHandle(textures.size() - 1);
 }
 
+TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<byte>> faceLevels)
+{
+    const int levels = int(faceLevels.size() / 6);
+    u32 tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
+    glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA8, size, size);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (int level = 0; level < levels; ++level)
+    {
+        const int s = std::max(size >> level, 1);
+        for (int f = 0; f < 6; ++f)
+            glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, level, 0, 0, s, s, GL_RGBA, GL_UNSIGNED_BYTE,
+                            faceLevels[size_t(level) * 6 + f].data());
+    }
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, levels - 1);
+    for (GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, wrap, GL_CLAMP_TO_EDGE);
+
+    GpuTexture t(tex);
+    t.format = GL_RGBA8;
+    t.target = GL_TEXTURE_CUBE_MAP;
+    t.size = size;
+    textures.push_back(std::move(t));
+    return TextureHandle(textures.size() - 1);
+}
+
 void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
 {
     globalTextures[std::string(sampler)] = texture;

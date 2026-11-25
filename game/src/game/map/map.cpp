@@ -148,12 +148,12 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     graphics::SceneLighting sl;
     sl.sunDirection = {-light.sunDirection.x, -light.sunDirection.y, -light.sunDirection.z, 0.0f};
     sl.sunColor = raw(light.sunColor, light.sunIntensity);
-    sl.skyColor = linear(light.skyColor, light.hemisphereIntensity);
-    sl.groundColor = linear(light.groundColor, light.hemisphereIntensity);
-    sl.fogColor = linear(light.fogColor, 1.0f);
+    sl.skyColor = raw(light.skyColor, light.hemisphereIntensity);
+    sl.groundColor = raw(light.groundColor, light.hemisphereIntensity);
+    sl.fogColor = raw(light.fogColor, 1.0f);
     sl.fogColor.w = light.fogColor.w;
     sl.fogParams = {light.fogStart, light.fogEnd, 0.0f, 0.0f};
-    sl.fog2Color = linear(light.fog2Color, 1.0f);
+    sl.fog2Color = raw(light.fog2Color, 1.0f);
     sl.fog2Color.w = light.fog2Color.w;
     sl.fog2Params = {light.fog2Start, light.fog2End, 0.0f, 0.0f};
 
@@ -178,7 +178,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
 
     sl.sunSpecular = {light.sunSpecular.x, light.sunSpecular.y, light.sunSpecular.z, 0.0f};
     sl.sunBackside = raw(light.sunBackside, light.sunIntensity);
-    sl.ambientColor = linear(light.ambientColor, light.ambientIntensity);
+    sl.ambientColor = raw(light.ambientColor, light.ambientIntensity);
     if (light.hasShadowDirection)
         sl.shadowLightDir = {light.shadowToLight.x, light.shadowToLight.y, light.shadowToLight.z, 1.0f};
 
@@ -190,7 +190,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
             continue;
         }
         const MapLighting::Fog& f = light.fogs[i];
-        sl.fogColors[i] = linear(f.color, 1.0f);
+        sl.fogColors[i] = raw(f.color, 1.0f);
         sl.fogColors[i].w = f.color.w;
         sl.fogRanges[i] = {f.start, f.end, f.world ? 2.0f : 1.0f, 0.0f};
         sl.fogDirs[i] = {f.direction.x, f.direction.y, f.direction.z, 0.0f};
@@ -293,17 +293,17 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     skyT.position.y = mapScene.info["YoffsetVR"].as_float();
     auto skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
     scene::spawn_model(engine.world(), skyModelHandle, skyT);
-
-    for (const MapCubemap& c : mapScene.cubemaps())
-    {
-        auto probe = engine.world().create();
-        auto& p = engine.world().add<EnvProbe>(probe);
-        p.cube = r.create_cubemap(256);
-        p.position = c.position;
-        p.zNear = c.zNear;
-        p.zFar = c.zFar;
-        p.sampler = c.name == "DefaultInk" ? "envCubeInk" : "envCube";
-    }
+    if (!load_snapshot_cubemaps(engine))
+        for (const MapCubemap& c : mapScene.cubemaps())
+        {
+            auto probe = engine.world().create();
+            auto& p = engine.world().add<EnvProbe>(probe);
+            p.cube = r.create_cubemap(256);
+            p.position = c.position;
+            p.zNear = c.zNear;
+            p.zFar = c.zFar;
+            p.sampler = c.name == "DefaultInk" ? "envCubeInk" : "envCube";
+        }
 
     engine.world().add<SunShadow>(engine.world().create());
     auto& fx = engine.world().add<SceneFx>(engine.world().create());

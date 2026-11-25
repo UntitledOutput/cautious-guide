@@ -94,6 +94,8 @@ layout(std140) uniform Material
     vec4 eye_color;
     vec3 two_color_complement_color;
     float two_color_complement_paint_intensity;
+    int enable_specular_mask_rougness;
+    int enable_roughness_specular_mask_inv;
 };
 
 layout(std140) uniform Scene
@@ -175,7 +177,7 @@ uniform sampler2D ccCurve;
 uniform sampler2D lmapLut;
 
 const float EXPOSURE = 1.0;
-const float NORMAL_Y_SIGN = 1.0;
+const float NORMAL_Y_SIGN = -1.0;
 const float TRANSMIT_SCALE = 0.3;
 const float ALPHA_CUTOFF = 0.5;
 const float INK_THRESHOLD = 0.5;
@@ -531,9 +533,13 @@ void main()
     if (chara)
         N = normalize(mix(N, Ngeo, CHARA_INK_FLATTEN * charaInk));
 
-    float specMask = enable_specular_mask != 0 ? texture(_s0, uv0).r : 1.0;
+    vec4 spm = enable_specular_mask != 0 ? texture(_s0, uv0) : vec4(1.0);
+    vec3 specMask = spm.rgb;
     vec3 specColor = enable_specular != 0 ? specular_color * specular_intensity * specMask : vec3(0.0);
-    float roughness = clamp(specular_roughness, 0.04, 1.0);
+    float roughness = specular_roughness;
+    if (enable_specular_mask != 0 && enable_specular_mask_rougness != 0)
+        roughness += enable_roughness_specular_mask_inv != 0 ? 1.0 - spm.a : spm.a;
+    roughness = clamp(roughness, 0.04, 1.0);
     float f0 = mix(0.5, 0.04, clamp(specular_fresnel_i, 0.0, 1.0));
     bool glass = enable_color_buffer != 0 && color_buffer_as_albedo != 0;
     if (glass)
@@ -627,13 +633,13 @@ void main()
     int envLevels = textureQueryLevels(envCube);
     if (envLevels > 1)
     {
-        float lod = roughness * float(envLevels - 1);
-        env = textureLod(envCube, R, lod).rgb;
+        float lod = roughness * float(min(envLevels - 1, 6));
+        env = decode_env(textureLod(envCube, R, lod));
         if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
-            env = mix(env, textureLod(envCubeInk, R, lod).rgb, ink);
+            env = mix(env, decode_env(textureLod(envCubeInk, R, lod)), ink);
     }
     if (chara && charaInk > 0.0 && envLevels > 1 && textureQueryLevels(envCubeInk) > 1)
-        env = mix(env, textureLod(envCubeInk, R, roughness * float(envLevels - 1)).rgb, charaInk);
+        env = mix(env, decode_env(textureLod(envCubeInk, R, roughness * float(min(envLevels - 1, 6)))), charaInk);
     if (ink > 0.0)
         env += ink * ink_highlights(R, roughness);
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
@@ -641,16 +647,18 @@ void main()
     if (chara)
     {
         float rim = clamp(1.0 - NdotV, 0.0, 1.0);
-        float fres = mix(specular_intensity * specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
+        float fres = mix(pow(rim, max(light_fresnel_power, 0.01)),
                          CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), charaInk);
-        envSpec = env * specColor * fres * clamp(1.0 - roughness, 0.0, 1.0) * (1.0 - charaHemiDir.w * charaShadow);
+        envSpec = env * specColor * fres * (gambit_enable_conservation_spec_energy != 0 ? clamp(1.0 - roughness, 0.0, 1.0) : 1.0) * (1.0 - charaHemiDir.w * charaShadow);
     }
     if (!chara)
     {
         float rim = clamp(1.0 - NdotV, 0.0, 1.0);
-        float fres = mix(specular_intensity * specular_fresnel_i * pow(rim, max(light_fresnel_power, 0.01)),
+        float fres = mix(pow(rim, max(light_fresnel_power, 0.01)),
                          CHARA_INK_FRESNEL_SCALE * pow(rim, CHARA_INK_FRESNEL_POWER), ink);
-        envSpec = env * specColor * fres * (1.0 - charaHemiDir.w * stageShadow);
+        envSpec = env * (specColor * mix(1.0, 1.0 / max(specular_intensity, 1e-4), ink)) * fres
+                * (gambit_enable_conservation_spec_energy != 0 ? clamp(1.0 - roughness, 0.0, 1.0) : 1.0)
+                * (1.0 - charaHemiDir.w * stageShadow);
     }
 
     vec3 lightFres = vec3(0.0);
@@ -667,11 +675,11 @@ void main()
              * mix(vec3(1.0), edgeTint, edge_light_rim_i);
     }
     vec3 transmit = vec3(0.0);
-    if (enable_opa_trans != 0 && (!chara || gambit_enable_team_color_transmit != 0))
+    if (enable_opa_trans != 0)
     {
         float t = (enable_opa_trans_tex != 0 && tex_idx_transmit >= 0) ? sample_g(tex_idx_transmit, uv0).r : 1.0;
         vec3 tc = gambit_enable_team_color_transmit != 0 ? offset_team_color(team_color) : transmit_color;
-        float sh = mix(1.0, lightShadow, transmit_shadow_intensity);
+        float sh = mix(1.0, chara ? 1.0 - charaShadow : lightShadow, transmit_shadow_intensity);
         float back = pow(clamp(dot(V, -L), 0.0, 1.0), 4.0) * sh;
         float rim = enable_opa_trans_edge_eff != 0 ? pow(1.0 - NdotV, transmit_edge_power) * transmit_edge_intensity : 0.0;
         vec3 lightIn = sunColor.rgb * back + (ambient + sunColor.rgb * NdotLc * sh) * rim;

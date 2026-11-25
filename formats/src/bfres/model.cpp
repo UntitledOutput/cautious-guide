@@ -342,6 +342,7 @@ graphics::ModelData parse_model(bfrs::FMDL& mdl, BfresModel& model)
 
         mesh.colors = read_attribute<math::vec4>(vb, "_c0");
         mesh.material = shape.materialIndex;
+        mesh.visNode = int(shape.boneIndex);
 
         const u32 meshIndex = u32(data.meshes.size());
 

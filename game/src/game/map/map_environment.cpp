@@ -9,6 +9,7 @@
 #include "game/map/map_scene.hpp"
 #include "graphics/model.hpp"
 #include "map_internal.hpp"
+#include "formats/gx2.hpp"
 #include "scene/hierarchy.hpp"
 #include "scene/render_system.hpp"
 #include "scene/transform.hpp"
@@ -43,6 +44,39 @@ graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name
         return engine.renderer().create_texture({int(t.width), int(t.height), t.mips[0], fmt, false});
     }
     return graphics::invalid_handle;
+}
+
+bool load_snapshot_cubemaps(Engine& engine)
+{
+    auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
+    const SarcFile* cmn = pack ? pack->find("Env/Cmn.szs") : nullptr;
+    const SarcFile* genvb = cmn ? cmn->get_archive()->find("Gambit.genvb") : nullptr;
+    const SarcFile* res = genvb ? genvb->get_archive()->find("collect.genvres") : nullptr;
+    if (!res)
+        return false;
+
+    for (const auto& t : res->get_bfres()->textures)
+    {
+        if (t.name != "snapshotcubemap" || t.depth < 6)
+            continue;
+        const gx2::Surface s{t.width, t.height, u32(t.format), u32(t.tileMode), t.swizzle, t.pitch};
+        const auto levels = gx2::decode_array_rgba8(s, t.depth, t.mipmapCount, t.data, t.mipData, t.mipOffsets);
+
+        auto& r = engine.renderer();
+        const auto upload = [&](u32 first)
+        {
+            std::vector<std::vector<byte>> faces;
+            for (const auto& level : levels)
+                for (u32 f = 0; f < 6; ++f)
+                    faces.push_back(level[first + f]);
+            return r.create_cubemap(int(t.width), faces);
+        };
+        r.set_global_texture("envCube", upload(0));
+        if (t.depth >= 12)
+            r.set_global_texture("envCubeInk", upload(6));
+        return true;
+    }
+    return false;
 }
 
 void update_scene_fx(Engine& engine, math::vec3 focus)

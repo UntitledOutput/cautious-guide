@@ -56,8 +56,6 @@ struct Player
     float aimPitchBias = 0.f;
     std::vector<std::pair<std::string, float>> aimBones = {{"spine1", 0.5f}, {"spine2", 0.3f}, {"neck", 0.2f}};
 
-    math::vec4 eyeColor{1.0f, 0.2f, 0.0f, 1.0f};
-
     ecs::Entity wallProbe = ecs::null_entity;
     bool climbing = false;
     math::vec3 wallNormal{};
@@ -119,6 +117,10 @@ struct Player
     std::vector<ecs::Entity> outfit;
     ecs::Entity squid = ecs::null_entity;
     HairPhysics hair;
+
+    float blinkTimer = 3.0f;
+    int skinIndex;
+    int eyeIndex;
 };
 
 void apply_player_hair(Engine& engine, float dt);

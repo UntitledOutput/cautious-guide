@@ -37,6 +37,7 @@ void setup_squid_animator(Engine& engine, ecs::Entity model)
         body.transitions.push_back(std::move(t));
     }
     animator.layers = {std::move(body)};
+    w.add<MaterialAnimator>(model);
 }
 
 void setup_player_animator(Engine& engine, ecs::Entity model, const std::string& weaponClass)
@@ -89,6 +90,7 @@ void setup_player_animator(Engine& engine, ecs::Entity model, const std::string&
     };
 
     animator.layers = {std::move(body), std::move(throwLayer)};
+    w.add<MaterialAnimator>(model);
 }
 
 void trigger_animation(ecs::World& w, ecs::Entity model, u32 layer, std::string trigger)

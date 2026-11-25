@@ -650,10 +650,9 @@ MapLighting MapScene::lighting() const
             out.aeScale = {ae->get_float("VertexScaleX", 1.0f), ae->get_float("VertexScaleY", 1.0f)};
         }
 
-    const aamp::File* ccr = env.get("baglccrex");
-    out.ccFromCcrex = ccr != nullptr;
+    const aamp::File* ccr = env.get("baglccr");
     if (!ccr)
-        ccr = env.get("baglccr");
+        ccr = env.get("baglccrex");
     if (ccr)
     {
         if (const aamp::Object* cc = ccr->root.object("color_correction"))

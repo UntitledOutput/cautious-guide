@@ -232,7 +232,20 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             auto request = [&](const std::string& clip)
             { trigger_animation(engine.world(), p.model, PlayerAnim::Body, clip); };
             auto* animator = engine.world().try_get<Animator>(p.model);
+            auto* ma = engine.world().try_get<MaterialAnimator>(p.model);
+            auto* sma = engine.world().try_get<MaterialAnimator>(p.model);
 
+            p.blinkTimer -= deltaTime;
+            if (p.blinkTimer <= 0.0f)
+            {
+                ma->play("Blink");
+                sma->play("Sqd_Blink");
+                p.blinkTimer = 2.0f + float(std::rand() % 300) / 100.0f;
+            }
+
+
+            ma->hold_frame("Color_Skin", float(p.skinIndex));
+            ma->hold_frame("Color_Eye", float(p.eyeIndex));
             if (swimHeld != p.swimming)
             {
                 p.swimming = swimHeld;
@@ -264,6 +277,7 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
                     }
                 }
             }
+
 
             if (auto* sa = engine.world().try_get<Animator>(p.squid); sa && p.squidShown)
             {

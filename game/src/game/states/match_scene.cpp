@@ -89,6 +89,7 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     free_cam(engine, delta);
     update_player(engine, dynamic_cast<SplatGame&>(game), delta);
     animation::run_animators(engine.world(), engine.models(), delta);
+    animation::run_material_anims(engine.world(), engine.models(), engine.renderer(), delta);
     apply_player_aim(engine, delta);
     apply_player_hair(engine, delta);
     animation::follow_poses(engine.world(), engine.models());

@@ -391,4 +391,65 @@ namespace gx2
             }
         return out;
     }
+
+        std::vector<std::vector<std::vector<byte>>> decode_array_rgba8(const Surface& s, u32 depth, u32 mipCount,
+                                                                   std::span<const byte> image,
+                                                                   std::span<const byte> mipData,
+                                                                   std::span<const u32> mipOffsets)
+    {
+        const bool bc = is_block_compressed(s.format);
+        const u32 bpp = bits_per_element(s.format);
+        const u32 bytesPerElem = bpp / 8;
+        const u32 pipeSwizzle = (s.swizzle >> 8) & 1;
+        const u32 bankSwizzle = (s.swizzle >> 9) & 3;
+
+        std::vector<std::vector<std::vector<byte>>> levels;
+        for (u32 level = 0; level < std::max(mipCount, 1u); ++level)
+        {
+            const u32 w = std::max(s.width >> level, 1u);
+            const u32 h = std::max(s.height >> level, 1u);
+            const u32 ew = bc ? (w + 3) / 4 : w;
+            const u32 eh = bc ? (h + 3) / 4 : h;
+
+            u32 tileMode = s.tileMode;
+            if (tileMode >= 4 && (ew < 32 || eh < 16))
+                tileMode = 2;
+            const bool macro = tileMode >= 4;
+            const u32 pitch = level == 0 ? s.pitch : macro ? (ew + 31) & ~31u : (ew + 7) & ~7u;
+            const u32 paddedHeight = macro ? (eh + 31) & ~31u : (eh + 7) & ~7u;
+
+            std::span<const byte> src = image;
+            if (level > 0)
+            {
+                const size_t off = level == 1 ? 0 : mipOffsets[level - 1];
+                if (off >= mipData.size())
+                    break;
+                src = mipData.subspan(off);
+            }
+
+            std::vector<std::vector<byte>> slices;
+            for (u32 slice = 0; slice < depth; ++slice)
+            {
+                std::vector<byte> linear(size_t(ew) * eh * bytesPerElem);
+                for (u32 y = 0; y < eh; ++y)
+                    for (u32 x = 0; x < ew; ++x)
+                    {
+                        u32 a;
+                        if (tileMode <= 1)
+                            a = ((slice * paddedHeight + y) * pitch + x) * bytesPerElem;
+                        else if (!macro)
+                            a = addr_micro_tiled(x, y, slice, bpp, pitch, paddedHeight, tileMode);
+                        else
+                            a = addr_macro_tiled(x, y, slice, bpp, pitch, paddedHeight, tileMode, pipeSwizzle,
+                                                 bankSwizzle);
+                        if (size_t(a) + bytesPerElem > src.size())
+                            throw std::runtime_error("gx2: array address past end of data");
+                        std::memcpy(linear.data() + (size_t(y) * ew + x) * bytesPerElem, src.data() + a, bytesPerElem);
+                    }
+                slices.push_back(decode_rgba8(s.format, w, h, linear));
+            }
+            levels.push_back(std::move(slices));
+        }
+        return levels;
+    }
 }

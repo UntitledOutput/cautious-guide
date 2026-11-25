@@ -18,6 +18,7 @@ struct Pose
 {
     std::vector<NodeTRS> local;
     std::vector<math::mat4> nodeWorld;
+    std::vector<u8> nodeVisible;
 };
 
 struct PoseFollower

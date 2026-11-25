@@ -63,8 +63,10 @@ bfrs::FSKA::FSKAAnimCurve load_anim_curve(filesys::ByteReader& r)
 
     curve.startFrame = r.read<float>();
     curve.endFrame = r.read<float>();
-    curve.scale = r.read<float>();
-    curve.offset = r.read<float>();
+    const u32 scaleBits = r.read<u32>();
+    const u32 offsetBits = r.read<u32>();
+    curve.scale = std::bit_cast<float>(scaleBits);
+    curve.offset = std::bit_cast<float>(offsetBits);
     curve.delta = r.read<float>();
 
     auto framesOffset = r.read_rel_offset();
@@ -88,6 +90,17 @@ bfrs::FSKA::FSKAAnimCurve load_anim_curve(filesys::ByteReader& r)
             default:
                 throw std::runtime_error("fska: unknown frame type");
         }
+    }
+
+    if (curve.curveType == bfrs::FSKA::CurveType::StepBool || curve.curveType == bfrs::FSKA::CurveType::BakedBool)
+    {
+        r.seek(keysOffset);
+        std::vector<u32> words((size_t(keyCount) + 31) / 32);
+        for (u32& w : words)
+            w = r.read<u32>();
+        for (u16 k = 0; k < keyCount; ++k)
+            curve.keys.push_back(float((words[k / 32] >> (k % 32)) & 1u));
+        return curve;
     }
 
     u32 elementsPerKey = 1;
@@ -119,11 +132,18 @@ bfrs::FSKA::FSKAAnimCurve load_anim_curve(filesys::ByteReader& r)
         }
     }
 
+    const bool intCurve =
+        curve.curveType == bfrs::FSKA::CurveType::StepInt || curve.curveType == bfrs::FSKA::CurveType::BakedInt;
     for (size_t k = 0; k < curve.keys.size(); ++k)
     {
-        curve.keys[k] *= curve.scale;
-        if (k % elementsPerKey == 0)
-            curve.keys[k] += curve.offset;
+        if (intCurve)
+            curve.keys[k] += float(int32_t(offsetBits));
+        else
+        {
+            curve.keys[k] *= curve.scale;
+            if (k % elementsPerKey == 0)
+                curve.keys[k] += curve.offset;
+        }
     }
 
     return curve;
@@ -379,3 +399,176 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
 bool BfresFile::FSKA::loops() const { return flags & 0x4; }
 
 bool BfresFile::FSKA::eulerRotation() const { return (flags & 0x7000) == 0x1000; }
+
+BfresFile::FSHU load_shader_param_animation(filesys::ByteReader& r)
+{
+    bfrs::FSHU anim{};
+    if (!r.magic("FSHU"))
+        throw std::runtime_error("not fshu");
+    anim.name = r.read_string_offset();
+    r.read_string_offset();
+    anim.flags = r.read<u32>();
+    anim.frameCount = r.read<u32>();
+    const u16 matCount = r.read<u16>();
+    r.read<u16>();
+    r.read<u32>();
+    r.read<u32>();
+    r.read<u32>();
+    r.read_rel_offset();
+    r.read_rel_offset();
+    const size_t matArray = r.read_rel_offset();
+
+    for (u16 m = 0; m < matCount; ++m)
+    {
+        r.seek(matArray + size_t(m) * 32);
+        bfrs::FSHU::MatAnim mat{};
+        const u16 paramCount = r.read<u16>();
+        const u16 curveCount = r.read<u16>();
+        const u16 constantCount = r.read<u16>();
+        r.read<u16>();
+        r.read<u32>();
+        r.read<u32>();
+        mat.name = r.read_string_offset();
+        const size_t infos = r.read_rel_offset();
+        const size_t curves = r.read_rel_offset();
+        const size_t constants = r.read_rel_offset();
+
+        for (u16 i = 0; i < paramCount; ++i)
+        {
+            r.seek(infos + size_t(i) * 16);
+            bfrs::FSHU::ParamInfo p{};
+            p.beginCurve = r.read<u16>();
+            p.floatCurves = r.read<u16>();
+            p.intCurves = r.read<u16>();
+            p.beginConstant = r.read<u16>();
+            p.constantCount = r.read<u16>();
+            r.read<u16>();
+            p.name = r.read_string_offset();
+            mat.params.push_back(std::move(p));
+        }
+        for (u16 i = 0; i < curveCount; ++i)
+        {
+            r.seek(curves + size_t(i) * 36);
+            mat.curves.push_back(load_anim_curve(r));
+        }
+        if (constants)
+            for (u16 i = 0; i < constantCount; ++i)
+            {
+                r.seek(constants + size_t(i) * 8);
+                bfrs::FSHU::Constant c{};
+                c.target = r.read<u32>();
+                c.value = r.read<float>();
+                mat.constants.push_back(c);
+            }
+        anim.materials.push_back(std::move(mat));
+    }
+    return anim;
+}
+
+BfresFile::FTXP load_texture_pattern_animation(filesys::ByteReader& r)
+{
+    bfrs::FTXP anim{};
+    if (!r.magic("FTXP"))
+        throw std::runtime_error("not ftxp");
+    anim.name = r.read_string_offset();
+    r.read_string_offset();
+    anim.flags = r.read<u16>();
+    r.read<u16>();
+    anim.frameCount = r.read<u32>();
+    r.read<u16>();
+    const u16 matCount = r.read<u16>();
+    r.read<u32>();
+    r.read<u32>();
+    r.read<u32>();
+    r.read_rel_offset();
+    r.read_rel_offset();
+    const size_t matArray = r.read_rel_offset();
+    const size_t texRefs = r.read_rel_offset();
+
+    for (const auto& node : load_dictionary_at(r, texRefs).nodes)
+        anim.textures.push_back(node.name);
+
+    for (u16 m = 0; m < matCount; ++m)
+    {
+        r.seek(matArray + size_t(m) * 28);
+        bfrs::FTXP::MatAnim mat{};
+        const u16 patternCount = r.read<u16>();
+        const u16 curveCount = r.read<u16>();
+        r.read<u32>();
+        r.read<u32>();
+        mat.name = r.read_string_offset();
+        const size_t infos = r.read_rel_offset();
+        const size_t curves = r.read_rel_offset();
+        const size_t base = r.read_rel_offset();
+
+        for (u16 i = 0; i < patternCount; ++i)
+        {
+            r.seek(infos + size_t(i) * 8);
+            bfrs::FTXP::PatternInfo p{};
+            p.curveIndex = int(int8_t(r.read<byte>()));
+            r.read<byte>();
+            r.read<u16>();
+            p.sampler = r.read_string_offset();
+            mat.patterns.push_back(std::move(p));
+        }
+        for (u16 i = 0; i < curveCount; ++i)
+        {
+            r.seek(curves + size_t(i) * 36);
+            mat.curves.push_back(load_anim_curve(r));
+        }
+        if (base)
+            for (u16 i = 0; i < patternCount; ++i)
+            {
+                r.seek(base + size_t(i) * 2);
+                mat.baseIndices.push_back(r.read<u16>());
+            }
+        anim.materials.push_back(std::move(mat));
+    }
+    return anim;
+}
+
+BfresFile::FVIS load_visibility_animation(filesys::ByteReader& r)
+{
+    bfrs::FVIS anim{};
+    if (!r.magic("FVIS"))
+        throw std::runtime_error("not fvis");
+    anim.name = r.read_string_offset();
+    r.read_string_offset();
+    anim.flags = r.read<u16>();
+    r.read<u16>();
+    anim.frameCount = r.read<u32>();
+    const u16 count = r.read<u16>();
+    const u16 curveCount = r.read<u16>();
+    r.read<u32>();
+    r.read_rel_offset();
+    r.read_rel_offset();
+    const size_t names = r.read_rel_offset();
+    const size_t curves = r.read_rel_offset();
+    const size_t base = r.read_rel_offset();
+
+    for (u16 i = 0; i < count; ++i)
+    {
+        r.seek(names + size_t(i) * 4);
+        anim.names.push_back(r.read_string_offset());
+    }
+    for (u16 i = 0; i < curveCount; ++i)
+    {
+        r.seek(curves + size_t(i) * 36);
+        anim.curves.push_back(load_anim_curve(r));
+    }
+    anim.base.assign(count, true);
+    if (base)
+    {
+        u32 word = 0;
+        for (u16 i = 0; i < count; ++i)
+        {
+            if (i % 32 == 0)
+            {
+                r.seek(base + size_t(i / 32) * 4);
+                word = r.read<u32>();
+            }
+            anim.base[i] = ((word >> (i % 32)) & 1u) != 0;
+        }
+    }
+    return anim;
+}

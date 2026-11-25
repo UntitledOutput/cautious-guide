@@ -398,6 +398,9 @@ struct BfresFile
         u32 pitch;
 
         std::span<const byte> data;
+        std::span<const byte> mipData;
+        std::array<u32, 13> mipOffsets{};
+        u32 compSel = 0x00010203;
     };
 
     enum class SkeletalAnimFlags : u32
@@ -493,10 +496,84 @@ struct BfresFile
         bool eulerRotation() const;
     };
 
+        struct FSHU
+    {
+        struct ParamInfo
+        {
+            std::string name;
+            u16 beginCurve = 0;
+            u16 floatCurves = 0;
+            u16 intCurves = 0;
+            u16 beginConstant = 0;
+            u16 constantCount = 0;
+        };
+
+        struct Constant
+        {
+            u32 target = 0;
+            float value = 0.0f;
+        };
+
+        struct MatAnim
+        {
+            std::string name;
+            std::vector<ParamInfo> params;
+            std::vector<FSKA::FSKAAnimCurve> curves;
+            std::vector<Constant> constants;
+        };
+
+        std::string name;
+        u32 flags = 0;
+        u32 frameCount = 0;
+        std::vector<MatAnim> materials;
+
+        bool loops() const { return (flags & 4) != 0; }
+    };
+
+    struct FTXP
+    {
+        struct PatternInfo
+        {
+            int curveIndex = -1;
+            std::string sampler;
+        };
+
+        struct MatAnim
+        {
+            std::string name;
+            std::vector<PatternInfo> patterns;
+            std::vector<FSKA::FSKAAnimCurve> curves;
+            std::vector<u16> baseIndices;
+        };
+
+        std::string name;
+        u32 flags = 0;
+        u32 frameCount = 0;
+        std::vector<std::string> textures;
+        std::vector<MatAnim> materials;
+
+        bool loops() const { return (flags & 4) != 0; }
+    };
+
+    struct FVIS
+    {
+        std::string name;
+        u32 flags = 0;
+        u32 frameCount = 0;
+        std::vector<std::string> names;
+        std::vector<bool> base;
+        std::vector<FSKA::FSKAAnimCurve> curves;
+
+        bool loops() const { return (flags & 4) != 0; }
+    };
+
     std::vector<FMDL> models;
     std::vector<FTEX> textures;
     std::vector<FSKA> skeletalAnims;
-    ;
+    std::vector<FSHU> shaderParamAnims;
+    std::vector<FSHU> texSrtAnims;
+    std::vector<FTXP> texPatternAnims;
+    std::vector<FVIS> boneVisibilityAnims;
 
     BfresModel parse(BfresFile* baseFile = nullptr);
 };

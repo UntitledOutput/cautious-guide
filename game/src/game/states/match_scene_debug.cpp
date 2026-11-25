@@ -33,6 +33,7 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
     auto& w = engine.world();
     const auto camEntity = w.view<PlayerCamera>().first();
     const auto* pc = w.try_get<PlayerCamera>(camEntity);
+    auto* player = w.try_get<Player>(pc ? pc->player : ecs::null_entity);
 
     ImGui::Begin("value tweaking");
 
@@ -41,19 +42,21 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
     if (const u32 tex = engine.renderer().native_texture(u32(debugImage)))
         ImGui::Image(ImTextureRef(ImTextureID(tex)), ImVec2(100, 100));
 
-    if (auto* player = w.try_get<Player>(pc ? pc->player : ecs::null_entity))
-    {
-        ImGui::DragFloat("run speed", &player->runSpeed);
-        ImGui::DragFloat("jump", &player->jumpSpeed);
-        ImGui::DragFloat("grav", &player->gravity);
-    }
-
     if (auto* fc = w.try_get<FreeCam>(camEntity))
     {
         ImGui::Checkbox("follow cemu", &fc->followCemu);
         ImGui::SameLine();
         ImGui::TextUnformatted(fc->followCemu ? (fc->cemuConnected ? "connected" : "waiting for cemu") : "");
         ImGui::Checkbox("move player to cemu", &fc->mirrorPlayer);
+    }
+
+    if  (player && ImGui::CollapsingHeader("player"))
+    {
+        ImGui::DragFloat("run speed", &player->runSpeed);
+        ImGui::DragFloat("jump", &player->jumpSpeed);
+        ImGui::DragFloat("grav", &player->gravity);
+        ImGui::DragInt("skin index", &player->skinIndex, 0.1f, 0.0f, 7.0f);
+        ImGui::DragInt("eye index", &player->eyeIndex, 0.1f, 0.0f, 7.0f);
     }
 
     if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))

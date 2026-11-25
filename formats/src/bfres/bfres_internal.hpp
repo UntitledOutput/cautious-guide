@@ -32,6 +32,9 @@ bfrs::FSKA::FSKAAnimCurve load_anim_curve(filesys::ByteReader& r);
 BfresFile::FSKA load_skeletal_animation(filesys::ByteReader& r);
 graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const bfrs::FSKL& skeleton,
                                                  const std::unordered_map<std::string_view, u32>& boneLookup);
+BfresFile::FSHU load_shader_param_animation(filesys::ByteReader& r);
+BfresFile::FTXP load_texture_pattern_animation(filesys::ByteReader& r);
+BfresFile::FVIS load_visibility_animation(filesys::ByteReader& r);
 
 template <typename T>
 T convert_attribute(const math::vec4& v);

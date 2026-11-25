@@ -229,6 +229,9 @@ ModelAsset ModelCache::upload(const ModelData& data)
     for (const MaterialData& m : data.materials)
         asset.materials.push_back(resolver(m, textures));
 
+    for (size_t i = 0; i < data.textures.size(); ++i)
+        asset.textureByName.emplace(data.textures[i].name, textures[i]);
+
     std::vector<MeshHandle> meshes;
     meshes.reserve(data.meshes.size());
     for (const MeshData& m : data.meshes)
@@ -238,7 +241,8 @@ ModelAsset ModelCache::upload(const ModelData& data)
 
     for (u32 ni = 0; ni < data.nodes.size(); ++ni)
         for (u32 mi : data.nodes[ni].meshes)
-            asset.parts.push_back({meshes[mi], data.meshes[mi].material, ni, data.nodes[ni].skin});
+            asset.parts.push_back(
+                {meshes[mi], data.meshes[mi].material, ni, data.nodes[ni].skin, data.meshes[mi].visNode});
 
     for (const SkinData& s : data.skins)
     {
@@ -258,6 +262,9 @@ ModelAsset ModelCache::upload(const ModelData& data)
 
     asset.nodes = data.nodes;
     asset.animations = data.animations;
+    asset.materialData = data.materials;
+    asset.materialAnims = data.materialAnims;
+    asset.visibilityAnims = data.visibilityAnims;
     asset.skins = data.skins;
     asset.restWorld.resize(asset.nodes.size());
     compute_node_world(asset.nodes, asset.restWorld);
@@ -279,12 +286,15 @@ void graphics::compute_node_world(std::span<const NodeData> nodes, std::span<mat
 
 void graphics::submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,
                             std::span<const MaterialHandle> overrides, std::span<const math::mat4> pose,
-                            bool castShadow)
+                            bool castShadow, std::span<const u8> nodeVisible)
 {
     const std::span<const math::mat4> nodes = pose.empty() ? std::span<const math::mat4>(model.restWorld) : pose;
 
     for (const auto& part : model.parts)
     {
+        if (part.visNode >= 0 && size_t(part.visNode) < nodeVisible.size() && !nodeVisible[size_t(part.visNode)])
+            continue;
+
         MaterialHandle mat = model.materials[part.materialSlot];
         if (part.materialSlot < overrides.size() && overrides[part.materialSlot] != invalid_material)
             mat = overrides[part.materialSlot];
