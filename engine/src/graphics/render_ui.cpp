@@ -73,11 +73,14 @@ void RenderMgr::render_ui(const int* vp)
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
                               reinterpret_cast<const void*>(offsetof(UiVertex, position)));
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
-                              reinterpret_cast<const void*>(offsetof(UiVertex, uv)));
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
+        for (int t = 0; t < ui_max_textures; ++t)
+        {
+            glEnableVertexAttribArray(GLuint(1 + t));
+            glVertexAttribPointer(GLuint(1 + t), 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
+                                  reinterpret_cast<const void*>(offsetof(UiVertex, uv) + sizeof(math::vec2) * t));
+        }
+        glEnableVertexAttribArray(GLuint(1 + ui_max_textures));
+        glVertexAttribPointer(GLuint(1 + ui_max_textures), 4, GL_FLOAT, GL_FALSE, sizeof(UiVertex),
                               reinterpret_cast<const void*>(offsetof(UiVertex, color)));
     }
 
@@ -103,31 +106,42 @@ void RenderMgr::render_ui(const int* vp)
     const u32 p = shaders[uiShader].handle;
     glUseProgram(p);
     glUniform2f(glGetUniformLocation(p, "uHalfCanvas"), uiCanvas.x * 0.5f, uiCanvas.y * 0.5f);
-    glUniform1i(glGetUniformLocation(p, "uTexture"), 0);
+    glUniform1i(glGetUniformLocation(p, "uTexture0"), 0);
+    glUniform1i(glGetUniformLocation(p, "uTexture1"), 1);
+    glUniform1i(glGetUniformLocation(p, "uTexture2"), 2);
     const GLint blackLoc = glGetUniformLocation(p, "uBlack");
     const GLint whiteLoc = glGetUniformLocation(p, "uWhite");
-    const GLint texturedLoc = glGetUniformLocation(p, "uTextured");
+    const GLint countLoc = glGetUniformLocation(p, "uTextureCount");
+    const GLint colorLoc = glGetUniformLocation(p, "uColorCombine");
+    const GLint alphaLoc = glGetUniformLocation(p, "uAlphaCombine");
     const GLint shadeLoc = glGetUniformLocation(p, "uShade");
 
-    glActiveTexture(GL_TEXTURE0);
     for (const UiBatch& b : uiBatches)
     {
-        const bool textured = b.state.texture != invalid_handle && b.state.texture < textures.size();
-        glBindTexture(GL_TEXTURE_2D, textures[textured ? b.state.texture : whiteTexture].handle);
-        if (textured)
+        const UiDrawState& s = b.state;
+        for (int t = 0; t < ui_max_textures; ++t)
         {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gl_wrap(b.state.wrapS));
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gl_wrap(b.state.wrapT));
+            const bool valid = t < s.textureCount && s.textures[t] != invalid_handle && s.textures[t] < textures.size();
+            glActiveTexture(GL_TEXTURE0 + t);
+            glBindTexture(GL_TEXTURE_2D, textures[valid ? s.textures[t] : whiteTexture].handle);
+            if (valid)
+            {
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gl_wrap(s.wrapS[t]));
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gl_wrap(s.wrapT[t]));
+            }
         }
-        glUniform4f(blackLoc, b.state.black.x, b.state.black.y, b.state.black.z, b.state.black.w);
-        glUniform4f(whiteLoc, b.state.white.x, b.state.white.y, b.state.white.z, b.state.white.w);
-        glUniform1i(texturedLoc, textured ? 1 : 0);
-        glUniform1i(shadeLoc, int(b.state.shade));
-        glBlendEquation(gl_op(b.state.op));
-        glBlendFunc(gl_factor(b.state.src), gl_factor(b.state.dst));
+        glUniform4f(blackLoc, s.black.x, s.black.y, s.black.z, s.black.w);
+        glUniform4f(whiteLoc, s.white.x, s.white.y, s.white.z, s.white.w);
+        glUniform1i(countLoc, s.textureCount);
+        glUniform2i(colorLoc, int(s.colorCombine[0]), int(s.colorCombine[1]));
+        glUniform2i(alphaLoc, int(s.alphaCombine[0]), int(s.alphaCombine[1]));
+        glUniform1i(shadeLoc, int(s.shade));
+        glBlendEquation(gl_op(s.op));
+        glBlendFunc(gl_factor(s.src), gl_factor(s.dst));
         glDrawArrays(GL_TRIANGLES, GLint(b.first), GLsizei(b.count));
     }
 
+    glActiveTexture(GL_TEXTURE0);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_BLEND);

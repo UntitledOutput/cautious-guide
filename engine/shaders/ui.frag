@@ -1,28 +1,66 @@
 #version 440 core
-in vec2 vUV;
+in vec2 vUV0;
+in vec2 vUV1;
+in vec2 vUV2;
 in vec4 vColor;
 
-uniform sampler2D uTexture;
+uniform sampler2D uTexture0;
+uniform sampler2D uTexture1;
+uniform sampler2D uTexture2;
 uniform vec4 uBlack;
 uniform vec4 uWhite;
-uniform int uTextured;
+uniform int uTextureCount;
+uniform ivec2 uColorCombine;
+uniform ivec2 uAlphaCombine;
 uniform int uShade;
 
 out vec4 FragColor;
+
+vec3 combine(vec3 prev, vec3 next, int mode)
+{
+    if (mode == 0) return next;
+    if (mode == 1) return prev * next;
+    if (mode == 2) return min(prev + next, vec3(1.0));
+    if (mode == 3) return max(prev - next, vec3(0.0));
+    return prev;
+}
+
+float combine(float prev, float next, int mode)
+{
+    if (mode == 0) return next;
+    if (mode == 1) return prev * next;
+    if (mode == 2) return min(prev + next, 1.0);
+    if (mode == 3) return max(prev - next, 0.0);
+    return prev;
+}
 
 void main()
 {
     if (uShade == 1)
     {
-        float v = texture(uTexture, vUV).a;
+        float v = texture(uTexture0, vUV0).a;
         float fill = clamp(v * 2.0 - 1.0, 0.0, 1.0);
         float coverage = clamp(v * 2.0, 0.0, 1.0);
         vec3 rgb = mix(uBlack.rgb, vColor.rgb * uWhite.rgb, fill);
         FragColor = vec4(rgb, coverage * vColor.a * uWhite.a);
         return;
     }
+
     vec4 c = uWhite;
-    if (uTextured != 0)
-        c = mix(uBlack, uWhite, texture(uTexture, vUV));
+    if (uTextureCount > 0)
+    {
+        vec4 r = texture(uTexture0, vUV0);
+        if (uTextureCount > 1)
+        {
+            vec4 t = texture(uTexture1, vUV1);
+            r = vec4(combine(r.rgb, t.rgb, uColorCombine.x), combine(r.a, t.a, uAlphaCombine.x));
+        }
+        if (uTextureCount > 2)
+        {
+            vec4 t = texture(uTexture2, vUV2);
+            r = vec4(combine(r.rgb, t.rgb, uColorCombine.y), combine(r.a, t.a, uAlphaCombine.y));
+        }
+        c = mix(uBlack, uWhite, r);
+    }
     FragColor = c * vColor;
 }
