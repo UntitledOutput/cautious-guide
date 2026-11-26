@@ -1,0 +1,255 @@
+#include "core/profiler.hpp"
+
+#include <glad/glad.h>
+
+#include <algorithm>
+#include <ctime>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <map>
+#include <numeric>
+
+namespace prof
+{
+    namespace
+    {
+        struct Stats
+        {
+            float avg = 0, p50 = 0, p95 = 0, max = 0, calls = 0;
+        };
+
+        Stats summarize(const std::vector<float>& values, const std::vector<float>& calls)
+        {
+            Stats s;
+            if (values.empty())
+                return s;
+            std::vector<float> sorted = values;
+            std::sort(sorted.begin(), sorted.end());
+            s.avg = std::accumulate(values.begin(), values.end(), 0.0f) / float(values.size());
+            s.p50 = sorted[sorted.size() / 2];
+            s.p95 = sorted[std::min(sorted.size() - 1, size_t(float(sorted.size()) * 0.95f))];
+            s.max = sorted.back();
+            if (!calls.empty())
+                s.calls = std::accumulate(calls.begin(), calls.end(), 0.0f) / float(calls.size());
+            return s;
+        }
+
+        void push_capped(std::vector<float>& v, float value, size_t cap)
+        {
+            if (v.size() >= cap)
+                v.erase(v.begin());
+            v.push_back(value);
+        }
+
+        int depth_of(const std::string& path) { return int(std::count(path.begin(), path.end(), '/')); }
+
+        std::string leaf_of(const std::string& path)
+        {
+            const size_t cut = path.rfind('/');
+            return cut == std::string::npos ? path : path.substr(cut + 1);
+        }
+    }
+
+    Profiler& Profiler::get()
+    {
+        static Profiler instance;
+        return instance;
+    }
+
+    void Profiler::begin_frame()
+    {
+        if (!enabled)
+            return;
+        GpuFrame& slot = gpuFrames[frameIndex % gpu_latency];
+        if (slot.pending)
+            collect_gpu(slot);
+        slot.scopes.clear();
+        slot.frameIndex = frameIndex;
+        slot.pending = true;
+
+        frameCpu.clear();
+        frameCpuCalls.clear();
+        frameCounters.clear();
+        stack.clear();
+        gpuStack.clear();
+        gpuOpen.clear();
+        frameStart = std::chrono::steady_clock::now();
+        inFrame = true;
+    }
+
+    void Profiler::end_frame()
+    {
+        if (!enabled || !inFrame)
+            return;
+        while (!stack.empty())
+            pop();
+        while (!gpuOpen.empty())
+            gpu_pop();
+        const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
+        push_capped(frameTimes, ms, history);
+
+        for (auto& [path, series] : cpu)
+            if (!frameCpu.contains(path))
+                record(cpu, path, 0.0f, 0.0f, frameIndex);
+        for (const auto& [path, value] : frameCpu)
+            record(cpu, path, value, frameCpuCalls[path], frameIndex);
+        for (auto& [name, series] : counters)
+            if (!frameCounters.contains(name))
+                record(counters, name, 0.0f, 0.0f, frameIndex);
+        for (const auto& [name, value] : frameCounters)
+            record(counters, name, value, 0.0f, frameIndex);
+
+        ++frameIndex;
+        inFrame = false;
+    }
+
+    void Profiler::record(std::unordered_map<std::string, Series>& table, const std::string& path, float value,
+                          float calls, size_t frame)
+    {
+        Series& s = table[path];
+        if (s.values.empty())
+            s.firstFrame = frame;
+        push_capped(s.values, value, history);
+        push_capped(s.calls, calls, history);
+    }
+
+    void Profiler::push(std::string_view name)
+    {
+        if (!enabled || !inFrame)
+            return;
+        std::string path = stack.empty() ? std::string(name) : stack.back().path + "/" + std::string(name);
+        stack.push_back({std::move(path), std::chrono::steady_clock::now()});
+    }
+
+    void Profiler::pop()
+    {
+        if (!enabled || !inFrame || stack.empty())
+            return;
+        const OpenScope& top = stack.back();
+        const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - top.start).count();
+        frameCpu[top.path] += ms;
+        frameCpuCalls[top.path] += 1.0f;
+        stack.pop_back();
+    }
+
+    u32 Profiler::acquire_query()
+    {
+        if (!freeQueries.empty())
+        {
+            const u32 q = freeQueries.back();
+            freeQueries.pop_back();
+            return q;
+        }
+        GLuint q = 0;
+        glGenQueries(1, &q);
+        return q;
+    }
+
+    void Profiler::gpu_push(std::string_view name)
+    {
+        if (!enabled || !inFrame)
+            return;
+        std::string path = gpuStack.empty() ? std::string(name) : gpuStack.back() + "/" + std::string(name);
+        const u32 q = acquire_query();
+        glQueryCounter(q, GL_TIMESTAMP);
+        GpuFrame& slot = gpuFrames[frameIndex % gpu_latency];
+        slot.scopes.push_back({path, q, 0});
+        gpuOpen.push_back(u32(slot.scopes.size() - 1));
+        gpuStack.push_back(std::move(path));
+    }
+
+    void Profiler::gpu_pop()
+    {
+        if (!enabled || !inFrame || gpuOpen.empty())
+            return;
+        GpuFrame& slot = gpuFrames[frameIndex % gpu_latency];
+        const u32 q = acquire_query();
+        glQueryCounter(q, GL_TIMESTAMP);
+        slot.scopes[gpuOpen.back()].end = q;
+        gpuOpen.pop_back();
+        gpuStack.pop_back();
+    }
+
+    void Profiler::collect_gpu(GpuFrame& f)
+    {
+        std::unordered_map<std::string, float> totals, calls;
+        for (const GpuScope& s : f.scopes)
+        {
+            if (!s.begin || !s.end)
+                continue;
+            GLuint64 a = 0, b = 0;
+            glGetQueryObjectui64v(s.begin, GL_QUERY_RESULT, &a);
+            glGetQueryObjectui64v(s.end, GL_QUERY_RESULT, &b);
+            totals[s.path] += float(double(b - a) / 1.0e6);
+            calls[s.path] += 1.0f;
+            freeQueries.push_back(s.begin);
+            freeQueries.push_back(s.end);
+        }
+        for (auto& [path, series] : gpu)
+            if (!totals.contains(path))
+                record(gpu, path, 0.0f, 0.0f, f.frameIndex);
+        for (const auto& [path, value] : totals)
+            record(gpu, path, value, calls[path], f.frameIndex);
+        f.scopes.clear();
+        f.pending = false;
+    }
+
+    void Profiler::count(std::string_view name, double value)
+    {
+        if (!enabled || !inFrame)
+            return;
+        frameCounters[std::string(name)] += float(value);
+    }
+
+    void Profiler::note(std::string_view key, std::string value) { notes[std::string(key)] = std::move(value); }
+
+    std::string Profiler::dump(const std::string& directory)
+    {
+        std::filesystem::create_directories(directory);
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
+        const std::string path = directory + "/profile_" + stamp + ".txt";
+        std::ofstream out(path);
+
+        const Stats frame = summarize(frameTimes, {});
+        out << std::format("frames {}  avg {:.2f} ms ({:.1f} fps)  p50 {:.2f}  p95 {:.2f}  max {:.2f}\n",
+                           frameTimes.size(), frame.avg, frame.avg > 0 ? 1000.0f / frame.avg : 0.0f, frame.p50,
+                           frame.p95, frame.max);
+        for (const auto& [k, v] : std::map<std::string, std::string>(notes.begin(), notes.end()))
+            out << k << ": " << v << "\n";
+
+        const auto table = [&](const char* title, const std::unordered_map<std::string, Series>& data)
+        {
+            out << "\n" << title << " (ms per frame)\n";
+            out << std::format("{:<52} {:>8} {:>8} {:>8} {:>8} {:>7}\n", "scope", "avg", "p50", "p95", "max", "calls");
+            const std::map<std::string, Series> ordered(data.begin(), data.end());
+            for (const auto& [p, s] : ordered)
+            {
+                const Stats st = summarize(s.values, s.calls);
+                const std::string label = std::string(size_t(depth_of(p)) * 2, ' ') + leaf_of(p);
+                out << std::format("{:<52} {:>8.3f} {:>8.3f} {:>8.3f} {:>8.3f} {:>7.1f}\n", label, st.avg, st.p50,
+                                   st.p95, st.max, st.calls);
+            }
+        };
+        table("CPU", cpu);
+        table("GPU", gpu);
+
+        out << "\nCounters (per frame)\n";
+        out << std::format("{:<52} {:>12} {:>12} {:>12}\n", "counter", "avg", "p95", "max");
+        const std::map<std::string, Series> ordered(counters.begin(), counters.end());
+        for (const auto& [name, s] : ordered)
+        {
+            const Stats st = summarize(s.values, {});
+            out << std::format("{:<52} {:>12.1f} {:>12.1f} {:>12.1f}\n", name, st.avg, st.p95, st.max);
+        }
+        return path;
+    }
+}

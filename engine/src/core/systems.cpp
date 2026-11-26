@@ -1,5 +1,7 @@
 #include "core/systems.hpp"
 
+#include "core/profiler.hpp"
+
 #include <algorithm>
 
 namespace core
@@ -32,7 +34,10 @@ namespace core
         {
             Entry& e = list[i];
             if (e.phase == phase && !e.removed && e.fn)
+            {
+                prof::Scope scope(e.name);
                 e.fn(engine, dt);
+            }
         }
         running = false;
         apply_pending();

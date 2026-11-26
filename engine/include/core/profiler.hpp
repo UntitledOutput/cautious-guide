@@ -1,0 +1,105 @@
+#pragma once
+#include "core/types.hpp"
+
+#include <array>
+#include <chrono>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace prof
+{
+    class Profiler
+    {
+    public:
+        static Profiler& get();
+
+        void begin_frame();
+        void end_frame();
+
+        void push(std::string_view name);
+        void pop();
+
+        void gpu_push(std::string_view name);
+        void gpu_pop();
+
+        void count(std::string_view name, double value);
+        void note(std::string_view key, std::string value);
+
+        std::string dump(const std::string& directory);
+
+        bool enabled = true;
+
+    private:
+        struct Series
+        {
+            std::vector<float> values;
+            std::vector<float> calls;
+            size_t firstFrame = 0;
+        };
+
+        struct OpenScope
+        {
+            std::string path;
+            std::chrono::steady_clock::time_point start;
+        };
+
+        struct GpuScope
+        {
+            std::string path;
+            u32 begin = 0;
+            u32 end = 0;
+        };
+
+        struct GpuFrame
+        {
+            std::vector<GpuScope> scopes;
+            size_t frameIndex = 0;
+            bool pending = false;
+        };
+
+        static constexpr size_t history = 600;
+        static constexpr size_t gpu_latency = 4;
+
+        void record(std::unordered_map<std::string, Series>& table, const std::string& path, float value,
+                    float calls, size_t frame);
+        void collect_gpu(GpuFrame& f);
+        u32 acquire_query();
+
+        std::unordered_map<std::string, Series> cpu;
+        std::unordered_map<std::string, Series> gpu;
+        std::unordered_map<std::string, Series> counters;
+        std::unordered_map<std::string, float> frameCpu;
+        std::unordered_map<std::string, float> frameCpuCalls;
+        std::unordered_map<std::string, float> frameCounters;
+        std::unordered_map<std::string, std::string> notes;
+        std::vector<OpenScope> stack;
+        std::vector<std::string> gpuStack;
+        std::vector<u32> gpuOpen;
+        std::array<GpuFrame, gpu_latency> gpuFrames;
+        std::vector<u32> freeQueries;
+        std::vector<float> frameTimes;
+        std::chrono::steady_clock::time_point frameStart;
+        size_t frameIndex = 0;
+        bool inFrame = false;
+    };
+
+    class Scope
+    {
+    public:
+        explicit Scope(std::string_view name) { Profiler::get().push(name); }
+        ~Scope() { Profiler::get().pop(); }
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
+    };
+
+    class GpuScope
+    {
+    public:
+        explicit GpuScope(std::string_view name) { Profiler::get().gpu_push(name); }
+        ~GpuScope() { Profiler::get().gpu_pop(); }
+        GpuScope(const GpuScope&) = delete;
+        GpuScope& operator=(const GpuScope&) = delete;
+    };
+}

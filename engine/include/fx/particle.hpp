@@ -78,6 +78,8 @@ namespace fx
         graphics::MeshHandle mesh = graphics::invalid_handle;
 
         bool cpuDirty = false;
+        u32 live = 0;
+        float idleTime = 1e9f;
     };
 
     void release_emitter(graphics::RenderMgr& renderer, ParticleEmitter& emitter);

@@ -13,6 +13,7 @@ uniform int uTextureCount;
 uniform ivec2 uColorCombine;
 uniform ivec2 uAlphaCombine;
 uniform int uShade;
+uniform vec2 uAlphaTest;
 
 out vec4 FragColor;
 
@@ -32,6 +33,20 @@ float combine(float prev, float next, int mode)
     if (mode == 2) return min(prev + next, 1.0);
     if (mode == 3) return max(prev - next, 0.0);
     return prev;
+}
+
+bool alpha_passes(float a)
+{
+    int func = int(uAlphaTest.x + 0.5);
+    float ref = uAlphaTest.y;
+    if (func == 0) return false;
+    if (func == 1) return a < ref;
+    if (func == 2) return a <= ref;
+    if (func == 3) return abs(a - ref) < 0.002;
+    if (func == 4) return abs(a - ref) >= 0.002;
+    if (func == 5) return a >= ref;
+    if (func == 6) return a > ref;
+    return true;
 }
 
 void main()
@@ -63,4 +78,6 @@ void main()
         c = mix(uBlack, uWhite, r);
     }
     FragColor = c * vColor;
+    if (!alpha_passes(FragColor.a))
+        discard;
 }

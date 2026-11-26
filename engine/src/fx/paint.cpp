@@ -163,24 +163,31 @@ namespace fx
             renderer.resize_buffer(buffer, bytes * 2);
     }
 
-    void PaintMgr::read_probe_results(ecs::World& world)
+    void PaintMgr::consume_probe_slot(ecs::World& world, ProbeSlot& slot)
     {
-        if (pendingResults == 0)
-            return;
-
-        std::vector<math::vec2> results(pendingResults);
-        renderer.read_buffer(resultBuffer, 0,
+        std::vector<math::vec2> results(slot.count);
+        renderer.read_buffer(slot.resultBuffer, 0,
                              {reinterpret_cast<byte*>(results.data()), results.size() * sizeof(math::vec2)});
 
-        for (u32 i = 0; i < pendingResults; ++i)
+        for (u32 i = 0; i < slot.count; ++i)
         {
-            PaintProbe* probe = world.try_get<PaintProbe>(queryOwners[i]);
+            PaintProbe* probe = world.try_get<PaintProbe>(slot.owners[i]);
             if (!probe)
                 continue;
             probe->result.coverage = results[i].x;
             probe->result.team = results[i].x >= coverageThreshold ? int(results[i].y + 0.5f) : -1;
         }
-        pendingResults = 0;
+        slot.count = 0;
+    }
+
+    void PaintMgr::read_probe_results(ecs::World& world)
+    {
+        for (size_t k = 0; k < probeSlots.size(); ++k)
+        {
+            ProbeSlot& slot = probeSlots[(nextProbeSlot + k) % probeSlots.size()];
+            if (slot.count > 0 && renderer.frame_complete(slot.serial))
+                consume_probe_slot(world, slot);
+        }
     }
 
     void PaintMgr::flush_splats(ecs::World& world)
@@ -321,18 +328,23 @@ namespace fx
         std::sort(queries.begin(), queries.end(),
                   [](const Query& l, const Query& r) { return l.paintable < r.paintable; });
 
+        ProbeSlot& slot = probeSlots[nextProbeSlot];
+        nextProbeSlot = (nextProbeSlot + 1) % u32(probeSlots.size());
+        if (slot.count > 0)
+            consume_probe_slot(world, slot);
+
         queryStaging.clear();
-        queryOwners.clear();
+        slot.owners.clear();
         for (const Query& q : queries)
         {
             queryStaging.push_back(q.uv);
-            queryOwners.push_back(q.owner);
+            slot.owners.push_back(q.owner);
         }
 
         const size_t bytes = queryStaging.size() * sizeof(math::vec2);
-        ensure_buffer(queryBuffer, bytes);
-        ensure_buffer(resultBuffer, bytes);
-        renderer.update_buffer(queryBuffer, 0, {reinterpret_cast<const byte*>(queryStaging.data()), bytes});
+        ensure_buffer(slot.queryBuffer, bytes);
+        ensure_buffer(slot.resultBuffer, bytes);
+        renderer.update_buffer(slot.queryBuffer, 0, {reinterpret_cast<const byte*>(queryStaging.data()), bytes});
 
         for (size_t i = 0; i < queries.size();)
         {
@@ -342,8 +354,8 @@ namespace fx
 
             auto d = renderer.make_dispatch(shaders.query);
             d.groups = renderer.groups_for(shaders.query, u32(j - i), 1);
-            renderer.set_dispatch_buffer(d, "Queries", queryBuffer, graphics::Access::Read);
-            renderer.set_dispatch_buffer(d, "Results", resultBuffer, graphics::Access::Write);
+            renderer.set_dispatch_buffer(d, "Queries", slot.queryBuffer, graphics::Access::Read);
+            renderer.set_dispatch_buffer(d, "Results", slot.resultBuffer, graphics::Access::Write);
             renderer.set_dispatch_image(d, "displayTex", queries[i].paintable->displayTexture, graphics::Access::Read);
             renderer.set_dispatch_param(d, "queryOffset", u32(i));
             renderer.set_dispatch_param(d, "queryCount", u32(j - i));
@@ -351,6 +363,7 @@ namespace fx
             i = j;
         }
 
-        pendingResults = u32(queries.size());
+        slot.count = u32(queries.size());
+        slot.serial = renderer.frame_serial();
     }
 }

@@ -109,6 +109,9 @@ namespace graphics
 
         void read_texture(TextureHandle h, u32 format, u32 type, std::span<byte> out);
 
+        std::uint64_t frame_serial() const { return frameSerial; }
+        bool frame_complete(std::uint64_t serial);
+
         bool texture_alive(TextureHandle h) const { return h < textures.size() && textures[h].handle != 0; }
 
         u32 texture_count() const { return u32(textures.size()); }
@@ -226,6 +229,10 @@ namespace graphics
 
         TextureHandle store_texture(GpuTexture&& texture);
         bool builtin_texture(TextureHandle h) const;
+
+        int offscreenDepth = 0;
+        std::uint64_t frameSerial = 1;
+        std::vector<std::pair<std::uint64_t, void*>> frameFences;
 
         std::vector<TextureHandle> freeTextures;
         std::vector<RenderTargetHandle> freeTargets;
