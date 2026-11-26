@@ -131,4 +131,59 @@ namespace graphics
         bool castShadow = true;
         bool cull = true;
     };
+
+    enum class UiWrap : u8
+    {
+        Clamp,
+        Repeat,
+        Mirror
+    };
+
+    enum class BlendFactor : u8
+    {
+        Zero,
+        One,
+        DstColor,
+        InvDstColor,
+        SrcAlpha,
+        InvSrcAlpha,
+        DstAlpha,
+        InvDstAlpha,
+        SrcColor,
+        InvSrcColor
+    };
+
+    enum class BlendOp : u8
+    {
+        Add,
+        Subtract,
+        ReverseSubtract,
+        Min,
+        Max
+    };
+
+    enum class UiShade : u8
+    {
+        Texture,
+        OutlinedGlyph
+    };
+
+    struct UiVertex
+    {
+        math::vec2 position;
+        math::vec2 uv;
+        math::vec4 color;
+    };
+
+    struct UiDrawState
+    {
+        TextureHandle texture = invalid_handle;
+        UiWrap wrapS = UiWrap::Clamp, wrapT = UiWrap::Clamp;
+        math::vec4 black{0, 0, 0, 0};
+        math::vec4 white{1, 1, 1, 1};
+        BlendOp op = BlendOp::Add;
+        BlendFactor src = BlendFactor::SrcAlpha, dst = BlendFactor::InvSrcAlpha;
+        UiShade shade = UiShade::Texture;
+        bool operator==(const UiDrawState&) const = default;
+    };
 }
