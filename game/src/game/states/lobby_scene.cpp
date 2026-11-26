@@ -298,7 +298,7 @@ void LobbyScene::sync_slots(SplatGame& game)
             else
             {
                 set_alpha("P_Base_01", 1.0f);
-                set_alpha("T_Wait_00", 1.0f);
+                set_alpha("T_Wait_00", 1.0f); 
                 set_alpha("N_All_00", 0.0f);
             }
             slotShown[size_t(i)] = false;
