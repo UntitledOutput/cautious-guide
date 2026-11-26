@@ -177,6 +177,28 @@ void RenderMgr::remap_cubemap(TextureHandle source, TextureHandle cube, ShaderHa
     cmd.generate_mipmaps(textures[cube].id);
 }
 
+void RenderMgr::filter_texture(TextureHandle source, RenderTargetHandle target, ShaderHandle shader,
+                               const math::vec4& params)
+{
+    if (!texture_alive(source) || target >= targets.size() || shader == invalid_handle)
+        return;
+    begin_pass(target, rhi::LoadOp::DontCare);
+    const GpuShader& s = shaders[shader];
+    const rhi::PipelineId pso = pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, post_state, false));
+    if (pso)
+    {
+        rhi::CommandBuffer& cmd = device->commands();
+        cmd.set_pipeline(pso);
+        ParamBlock block(s.layout);
+        block.set("uParams", params);
+        bind_params(s.layout, block.bytes());
+        bind_named_samplers(s.layout);
+        bind_named_texture(s.layout, "uSource", source);
+        cmd.draw(3, 1, 0);
+    }
+    end_pass();
+}
+
 void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite)
 {
     postBright = bright;

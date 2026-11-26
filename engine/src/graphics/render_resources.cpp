@@ -54,7 +54,7 @@ bool RenderMgr::PipelineKey::operator==(const PipelineKey& o) const
            state.cullFront == o.state.cullFront &&
            state.wireframe == o.state.wireframe && state.decal == o.state.decal && depthTest == o.depthTest &&
            src == o.src && dst == o.dst && op == o.op && colors == o.colors && colorCount == o.colorCount &&
-           depth == o.depth;
+           depth == o.depth && biasConstant == o.biasConstant && biasSlope == o.biasSlope;
 }
 
 size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
@@ -70,6 +70,8 @@ size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
     for (u8 i = 0; i < k.colorCount; ++i)
         mix(size_t(k.colors[i]));
     mix(size_t(k.colorCount) | size_t(k.depth) << 8);
+    mix(std::hash<float>{}(k.biasConstant));
+    mix(std::hash<float>{}(k.biasSlope));
     return h;
 }
 
@@ -110,6 +112,8 @@ RenderMgr::PipelineKey RenderMgr::key_for(ShaderHandle shader, LayoutKind layout
     k.colors = passFormats.colors;
     k.colorCount = passFormats.colorCount;
     k.depth = passFormats.depth;
+    k.biasConstant = passBiasConstant;
+    k.biasSlope = passBiasSlope;
     return k;
 }
 
@@ -125,9 +129,9 @@ rhi::GraphicsPipelineDesc RenderMgr::pipeline_desc(const PipelineKey& key) const
                     : key.state.cullBack ? rhi::CullMode::Back
                                          : rhi::CullMode::None;
     d.raster.wireframe = key.state.wireframe;
-    d.raster.depthBias = key.state.decal;
-    d.raster.depthBiasConstant = -4.0f;
-    d.raster.depthBiasSlope = -1.0f;
+    d.raster.depthBias = key.state.decal || key.biasConstant != 0.0f || key.biasSlope != 0.0f;
+    d.raster.depthBiasConstant = key.state.decal ? -4.0f : key.biasConstant;
+    d.raster.depthBiasSlope = key.state.decal ? -1.0f : key.biasSlope;
     d.depth.test = key.depthTest && key.depth != PixelFormat::None;
     d.depth.write = key.state.depthWrite && key.depth != PixelFormat::None;
     d.depth.compare = rhi::CompareOp::Less;

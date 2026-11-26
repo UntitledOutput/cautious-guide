@@ -30,7 +30,8 @@ namespace graphics
         BC3,
         BC3Srgb,
         BC4,
-        BC5
+        BC5,
+        RG32F
     };
 
     constexpr u32 default_swizzle = 0x00010203;
@@ -76,6 +77,7 @@ namespace graphics
             case PixelFormat::Depth24Stencil8:
                 return 4;
             case PixelFormat::RGBA16F:
+            case PixelFormat::RG32F:
             case PixelFormat::Depth32FStencil8:
                 return 8;
             case PixelFormat::RGBA32F:
