@@ -58,6 +58,7 @@ private:
     ui::HudInput hudInput;
     std::vector<graphics::CameraAnimData> introCameras;
     bool introPlaying = false;
+    float introSeconds = 0.0f;
     StageResources stage;
     std::unique_ptr<ui::MatchIntro> intro;
     std::unique_ptr<ui::MatchResult> result;

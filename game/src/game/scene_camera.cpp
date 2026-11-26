@@ -67,7 +67,7 @@ void apply_scene_camera(Engine& engine, float delta)
                 sc.frame += delta * 60.0f * sc.speed;
             if (sc.frame >= length)
             {
-                if (a.loop && length > 0.0f)
+                if (a.loop && !sc.holdAtEnd && length > 0.0f)
                     sc.frame = std::fmod(sc.frame, length);
                 else if (sc.holdAtEnd)
                 {

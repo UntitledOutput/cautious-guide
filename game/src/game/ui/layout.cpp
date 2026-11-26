@@ -164,8 +164,29 @@ namespace ui
 
         bool g_clipped = false;
         math::vec4 g_clip{0, 0, 0, 0};
-        bool g_tinted = false;
-        math::vec4 g_tint{1, 1, 1, 1};
+        bool g_mapped = false;
+        math::vec4 g_mapBlack{0, 0, 0, 0};
+        math::vec4 g_mapWhite{1, 1, 1, 1};
+
+        math::vec4 remap(const math::vec4& c)
+        {
+            return {g_mapBlack.x + (g_mapWhite.x - g_mapBlack.x) * c.x,
+                    g_mapBlack.y + (g_mapWhite.y - g_mapBlack.y) * c.y,
+                    g_mapBlack.z + (g_mapWhite.z - g_mapBlack.z) * c.z,
+                    g_mapBlack.w + (g_mapWhite.w - g_mapBlack.w) * c.w};
+        }
+
+        math::vec4 remapped_color(const math::vec4& c) { return g_mapped ? remap(c) : c; }
+
+        graphics::UiDrawState remapped(graphics::UiDrawState st)
+        {
+            if (g_mapped)
+            {
+                st.black = remap(st.black);
+                st.white = remap(st.white);
+            }
+            return st;
+        }
         int g_captureDepth = 0;
 
         std::array<math::vec2, 4> flipped(std::array<math::vec2, 4> uv, u8 flip)
@@ -727,15 +748,6 @@ namespace ui
         state.clip = g_clip;
         if (material >= owner.layout.materials.size())
             return state;
-        const auto tinted = [](graphics::UiDrawState st)
-        {
-            if (g_tinted)
-            {
-                st.black = {g_tint.x, g_tint.y, g_tint.z, 0.0f};
-                st.white = g_tint;
-            }
-            return st;
-        };
         const bflyt::Material& mat = owner.layout.materials[material];
         const MaterialState animated = &owner == res ? materials[material] : default_material(owner, material);
 
@@ -775,7 +787,7 @@ namespace ui
             state.src = factor_of(mat.blend.src);
             state.dst = factor_of(mat.blend.dst);
         }
-        return tinted(state);
+        return remapped(state);
     }
 
     void LayoutInstance::draw_picture(graphics::RenderMgr& r, int index, const math::mat4& world, float a) const
@@ -1002,28 +1014,30 @@ namespace ui
         for (const bflyt::Color& c : s.vertexColors)
             tint += c[3] / 255.0f;
         tint *= 0.25f;
-        const math::vec4 maskColor = mat ? (&owner == res ? materials[s.material].white : to_vec4(mat->white))
-                                         : math::vec4{1, 1, 1, 1};
-
+        const MaterialState maskState = mat ? (&owner == res ? materials[s.material] : default_material(owner, s.material))
+                                            : MaterialState{};
         const bool wasClipped = g_clipped;
         const math::vec4 wasClip = g_clip;
         math::vec4 clip{x0, y0, x1, y1};
         if (wasClipped)
             clip = {std::max(clip.x, wasClip.x), std::max(clip.y, wasClip.y), std::min(clip.z, wasClip.z),
                     std::min(clip.w, wasClip.w)};
-        const bool wasTinted = g_tinted;
-        const math::vec4 wasTint = g_tint;
+        const bool wasMapped = g_mapped;
+        const math::vec4 wasBlack = g_mapBlack, wasWhite = g_mapWhite;
+        const math::vec4 mapBlack = remap(maskState.black), mapWhite = remap(maskState.white);
         g_clipped = true;
         g_clip = clip;
-        g_tinted = true;
-        g_tint = maskColor;
+        g_mapped = true;
+        g_mapBlack = mapBlack;
+        g_mapWhite = mapWhite;
         ++g_captureDepth;
         draw_children(r, source, inner, a * tint);
         --g_captureDepth;
         g_clipped = wasClipped;
         g_clip = wasClip;
-        g_tinted = wasTinted;
-        g_tint = wasTint;
+        g_mapped = wasMapped;
+        g_mapBlack = wasBlack;
+        g_mapWhite = wasWhite;
     }
 
     void LayoutInstance::draw_text(graphics::RenderMgr& r, int index, const math::mat4& world, float a) const
@@ -1040,12 +1054,7 @@ namespace ui
         if (mat && mat->hasFontShadow)
         {
             state.shade = graphics::UiShade::OutlinedGlyph;
-            state.black = to_vec4(mat->fontShadowBlack);
-        }
-        if (g_tinted)
-        {
-            state.black = {g_tint.x, g_tint.y, g_tint.z, state.black.w};
-            state.white = g_tint;
+            state.black = remapped_color(to_vec4(mat->fontShadowBlack));
         }
 
         if (p.textShadow)
@@ -1054,17 +1063,12 @@ namespace ui
             math::vec4 top = to_vec4(p.shadowTop), bottom = to_vec4(p.shadowBottom);
             top.w *= a;
             bottom.w *= a;
-            shadow.white = g_tinted ? g_tint : math::vec4{1, 1, 1, 1};
-            shadow.black = g_tinted ? math::vec4{g_tint.x, g_tint.y, g_tint.z, 1} : math::vec4{top.x, top.y, top.z, 1};
+            shadow.white = remapped_color({1, 1, 1, 1});
+            shadow.black = remapped_color({top.x, top.y, top.z, 0});
             submit_text(r, index, world, p.shadowOffset, shadow, top, bottom);
         }
 
         math::vec4 top = to_vec4(p.textTop), bottom = to_vec4(p.textBottom);
-        if (g_tinted)
-        {
-            top = {1, 1, 1, top.w};
-            bottom = {1, 1, 1, bottom.w};
-        }
         top.w *= a;
         bottom.w *= a;
         submit_text(r, index, world, {0, 0}, state, top, bottom);

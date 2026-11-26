@@ -217,6 +217,7 @@ void MatchScene::finish_loading(SplatGame& game_, Engine& engine)
         if (c.name == preferred || (!chosen && c.name.starts_with("StageInDemo")))
             chosen = &c;
     introPlaying = chosen != nullptr;
+    introSeconds = chosen ? float(chosen->frameCount) / 60.0f : 0.0f;
     if (chosen)
         play_scene_camera(engine, *chosen, 1.0f, true);
 
@@ -311,7 +312,8 @@ void MatchScene::update_flow(SplatGame& game, Engine& engine, float delta)
         {
             if (!game.overlay->clear())
                 break;
-            const bool flyoverDone = !introPlaying || !scene_camera_active(engine);
+            const bool flyoverDone =
+                !introPlaying || !scene_camera_active(engine) || phaseTime >= introSeconds + 0.5f;
             if (flyoverDone && intro)
                 intro->hide_standby();
             const bool timedOut = joinTimeout > 0.0f && sinceLoad >= joinTimeout;
