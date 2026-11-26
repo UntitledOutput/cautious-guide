@@ -84,6 +84,10 @@ namespace graphics
 
         void set_camera(const CameraData& cam) { camera_ = cam; }
 
+        const CameraData& camera() const { return camera_; }
+
+        math::vec2 ui_canvas() const { return uiCanvas; }
+
         u32 push_joints(std::span<const math::mat4> joints);
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
@@ -102,6 +106,8 @@ namespace graphics
         void destroy_buffer(BufferHandle h);
         void destroy_material(MaterialHandle h);
         void destroy_mesh(MeshHandle h);
+
+        void read_texture(TextureHandle h, u32 format, u32 type, std::span<byte> out);
 
         bool texture_alive(TextureHandle h) const { return h < textures.size() && textures[h].handle != 0; }
 

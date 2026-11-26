@@ -6,6 +6,7 @@
 #include "physics/world.hpp"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -51,6 +52,14 @@ namespace fx
 
     void release_paintable(graphics::RenderMgr& renderer, PaintableObject& paintable);
 
+    struct TurfCount
+    {
+        std::array<std::uint64_t, 4> teams{0, 0, 0, 0};
+        std::uint64_t paintable = 0;
+
+        float share(int team) const { return paintable ? float(teams[size_t(team)]) / float(paintable) : 0.0f; }
+    };
+
     struct PaintShaders
     {
         graphics::ShaderHandle bake;
@@ -78,6 +87,7 @@ namespace fx
         float wallCos = 0.0872f;
         float stampScale = 10.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
+        TurfCount count_turf(const PaintableObject& paintable);
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 
         int globalPaintTextureSize = 1024;

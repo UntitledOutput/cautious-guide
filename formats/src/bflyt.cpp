@@ -2,6 +2,8 @@
 
 #include "formats/byte_reader.hpp"
 
+#include <cstdint>
+
 namespace bflyt
 {
     namespace
@@ -151,6 +153,69 @@ namespace bflyt
                     uv = r.read_vec2();
         }
 
+        void read_window(filesys::ByteReader& r, size_t section, Pane& p)
+        {
+            for (float& v : p.windowInflation)
+                v = float(r.read<std::int16_t>());
+            for (float& v : p.windowFrameSize)
+                v = float(r.read<u16>());
+            const u8 frameCount = r.read<u8>();
+            p.windowFlags = r.read<u8>();
+            r.skip(2);
+            const u32 contentOffset = r.read<u32>();
+            const u32 frameTable = r.read<u32>();
+
+            r.seek(section + contentOffset);
+            read_picture(r, p);
+
+            for (u8 i = 0; i < frameCount; ++i)
+            {
+                r.seek(section + frameTable + size_t(i) * 4);
+                r.seek(section + r.read<u32>());
+                WindowFrame f;
+                f.material = r.read<u16>();
+                f.flip = r.read<u8>();
+                p.windowFrames.push_back(f);
+            }
+        }
+
+        std::vector<UserData> read_user_data(filesys::ByteReader& r, size_t body)
+        {
+            r.seek(body);
+            const u16 count = r.read<u16>();
+            std::vector<UserData> out;
+            for (u16 i = 0; i < count; ++i)
+            {
+                const size_t entry = body + 4 + size_t(i) * 12;
+                r.seek(entry);
+                const u32 nameOffset = r.read<u32>();
+                const u32 dataOffset = r.read<u32>();
+                const u16 n = r.read<u16>();
+                const u8 type = r.read<u8>();
+                UserData u;
+                u.name = r.string_at(entry + nameOffset);
+                if (type == 0)
+                {
+                    u.text = r.string_at(entry + dataOffset);
+                    if (u.text.size() > n)
+                        u.text.resize(n);
+                }
+                else
+                {
+                    r.seek(entry + dataOffset);
+                    for (u16 k = 0; k < n; ++k)
+                    {
+                        if (type == 1)
+                            u.ints.push_back(r.read<std::int32_t>());
+                        else
+                            u.floats.push_back(r.read<float>());
+                    }
+                }
+                out.push_back(std::move(u));
+            }
+            return out;
+        }
+
         void read_text(filesys::ByteReader& r, size_t section, Pane& p)
         {
             r.skip(2);
@@ -235,7 +300,10 @@ namespace bflyt
                 read_text(r, at, p);
             }
             else if (magic == "wnd1")
+            {
                 p.kind = PaneKind::Window;
+                read_window(r, at, p);
+            }
             else if (magic == "bnd1")
                 p.kind = PaneKind::Bounding;
             return true;
@@ -273,6 +341,7 @@ namespace bflyt
         std::vector<int> paneStack;
         int lastGroup = -1;
         std::vector<int> groupStack;
+        int userDataTarget = -1;
 
         for (u16 s = 0; s < sectionCount && at + 8 <= file.size(); ++s)
         {
@@ -323,7 +392,10 @@ namespace bflyt
                     read_text(r, at, p);
                 }
                 else if (magic == "wnd1")
+                {
                     p.kind = PaneKind::Window;
+                    read_window(r, at, p);
+                }
                 else if (magic == "prt1")
                 {
                     p.kind = PaneKind::Part;
@@ -339,9 +411,19 @@ namespace bflyt
                 if (p.parent >= 0)
                     out.panes[p.parent].children.push_back(lastPane);
                 out.panes.push_back(std::move(p));
+                userDataTarget = lastPane;
+            }
+            else if (magic == "usd1")
+            {
+                if (userDataTarget >= 0)
+                    out.panes[userDataTarget].userData = read_user_data(r, body);
+                userDataTarget = -1;
             }
             else if (magic == "pas1")
+            {
                 paneStack.push_back(lastPane);
+                userDataTarget = -1;
+            }
             else if (magic == "pae1")
             {
                 if (!paneStack.empty())

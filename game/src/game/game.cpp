@@ -14,6 +14,7 @@
 #include "graphics/primitive.hpp"
 #include "scene/transform.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <span>
@@ -155,6 +156,10 @@ void SplatGame::on_init(Engine& engine)
 
     setup_primitives(engine);
 
+    ui = std::make_unique<ui::UiContext>(engine);
+    overlay = std::make_unique<ui::ScreenOverlay>(*ui);
+    overlay->cover_now();
+
     currentGameState = (std::make_unique<BootState>());
 
     currentGameState->on_enter(*this, engine);
@@ -213,8 +218,9 @@ void SplatGame::on_init(Engine& engine)
     shaderWatcher.watch_compute(engine, particleShaders.update, "assets/shaders/particle_update.comp");
 }
 
-void SplatGame::on_update(Engine& engine, double dt)
+void SplatGame::on_update(Engine& engine, double rawDt)
 {
+    const double dt = std::min(rawDt, 0.1);
     shaderWatcher.poll(engine, dt);
     if (cachedGameState)
     {
@@ -226,6 +232,8 @@ void SplatGame::on_update(Engine& engine, double dt)
     }
 
     currentGameState->on_update(*this, engine, dt);
+    if (overlay)
+        overlay->update(float(dt));
 
     commandBuffer.apply(engine.world());
 }
@@ -244,4 +252,6 @@ void SplatGame::on_render(Engine& engine, double alpha)
     auto& win = engine.window();
 
     currentGameState->on_render(*this, engine, alpha);
+    if (overlay)
+        overlay->draw(engine.renderer());
 }

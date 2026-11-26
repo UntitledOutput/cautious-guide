@@ -33,6 +33,8 @@ void update_player_movement(Engine& engine, float dt)
                 wt.position.y = 100;
             }
 
+            const bool controlled = hasControl && p.local && !p.inputLocked;
+
             const auto& probe = w.get<fx::PaintProbe>(e);
             const int team = w.get<InkEmitter>(w.get<Weapon>(p.weapon).paintEmitter).color;
             const bool inOwnInk = probe.result.team == team;
@@ -41,7 +43,7 @@ void update_player_movement(Engine& engine, float dt)
             auto move = math::vec3{};
             auto camForward = -wt.forward();
             math::vec2 moveAxis{};
-            if (hasControl)
+            if (controlled)
             {
                 camForward = -w.get<scene::Transform>(cameraEntity).forward();
                 camForward.y = 0;
@@ -57,11 +59,12 @@ void update_player_movement(Engine& engine, float dt)
             const float moveAmount = math::length(move);
 
             p.strafeTimer = p.shooting ? p.strafeLinger : std::max(0.f, p.strafeTimer - dt);
-            p.strafing = hasControl && (p.shooting || p.strafeTimer > 0.f);
+            p.strafing = controlled && (p.shooting || p.strafeTimer > 0.f);
 
             p.sinceGrounded = cc.grounded ? 0.f : p.sinceGrounded + dt;
-            p.sinceJumpPressed =
-                engine.actions().pressed(engine.actions().find("jump")) ? 0.f : p.sinceJumpPressed + dt;
+            p.sinceJumpPressed = controlled && engine.actions().pressed(engine.actions().find("jump"))
+                                     ? 0.f
+                                     : p.sinceJumpPressed + dt;
             p.climbCooldown = std::max(0.f, p.climbCooldown - dt);
             const bool jumpQueued = p.sinceJumpPressed <= p.jumpBuffer;
 
@@ -209,7 +212,7 @@ void update_player_movement(Engine& engine, float dt)
                 p.moveInput = {0, moveAmount};
             }
 
-            const bool jumpHeld = engine.actions().down(engine.actions().find("jump"));
+            const bool jumpHeld = controlled && engine.actions().down(engine.actions().find("jump"));
             if (cc.grounded && p.verticalVelocity <= 0.f)
             {
                 p.verticalVelocity = -1.0f;

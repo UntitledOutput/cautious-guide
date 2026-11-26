@@ -199,6 +199,8 @@ namespace graphics
         BlendOp op = BlendOp::Add;
         BlendFactor src = BlendFactor::SrcAlpha, dst = BlendFactor::InvSrcAlpha;
         UiShade shade = UiShade::Texture;
+        bool clipped = false;
+        math::vec4 clip{0, 0, 0, 0};
         bool operator==(const UiDrawState&) const = default;
     };
 }

@@ -6,11 +6,33 @@
 #include "game/collision_layers.hpp"
 #include "game/shader_watcher.hpp"
 #include "game/states/game_state.hpp"
+#include "game/ui/screen_overlay.hpp"
+#include "game/ui/ui_context.hpp"
 #include "graphics/model.hpp"
 
 #include <cstddef>
 #include <memory>
 #include <random>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct RosterEntry
+{
+    std::string name;
+    int team = 0;
+    bool local = false;
+};
+
+inline std::string stage_label(std::string_view map)
+{
+    std::string out(map);
+    if (out.starts_with("Fld_"))
+        out.erase(0, 4);
+    if (const size_t cut = out.find('_'); cut != std::string::npos)
+        out.resize(cut);
+    return out;
+}
 
 struct SplatGame : GameCtrl
 {
@@ -30,6 +52,16 @@ struct SplatGame : GameCtrl
     std::unique_ptr<fx::ParticleMgr> particles;
 
     std::map<std::string, std::string> config;
+
+    std::unique_ptr<ui::UiContext> ui;
+    std::unique_ptr<ui::ScreenOverlay> overlay;
+    std::vector<RosterEntry> roster;
+
+    std::string config_or(const std::string& key, const std::string& fallback) const
+    {
+        const auto it = config.find(key);
+        return it != config.end() && !it->second.empty() ? it->second : fallback;
+    }
 
 private:
     std::mt19937 inkRng{1};

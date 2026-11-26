@@ -119,6 +119,10 @@ struct Player
     HairPhysics hair;
 
     float blinkTimer = 3.0f;
+    bool local = true;
+    bool inputLocked = false;
+    int team = 0;
+    std::string name;
     int skinIndex;
     int eyeIndex;
 };

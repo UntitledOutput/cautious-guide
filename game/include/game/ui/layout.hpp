@@ -127,6 +127,7 @@ namespace ui
         void apply_messages(const MessageLibrary& messages);
         const LayoutResource& resource() const { return *res; }
 
+        bool has_animation(std::string_view animation) const;
         bool play(std::string_view animation, bool restart = true);
         void stop(std::string_view animation);
         void set_frame(std::string_view animation, float frame);
@@ -153,6 +154,12 @@ namespace ui
         void apply_override(const bflyt::Pane& replacement, const LayoutResource& owner);
         void apply_animation(const AnimationResource& anim, float frame);
         graphics::UiDrawState material_state(const PaneState& s) const;
+        graphics::UiDrawState material_state(u16 material, const LayoutResource& owner) const;
+        void draw_window(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
+        void draw_capture(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
+        void submit_rect(graphics::RenderMgr& r, const math::mat4& world, math::vec2 topLeft, math::vec2 bottomRight,
+                         const std::array<math::vec2, 4>& uv, const graphics::UiDrawState& state,
+                         const std::array<bflyt::Color, 4>& colors, float alpha) const;
 
         void draw_children(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void draw_pane(graphics::RenderMgr& r, int index, const math::mat4& parentWorld, int parentIndex,
@@ -167,5 +174,7 @@ namespace ui
         std::vector<MaterialState> materials;
         std::vector<std::unique_ptr<LayoutInstance>> parts;
         std::unordered_map<std::string, Player> players;
+        std::vector<bool> captureSource;
+        std::vector<int> captureUse;
     };
 }

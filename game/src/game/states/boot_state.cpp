@@ -2,6 +2,7 @@
 
 #include "core/engine.hpp"
 #include "game/game.hpp"
+#include "game/states/lobby_scene.hpp"
 #include "game/states/match_scene.hpp"
 
 #include <memory>
@@ -11,7 +12,10 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     GameState::on_enter(game, engine);
 
     auto splatGame = dynamic_cast<SplatGame*>(&game);
-    splatGame->load_new_state(std::make_unique<MatchScene>());
+    if (splatGame->config_or("start", "lobby") == "match")
+        splatGame->load_new_state(std::make_unique<MatchScene>());
+    else
+        splatGame->load_new_state(std::make_unique<LobbyScene>());
 }
 
 void BootState::on_exit(GameCtrl& game, Engine& engine) {}

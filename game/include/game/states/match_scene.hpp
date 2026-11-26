@@ -4,6 +4,8 @@
 #include "game/scene_camera.hpp"
 #include "game/states/game_state.hpp"
 #include "game/ui/match_hud.hpp"
+#include "game/ui/match_intro.hpp"
+#include "game/ui/match_result.hpp"
 
 #include <vector>
 
@@ -19,7 +21,23 @@ public:
     void on_render(GameCtrl& game, Engine& engine, float delta) override;
 
 private:
+    enum class Phase
+    {
+        Intro,
+        Preview,
+        Countdown,
+        Playing,
+        Finishing,
+        Results,
+        Leaving
+    };
+
     void draw_tweak_window(SplatGame& game, Engine& engine);
+    void spawn_teams(SplatGame& game, Engine& engine, const MapScene& mapScene, ecs::Entity cameraEntity);
+    void lock_players(Engine& engine, bool locked);
+    void end_intro(Engine& engine);
+    void show_results(SplatGame& game, Engine& engine);
+    void update_flow(SplatGame& game, Engine& engine, float delta);
 
     std::vector<ecs::Entity> _balls;
     int _ballCount = 200;
@@ -31,4 +49,13 @@ private:
     std::vector<graphics::CameraAnimData> introCameras;
     bool introPlaying = false;
     StageResources stage;
+    std::unique_ptr<ui::MatchIntro> intro;
+    std::unique_ptr<ui::MatchResult> result;
+    Phase phase = Phase::Intro;
+    float phaseTime = 0.0f;
+    float matchSeconds = 180.0f;
+    float timeLeft = 180.0f;
+    int localTeam = 0;
+    ecs::Entity mapEntity = ecs::null_entity;
+    std::vector<ui::NameTagTarget> nameTargets;
 };

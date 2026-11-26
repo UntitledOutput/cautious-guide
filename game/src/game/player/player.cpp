@@ -227,8 +227,9 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             const auto& models = engine.models();
             const auto modelHandle = engine.world().get<ModelRenderer>(p.model).model;
 
-            const bool swimHeld = engine.actions().down(engine.actions().find("swim"));
-            const bool shootHeld = engine.actions().down(engine.actions().find("shoot"));
+            const bool controlled = p.local && !p.inputLocked;
+            const bool swimHeld = controlled && engine.actions().down(engine.actions().find("swim"));
+            const bool shootHeld = controlled && engine.actions().down(engine.actions().find("shoot"));
             p.shooting = shootHeld && !swimHeld;
 
             auto request = [&](const std::string& clip)

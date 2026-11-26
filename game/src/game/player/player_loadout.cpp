@@ -213,7 +213,7 @@ void give_player_weapon(SplatGame& game_, Engine& engine, ecs::Entity& playerEnt
     apply_weapon_params(engine, weapon, player, "Shot_First_00");
 }
 
-ecs::Entity setup_player(SplatGame& game_, Engine& engine)
+ecs::Entity setup_player(SplatGame& game_, Engine& engine, bool local, int team)
 {
     auto playerEntity = engine.world().create();
     auto& playerTransform = engine.world().add<scene::Transform>(playerEntity);
@@ -222,6 +222,8 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
 
     auto& player = engine.world().add<Player>(playerEntity);
     player.moveSpeed = player.runSpeed;
+    player.local = local;
+    player.team = team;
 
     auto& c = engine.world().add<physics::Collider>(playerEntity);
     c.shape = physics::ShapeType::Capsule;
@@ -295,7 +297,9 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     give_instance_materials(engine, hlf);
 
     give_player_weapon(game_, engine, playerEntity);
-    engine.world().get<Weapon>(player.weapon).model = weaponModel;
+    auto& playerWeapon = engine.world().get<Weapon>(player.weapon);
+    playerWeapon.model = weaponModel;
+    engine.world().get<InkEmitter>(playerWeapon.paintEmitter).color = team;
 
     return playerEntity;
 }

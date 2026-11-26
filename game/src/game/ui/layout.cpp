@@ -114,6 +114,33 @@ namespace ui
             return m;
         }
 
+        bool g_clipped = false;
+        math::vec4 g_clip{0, 0, 0, 0};
+        int g_captureDepth = 0;
+
+        std::array<math::vec2, 4> flipped(std::array<math::vec2, 4> uv, u8 flip)
+        {
+            for (math::vec2& t : uv)
+            {
+                const math::vec2 o = t;
+                switch (flip)
+                {
+                    case 1: t = {1.0f - o.x, o.y}; break;
+                    case 2: t = {o.x, 1.0f - o.y}; break;
+                    case 3: t = {o.y, 1.0f - o.x}; break;
+                    case 4: t = {1.0f - o.x, 1.0f - o.y}; break;
+                    case 5: t = {1.0f - o.y, o.x}; break;
+                    default: break;
+                }
+            }
+            return uv;
+        }
+
+        std::array<math::vec2, 4> uv_rect(float u0, float v0, float u1, float v1)
+        {
+            return {math::vec2{u0, v0}, math::vec2{u1, v0}, math::vec2{u0, v1}, math::vec2{u1, v1}};
+        }
+
         math::vec2 apply_srt(math::vec2 uv, const bflyt::TexSrt& t)
         {
             constexpr float deg = std::numbers::pi_v<float> / 180.0f;
@@ -311,6 +338,15 @@ namespace ui
         }
         for (size_t i = 0; i < res->layout.materials.size(); ++i)
             materials.push_back(default_material(*res, u16(i)));
+        captureSource.assign(src.size(), false);
+        captureUse.assign(src.size(), -1);
+        for (size_t i = 0; i < src.size(); ++i)
+        {
+            if (src[i].user("CaptureOn"))
+                captureSource[i] = true;
+            if (const bflyt::UserData* use = src[i].user("CaptureUseName"))
+                captureUse[i] = res->layout.find_pane(use->text);
+        }
         for (size_t i = 0; i < src.size(); ++i)
         {
             if (!res->parts[i])
@@ -384,6 +420,11 @@ namespace ui
             if (parts[i])
                 parts[i]->apply_messages(messages, root, prefix + p.name + "-");
         }
+    }
+
+    bool LayoutInstance::has_animation(std::string_view animation) const
+    {
+        return res->animations.contains(std::string(animation));
     }
 
     bool LayoutInstance::play(std::string_view animation, bool restart)
@@ -567,6 +608,8 @@ namespace ui
         const PaneState& s = panes[index];
         if (!s.visible)
             return;
+        if (captureSource[index])
+            return;
 
         const math::vec2 offset =
             parentIndex >= 0 ? anchor(p, res->layout.panes[parentIndex], panes[parentIndex]) : math::vec2{0, 0};
@@ -581,6 +624,9 @@ namespace ui
                 break;
             case bflyt::PaneKind::Text:
                 draw_text(r, index, world, own);
+                break;
+            case bflyt::PaneKind::Window:
+                draw_window(r, index, world, own);
                 break;
             case bflyt::PaneKind::Part:
                 if (const LayoutInstance* part = parts[index].get(); part && !part->panes.empty())
@@ -599,12 +645,18 @@ namespace ui
 
     graphics::UiDrawState LayoutInstance::material_state(const PaneState& s) const
     {
+        return material_state(s.material, *s.materialOwner);
+    }
+
+    graphics::UiDrawState LayoutInstance::material_state(u16 material, const LayoutResource& owner) const
+    {
         graphics::UiDrawState state;
-        const LayoutResource& owner = *s.materialOwner;
-        if (s.material >= owner.layout.materials.size())
+        state.clipped = g_clipped;
+        state.clip = g_clip;
+        if (material >= owner.layout.materials.size())
             return state;
-        const bflyt::Material& mat = owner.layout.materials[s.material];
-        const MaterialState animated = &owner == res ? materials[s.material] : default_material(owner, s.material);
+        const bflyt::Material& mat = owner.layout.materials[material];
+        const MaterialState animated = &owner == res ? materials[material] : default_material(owner, material);
 
         state.black = animated.black;
         state.white = animated.white;
@@ -650,6 +702,12 @@ namespace ui
                                      {left, top - s.size.y, 0},
                                      {left + s.size.x, top - s.size.y, 0}};
 
+        if (captureUse[index] >= 0)
+        {
+            draw_capture(r, index, world, a);
+            return;
+        }
+
         const graphics::UiDrawState state = material_state(s);
         const LayoutResource& owner = *s.materialOwner;
         const bflyt::Material* mat =
@@ -676,6 +734,187 @@ namespace ui
             v.color.w *= a;
         }
         r.submit_ui_quad(quad, state);
+    }
+
+    void LayoutInstance::submit_rect(graphics::RenderMgr& r, const math::mat4& world, math::vec2 tl, math::vec2 br,
+                                     const std::array<math::vec2, 4>& uv, const graphics::UiDrawState& state,
+                                     const std::array<bflyt::Color, 4>& colors, float a) const
+    {
+        if (br.x <= tl.x || tl.y <= br.y)
+            return;
+        const math::vec3 local[4] = {{tl.x, tl.y, 0}, {br.x, tl.y, 0}, {tl.x, br.y, 0}, {br.x, br.y, 0}};
+        std::array<graphics::UiVertex, 4> quad;
+        for (int i = 0; i < 4; ++i)
+        {
+            const math::vec3 pos = math::transform_point(world, local[i]);
+            quad[i].position = {pos.x, pos.y};
+            for (int t = 0; t < graphics::ui_max_textures; ++t)
+                quad[i].uv[t] = uv[i];
+            quad[i].color = to_vec4(colors[i]);
+            quad[i].color.w *= a;
+        }
+        r.submit_ui_quad(quad, state);
+    }
+
+    void LayoutInstance::draw_window(graphics::RenderMgr& r, int index, const math::mat4& world, float a) const
+    {
+        const bflyt::Pane& p = res->layout.panes[index];
+        const PaneState& s = panes[index];
+        if (a <= 0.0f || s.size.x == 0.0f || s.size.y == 0.0f)
+            return;
+
+        const LayoutResource& owner = *s.materialOwner;
+        const float left = rect_left(p.origin_x(), s.size.x);
+        const float top = rect_top(p.origin_y(), s.size.y);
+        const float right = left + s.size.x, bottom = top - s.size.y;
+        const float fl = p.windowFrameSize[0], fr = p.windowFrameSize[1];
+        const float ft = p.windowFrameSize[2], fb = p.windowFrameSize[3];
+        const bflyt::WindowKind kind = p.window_kind();
+        const std::array<bflyt::Color, 4> white{bflyt::Color{255, 255, 255, 255}, bflyt::Color{255, 255, 255, 255},
+                                                bflyt::Color{255, 255, 255, 255}, bflyt::Color{255, 255, 255, 255}};
+        const std::array<bflyt::Color, 4>& frameColors = (p.windowFlags & 2) ? s.vertexColors : white;
+
+        const bool drawContent = kind != bflyt::WindowKind::HorizontalNoContent && !(p.windowFlags & 16);
+        if (drawContent)
+        {
+            math::vec2 tl{left + fl - p.windowInflation[0], top - ft + p.windowInflation[2]};
+            math::vec2 br{right - fr + p.windowInflation[1], bottom + fb - p.windowInflation[3]};
+            if (kind != bflyt::WindowKind::Around)
+            {
+                tl.y = top;
+                br.y = bottom;
+            }
+            const std::array<math::vec2, 4> uv =
+                p.texCoords.empty() ? uv_rect(0, 0, 1, 1)
+                                    : std::array<math::vec2, 4>{p.texCoords[0][0], p.texCoords[0][1],
+                                                                p.texCoords[0][2], p.texCoords[0][3]};
+            submit_rect(r, world, tl, br, uv, material_state(s), s.vertexColors, a);
+        }
+
+        if (p.windowFrames.empty())
+            return;
+        const auto frame = [&](size_t i) -> const bflyt::WindowFrame& { return p.windowFrames[i % p.windowFrames.size()]; };
+        const auto state_of = [&](const bflyt::WindowFrame& f) { return material_state(f.material, owner); };
+        const auto piece = [&](const bflyt::WindowFrame& f, u8 extraFlip, math::vec2 tl, math::vec2 br,
+                               std::array<math::vec2, 4> uv)
+        {
+            uv = flipped(uv, extraFlip);
+            uv = flipped(uv, f.flip);
+            submit_rect(r, world, tl, br, uv, state_of(f), frameColors, a);
+        };
+
+        if (kind != bflyt::WindowKind::Around)
+        {
+            const bool two = p.windowFrames.size() >= 2;
+            const bflyt::WindowFrame& lf = frame(0);
+            const bflyt::WindowFrame& rf = frame(1);
+            const u8 rightFlip = two ? 0 : 1;
+            const float mid = (left + fl + right - fr) * 0.5f;
+            piece(lf, 0, {left, top}, {left + fl, bottom}, uv_rect(0, 0, 1, 1));
+            if (!drawContent)
+            {
+                piece(lf, 0, {left + fl, top}, {mid, bottom}, uv_rect(1, 0, 1, 1));
+                piece(rf, rightFlip, {mid, top}, {right - fr, bottom}, uv_rect(1, 0, 1, 1));
+            }
+            piece(rf, rightFlip, {right - fr, top}, {right, bottom}, uv_rect(0, 0, 1, 1));
+            return;
+        }
+
+        if (p.windowFrames.size() >= 8)
+        {
+            piece(frame(0), 0, {left, top}, {left + fl, top - ft}, uv_rect(0, 0, 1, 1));
+            piece(frame(1), 0, {right - fr, top}, {right, top - ft}, uv_rect(0, 0, 1, 1));
+            piece(frame(2), 0, {left, bottom + fb}, {left + fl, bottom}, uv_rect(0, 0, 1, 1));
+            piece(frame(3), 0, {right - fr, bottom + fb}, {right, bottom}, uv_rect(0, 0, 1, 1));
+            piece(frame(4), 0, {left + fl, top}, {right - fr, top - ft}, uv_rect(0, 0, 1, 1));
+            piece(frame(5), 0, {left + fl, bottom + fb}, {right - fr, bottom}, uv_rect(0, 0, 1, 1));
+            piece(frame(6), 0, {left, top - ft}, {left + fl, bottom + fb}, uv_rect(0, 0, 1, 1));
+            piece(frame(7), 0, {right - fr, top - ft}, {right, bottom + fb}, uv_rect(0, 0, 1, 1));
+            return;
+        }
+
+        const bool single = p.windowFrames.size() < 4;
+        const bflyt::WindowFrame& lt = frame(0);
+        const bflyt::WindowFrame& rt = frame(single ? 0 : 1);
+        const bflyt::WindowFrame& lb = frame(single ? 0 : 2);
+        const bflyt::WindowFrame& rb = frame(single ? 0 : 3);
+        const u8 rtFlip = single ? 1 : 0, lbFlip = single ? 2 : 0, rbFlip = single ? 4 : 0;
+
+        piece(lt, 0, {left, top}, {left + fl, top - ft}, uv_rect(0, 0, 1, 1));
+        piece(rt, rtFlip, {right - fr, top}, {right, top - ft}, uv_rect(0, 0, 1, 1));
+        piece(lb, lbFlip, {left, bottom + fb}, {left + fl, bottom}, uv_rect(0, 0, 1, 1));
+        piece(rb, rbFlip, {right - fr, bottom + fb}, {right, bottom}, uv_rect(0, 0, 1, 1));
+
+        piece(lt, 0, {left + fl, top}, {right - fr, top - ft}, uv_rect(1, 0, 1, 1));
+        piece(lb, lbFlip, {left + fl, bottom + fb}, {right - fr, bottom}, uv_rect(1, 0, 1, 1));
+        piece(lt, 0, {left, top - ft}, {left + fl, bottom + fb}, uv_rect(0, 1, 1, 1));
+        piece(rt, rtFlip, {right - fr, top - ft}, {right, bottom + fb}, uv_rect(0, 1, 1, 1));
+    }
+
+    void LayoutInstance::draw_capture(graphics::RenderMgr& r, int index, const math::mat4& world, float a) const
+    {
+        const bflyt::Pane& p = res->layout.panes[index];
+        const PaneState& s = panes[index];
+        const int source = captureUse[index];
+        if (a <= 0.0f || source < 0 || s.size.x == 0.0f || s.size.y == 0.0f || g_captureDepth > 2)
+            return;
+        const bflyt::Pane& sp = res->layout.panes[size_t(source)];
+        const PaneState& ss = panes[size_t(source)];
+        if (ss.size.x == 0.0f || ss.size.y == 0.0f)
+            return;
+
+        const LayoutResource& owner = *s.materialOwner;
+        const bflyt::Material* mat =
+            s.material < owner.layout.materials.size() ? &owner.layout.materials[s.material] : nullptr;
+        const std::vector<bflyt::TexSrt>* srts =
+            mat ? (&owner == res ? &materials[s.material].texSrts : &mat->texSrts) : nullptr;
+        math::vec2 uv0 = p.texCoords.empty() ? math::vec2{0, 0} : p.texCoords[0][0];
+        math::vec2 uv1 = p.texCoords.empty() ? math::vec2{1, 1} : p.texCoords[0][3];
+        if (srts && !srts->empty())
+        {
+            uv0 = apply_srt(uv0, (*srts)[0]);
+            uv1 = apply_srt(uv1, (*srts)[0]);
+        }
+        if (std::abs(uv1.x - uv0.x) < 1e-4f || std::abs(uv1.y - uv0.y) < 1e-4f)
+            return;
+
+        const float left = rect_left(p.origin_x(), s.size.x), top = rect_top(p.origin_y(), s.size.y);
+        const float sLeft = rect_left(sp.origin_x(), ss.size.x), sTop = rect_top(sp.origin_y(), ss.size.y);
+        const float j = s.size.x / (uv1.x - uv0.x), k = s.size.y / (uv1.y - uv0.y);
+        const float ax = j / ss.size.x, ay = k / ss.size.y;
+        const float bx = left - sLeft * ax - uv0.x * j;
+        const float by = top - sTop * ay + uv0.y * k;
+        const math::mat4 inner = world * math::translate({bx, by, 0.0f}) * math::scale(math::vec3{ax, ay, 1.0f});
+
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (const math::vec3 c : {math::vec3{left, top, 0}, math::vec3{left + s.size.x, top, 0},
+                                   math::vec3{left, top - s.size.y, 0}, math::vec3{left + s.size.x, top - s.size.y, 0}})
+        {
+            const math::vec3 w = math::transform_point(world, c);
+            x0 = std::min(x0, w.x);
+            y0 = std::min(y0, w.y);
+            x1 = std::max(x1, w.x);
+            y1 = std::max(y1, w.y);
+        }
+
+        float tint = 0.0f;
+        for (const bflyt::Color& c : s.vertexColors)
+            tint += c[3] / 255.0f;
+        tint *= 0.25f;
+
+        const bool wasClipped = g_clipped;
+        const math::vec4 wasClip = g_clip;
+        math::vec4 clip{x0, y0, x1, y1};
+        if (wasClipped)
+            clip = {std::max(clip.x, wasClip.x), std::max(clip.y, wasClip.y), std::min(clip.z, wasClip.z),
+                    std::min(clip.w, wasClip.w)};
+        g_clipped = true;
+        g_clip = clip;
+        ++g_captureDepth;
+        draw_children(r, source, inner, a * tint);
+        --g_captureDepth;
+        g_clipped = wasClipped;
+        g_clip = wasClip;
     }
 
     void LayoutInstance::draw_text(graphics::RenderMgr& r, int index, const math::mat4& world, float a) const

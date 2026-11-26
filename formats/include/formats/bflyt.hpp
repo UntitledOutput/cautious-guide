@@ -73,6 +73,27 @@ namespace bflyt
         Color fontShadowWhite{255, 255, 255, 255};
     };
 
+    struct UserData
+    {
+        std::string name;
+        std::string text;
+        std::vector<int> ints;
+        std::vector<float> floats;
+    };
+
+    struct WindowFrame
+    {
+        u16 material = 0xFFFF;
+        u8 flip = 0;
+    };
+
+    enum class WindowKind : u8
+    {
+        Around,
+        Horizontal,
+        HorizontalNoContent
+    };
+
     struct PartOverride
     {
         std::string pane;
@@ -118,8 +139,26 @@ namespace bflyt
         math::vec2 partMagnify{1, 1};
         std::vector<PartOverride> partOverrides;
 
+        std::array<float, 4> windowInflation{0, 0, 0, 0};
+        std::array<float, 4> windowFrameSize{0, 0, 0, 0};
+        u8 windowFlags = 0;
+        std::vector<WindowFrame> windowFrames;
+
+        std::vector<UserData> userData;
+
         int parent = -1;
         std::vector<int> children;
+
+        const UserData* user(std::string_view key) const
+        {
+            for (const UserData& u : userData)
+                if (u.name == key)
+                    return &u;
+            return nullptr;
+        }
+
+        WindowKind window_kind() const { return WindowKind((windowFlags >> 2) & 3); }
+        bool window_one_material() const { return (windowFlags & 1) != 0; }
 
         bool visible() const { return (flags & Visible) != 0; }
         int origin_x() const { return origin & 3; }
