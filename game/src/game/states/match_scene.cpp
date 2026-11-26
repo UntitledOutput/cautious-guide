@@ -355,7 +355,6 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     auto& particles = *dynamic_cast<SplatGame&>(game).particles;
     particles.flush(engine.world(), frameDt);
     game_.paint->flush(engine.world(), engine.physics());
-    debug::updateDebugMenu(engine, frameDt);
 
     draw_tweak_window(game_, engine);
 
