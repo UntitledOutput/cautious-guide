@@ -4,6 +4,7 @@
 #include "game/ui/ui_context.hpp"
 #include "scene/transform.hpp"
 
+#include <utility>
 #include <algorithm>
 
 namespace ui
@@ -58,7 +59,7 @@ namespace ui
             standbyShown = false;
     }
 
-    void MatchIntro::set_name_tags(UiContext& ui, const std::vector<NameTagTarget>& targets)
+    void MatchIntro::set_name_tags(UiContext& ui, const std::vector<NameTagTarget>& targets, int localTeam)
     {
         tags.clear();
         for (const NameTagTarget& t : targets)
@@ -70,7 +71,10 @@ namespace ui
                 continue;
             for (const char* p : {"T_MiiName_00", "T_MiiName_01"})
                 tag.layout->set_text(p, t.name);
-            tag.layout->set_material_white("P_Base_01", {t.color.x, t.color.y, t.color.z});
+            TeamPalette palette = team_palette();
+            if (palette.valid && t.team != localTeam)
+                std::swap(palette.mine, palette.rival);
+            tag.layout->set_palette(palette);
             if (const PaneState* name = tag.layout->pane("N_Name_00"))
                 tag.anchor = {name->translate.x, name->translate.y};
             tags.push_back(std::move(tag));

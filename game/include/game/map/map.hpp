@@ -55,6 +55,7 @@ struct MapObjectPrefab
     std::string unitName;
     graphics::ModelData data;
     const KclFile* kcl = nullptr;
+    graphics::ModelHandle model = graphics::invalid_model;
     bool valid = false;
 };
 
@@ -71,7 +72,19 @@ struct MapPrefetch
     std::vector<MapObjectPrefab> objects;
 };
 
+struct MapBuild
+{
+    MapPrefetch data;
+    MapScene scene;
+    int stage = 0;
+    size_t index = 0;
+    ecs::Entity mainModel = ecs::null_entity;
+    graphics::ModelHandle mainHandle = graphics::invalid_model;
+};
+
 MapPrefetch prefetch_map(Engine& engine, const std::string& mapFile);
+MapBuild begin_map_build(MapPrefetch&& data);
+bool step_map_build(Engine& engine, fx::PaintMgr& paint, MapBuild& build);
 
 MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, MapPrefetch&& data);
 

@@ -15,7 +15,7 @@ namespace ui
     class MatchResult
     {
     public:
-        MatchResult(UiContext& ui, bool won, float ownShare, float otherShare);
+        MatchResult(UiContext& ui, bool won, float ownShare, float otherShare, int points);
 
         void update(float seconds);
         void draw(graphics::RenderMgr& r) const;

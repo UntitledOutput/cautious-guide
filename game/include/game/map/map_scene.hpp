@@ -274,6 +274,7 @@ struct MapScene
     TextParams paint;
     MapEnvSet env;
     std::vector<graphics::CameraAnimData> sceneCameras;
+    float paintArea = 0.0f;
     StageResources resources;
 
     std::vector<const MapObject*> objects_in(std::initializer_list<std::string_view> layers) const;
@@ -287,7 +288,12 @@ struct TeamColors
     math::vec4 a{0.812f, 0.345f, 0.110f, 1.0f};
     math::vec4 b{0.078f, 0.078f, 0.580f, 1.0f};
     math::vec4 neutral{1.0f, 1.0f, 0.0f, 1.0f};
+    math::vec4 aUi{0.92f, 0.62f, 0.37f, 1.0f};
+    math::vec4 bUi{0.31f, 0.31f, 0.78f, 1.0f};
+    math::vec4 neutralUi{1.0f, 1.0f, 0.0f, 1.0f};
 };
+
+std::vector<std::string> team_color_sets(Engine& engine, std::string_view prefix);
 
 TeamColors load_team_colors(Engine& engine, std::string_view set = "Vss_Regular_OrangeBlue_Default");
 

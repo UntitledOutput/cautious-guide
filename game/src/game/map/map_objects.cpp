@@ -182,6 +182,15 @@ namespace
     }
 }
 
+void generate_map_object(Engine& engine, MapObjectPrefab& prefab, StageResources& resources)
+{
+    if (!prefab.valid || prefab.model != graphics::invalid_model)
+        return;
+    prefab.model = engine.models().generate(prefab.unitName, prefab.data);
+    resources.models.push_back(prefab.model);
+    prefab.data = {};
+}
+
 std::vector<MapObjectPrefab> prefetch_map_objects(Engine& engine, const MapScene& mapScene,
                                                   std::initializer_list<std::string_view> layers,
                                                   StageResources& resources)
@@ -216,14 +225,10 @@ void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initialize
     std::unordered_map<std::string, ObjectAsset> cache;
     for (MapObjectPrefab& prefab : prefabs)
     {
+        generate_map_object(engine, prefab, resources);
         ObjectAsset asset;
-        if (prefab.valid)
-        {
-            asset.model = engine.models().generate(prefab.unitName, prefab.data);
-            resources.models.push_back(asset.model);
-            asset.kcl = prefab.kcl;
-            prefab.data = {};
-        }
+        asset.model = prefab.model;
+        asset.kcl = prefab.model != graphics::invalid_model ? prefab.kcl : nullptr;
         cache.emplace(prefab.unitName, asset);
     }
 

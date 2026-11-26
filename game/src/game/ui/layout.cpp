@@ -164,12 +164,18 @@ namespace ui
 
         bool g_clipped = false;
         math::vec4 g_clip{0, 0, 0, 0};
+        TeamPalette g_palette;
         bool g_mapped = false;
         math::vec4 g_mapBlack{0, 0, 0, 0};
         math::vec4 g_mapWhite{1, 1, 1, 1};
 
-        math::vec4 remap(const math::vec4& c)
+        bool g_alphaOnly = false;
+        constexpr float blur_radius = 2.5f;
+
+        math::vec4 remap(math::vec4 c)
         {
+            if (g_alphaOnly)
+                c = {1.0f, 1.0f, 1.0f, c.w};
             return {g_mapBlack.x + (g_mapWhite.x - g_mapBlack.x) * c.x,
                     g_mapBlack.y + (g_mapWhite.y - g_mapBlack.y) * c.y,
                     g_mapBlack.z + (g_mapWhite.z - g_mapBlack.z) * c.z,
@@ -261,6 +267,10 @@ namespace ui
         for (graphics::TextureHandle t : owned)
             engine.renderer().destroy_texture(t);
     }
+
+    void set_team_palette(const TeamPalette& palette) { g_palette = palette; }
+
+    const TeamPalette& team_palette() { return g_palette; }
 
     MessageLibrary::MessageLibrary(Engine& engine, std::string path)
     {
@@ -417,6 +427,29 @@ namespace ui
                 captureSource[i] = true;
             if (const bflyt::UserData* use = src[i].user("CaptureUseName"))
                 captureUse[i] = res->layout.find_pane(use->text);
+        }
+        teamBindings.assign(src.size(), {});
+        for (size_t i = 0; i < src.size(); ++i)
+        {
+            const bflyt::UserData* use = src[i].user("TeamColorUse");
+            if (!use)
+                continue;
+            TeamBinding& b = teamBindings[i];
+            b.team = use->text == "MyTeam"     ? 0
+                     : use->text == "RivalTeam" ? 1
+                     : use->text == "FesTeamA"  ? 2
+                     : use->text == "FesTeamB"  ? 3
+                                                : 4;
+            const auto shade = [&](std::string_view key)
+            {
+                const bflyt::UserData* u = src[i].user(key);
+                return u && !u->ints.empty() ? u->ints[0] : -1;
+            };
+            b.white = shade("TeamColorWhite");
+            b.black = shade("TeamColorBlack");
+            b.vertexTop = shade("TeamColorVtxT");
+            b.vertexBottom = shade("TeamColorVtxB");
+            hasTeamBindings = true;
         }
         for (size_t i = 0; i < src.size(); ++i)
         {
@@ -588,6 +621,83 @@ namespace ui
         for (auto& part : parts)
             if (part)
                 part->update(seconds);
+        apply_team_colors();
+    }
+
+    void LayoutInstance::set_palette(const TeamPalette& p)
+    {
+        palette = p;
+        hasPalette = true;
+        for (auto& part : parts)
+            if (part)
+                part->set_palette(p);
+        apply_team_colors();
+    }
+
+    void LayoutInstance::apply_team_colors()
+    {
+        if (!hasTeamBindings)
+            return;
+        const TeamPalette& pal = hasPalette ? palette : team_palette();
+        if (!pal.valid)
+            return;
+        const auto base = [&](int team)
+        {
+            switch (team)
+            {
+                case 0: return pal.mine;
+                case 1: return pal.rival;
+                case 2: return pal.festA;
+                case 3: return pal.festB;
+                default: return pal.neutral;
+            }
+        };
+        const auto shaded = [](math::vec4 c, int k)
+        {
+            switch (k)
+            {
+                case 0: return math::vec3{c.x * 0.55f, c.y * 0.55f, c.z * 0.55f};
+                case 2: return math::vec3{c.x * 0.3f, c.y * 0.3f, c.z * 0.3f};
+                case 3: return math::vec3{c.x + (1.0f - c.x) * 0.45f, c.y + (1.0f - c.y) * 0.45f, c.z + (1.0f - c.z) * 0.45f};
+                default: return math::vec3{c.x, c.y, c.z};
+            }
+        };
+        const auto to_byte = [](float v) { return u8(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+        for (size_t i = 0; i < teamBindings.size(); ++i)
+        {
+            const TeamBinding& b = teamBindings[i];
+            if (b.team < 0)
+                continue;
+            const math::vec4 c = base(b.team);
+            PaneState& s = panes[i];
+            const auto paint_vertex = [&](int k, int first)
+            {
+                const math::vec3 v = shaded(c, k);
+                for (int n = first; n < first + 2; ++n)
+                {
+                    s.vertexColors[size_t(n)][0] = to_byte(v.x);
+                    s.vertexColors[size_t(n)][1] = to_byte(v.y);
+                    s.vertexColors[size_t(n)][2] = to_byte(v.z);
+                }
+            };
+            if (b.vertexTop >= 0)
+                paint_vertex(b.vertexTop, 0);
+            if (b.vertexBottom >= 0)
+                paint_vertex(b.vertexBottom, 2);
+            if (s.materialOwner != res || s.material >= materials.size())
+                continue;
+            MaterialState& m = materials[s.material];
+            if (b.white >= 0)
+            {
+                const math::vec3 v = shaded(c, b.white);
+                m.white = {v.x, v.y, v.z, m.white.w};
+            }
+            if (b.black >= 0)
+            {
+                const math::vec3 v = shaded(c, b.black);
+                m.black = {v.x, v.y, v.z, m.black.w};
+            }
+        }
     }
 
     void LayoutInstance::apply_animation(const AnimationResource& anim, float frame)
@@ -1030,9 +1140,33 @@ namespace ui
         g_mapped = true;
         g_mapBlack = mapBlack;
         g_mapWhite = mapWhite;
+        const bflyt::UserData* format = sp.user("CaptureOn");
+        const bool alphaOnly = format && format->text == "BC4A";
+        const bflyt::UserData* filter = sp.user("MultiFilterFile");
+        const bflyt::UserData* scaleData = sp.user("CaptureScale");
+        const float captureScale = scaleData && !scaleData->floats.empty() ? scaleData->floats[0] : 1.0f;
+        const bool wasAlphaOnly = g_alphaOnly;
+        g_alphaOnly = wasAlphaOnly || alphaOnly;
         ++g_captureDepth;
-        draw_children(r, source, inner, a * tint);
+        if (filter)
+        {
+            const float radius = blur_radius / std::max(0.25f, captureScale);
+            constexpr int taps = 8;
+            const float tapAlpha = a * tint * 0.3f;
+            for (int t = 0; t < taps; ++t)
+            {
+                const float angle = 6.2831853f * float(t) / float(taps);
+                const math::mat4 shifted =
+                    world * math::translate({std::cos(angle) * radius, std::sin(angle) * radius, 0.0f}) *
+                    math::translate({bx, by, 0.0f}) * math::scale(math::vec3{ax, ay, 1.0f});
+                draw_children(r, source, shifted, tapAlpha);
+            }
+            draw_children(r, source, inner, tapAlpha);
+        }
+        else
+            draw_children(r, source, inner, a * tint);
         --g_captureDepth;
+        g_alphaOnly = wasAlphaOnly;
         g_clipped = wasClipped;
         g_clip = wasClip;
         g_mapped = wasMapped;

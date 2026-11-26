@@ -100,6 +100,8 @@ bool Weapon::paint_ray(Engine& engine, SplatGame& game, math::vec3 from, math::v
     {
         const int stamp = ink->stamps.empty() ? -1 : ink->stamps[game.next_stamp(ink->stamps.size())];
         game.paint->apply_paint(*target, hit->point, hit->normal, ink->color, size, stamp, stampDir, ink->heightRange);
+        const float radius = stamp >= 0 ? size * game.paint->stampScale : size;
+        game.splatPoints.paint(ink->owner, ink->color, hit->point, hit->normal, radius * 0.6f);
     }
     return true;
 }

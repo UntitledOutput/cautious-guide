@@ -20,7 +20,7 @@ namespace ui
         }
     }
 
-    MatchResult::MatchResult(UiContext& ui, bool won_, float own, float other)
+    MatchResult::MatchResult(UiContext& ui, bool won_, float own, float other, int points)
         : won(won_)
         , ownShare(own)
         , otherShare(other)
@@ -37,6 +37,9 @@ namespace ui
             winNode->visible = won;
         if (PaneState* loseNode = result->pane("N_Lose_00"))
             loseNode->visible = !won;
+        const std::u16string pointsText = ui.layout_text(result_layout, "T_NumUnit_00");
+        result->set_text("T_NumUnit_00", pointsText.empty() ? to_u16(std::to_string(points))
+                                                            : format_numbers(pointsText, {points}));
         if (LayoutInstance* meter = result->part(meter_part))
         {
             meter->set_text("T_PlayerPercent_00", percent(ownShare));

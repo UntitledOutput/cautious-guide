@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cmath>
 #include <future>
+#include <random>
 #include <string>
 
 namespace
@@ -45,12 +46,14 @@ namespace
     std::vector<RosterEntry> default_roster(const SplatGame& game)
     {
         std::vector<RosterEntry> out;
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < MatchSession::max_players; ++i)
         {
             RosterEntry e;
             e.local = i == 0;
             e.team = i % 2;
             e.name = e.local ? game.config_or("name", "You") : "Player " + std::to_string(i + 1);
+            if (e.local)
+                e.profile = game.profile;
             out.push_back(e);
         }
         return out;
@@ -68,45 +71,39 @@ namespace
     }
 }
 
-void MatchScene::spawn_teams(SplatGame& game, Engine& engine, const MapScene& mapScene, ecs::Entity cameraEntity)
+void MatchScene::spawn_player(SplatGame& game, Engine& engine, size_t index)
 {
     auto& w = engine.world();
-    if (game.roster.empty())
-        game.roster = default_roster(game);
-
-    const TeamColors tc = load_team_colors(engine, "Vss_Regular_PinkOrange");
-    std::array<int, 2> slot{0, 0};
-    for (const RosterEntry& entry : game.roster)
+    const RosterEntry& entry = game.roster[index];
+    const int team = std::clamp(entry.team, 0, 1);
+    const ecs::Entity plr = setup_player(game, engine, entry.local, team);
+    w.get<Player>(plr).name = entry.name;
+    if (entry.local)
     {
-        const int team = std::clamp(entry.team, 0, 1);
-        const ecs::Entity plr = setup_player(game, engine, entry.local, team);
-        w.get<Player>(plr).name = entry.name;
-        if (entry.local)
-        {
-            localTeam = team;
-            w.get<PlayerCamera>(cameraEntity).player = plr;
-        }
-
-        if (const MapObject* spawn = team_spawn(mapScene, team))
-        {
-            const float yaw = spawn->rotationDeg.y * 0.01745329f;
-            const math::vec3 right{std::cos(yaw), 0.0f, -std::sin(yaw)};
-            const int k = slot[size_t(team)]++;
-            const float side = (float(k) - 1.5f) * spawn_spacing;
-            auto& t = w.get<scene::Transform>(plr);
-            t.position = spawn->position + right * side;
-            t.rotation = math::angle_axis(yaw, {0.0f, 1.0f, 0.0f});
-            scene::snap_interpolation(w, plr);
-            if (entry.local)
-                w.get<PlayerCamera>(cameraEntity).angle = yaw + 3.14159265f;
-        }
-
-        ui::NameTagTarget tag;
-        tag.entity = plr;
-        tag.name = ui::to_u16(entry.name);
-        tag.color = team == 0 ? tc.a : tc.b;
-        nameTargets.push_back(tag);
+        localTeam = team;
+        localPlayer = plr;
+        w.get<PlayerCamera>(cameraEntity).player = plr;
     }
+
+    if (const MapObject* spawn = team_spawn(loadedMap, team))
+    {
+        const float yaw = spawn->rotationDeg.y * 0.01745329f;
+        const math::vec3 right{std::cos(yaw), 0.0f, -std::sin(yaw)};
+        const int k = spawnSlot[size_t(team)]++;
+        const float side = (float(k) - 1.5f) * spawn_spacing;
+        auto& t = w.get<scene::Transform>(plr);
+        t.position = spawn->position + right * side;
+        t.rotation = math::angle_axis(yaw, {0.0f, 1.0f, 0.0f});
+        scene::snap_interpolation(w, plr);
+        if (entry.local)
+            w.get<PlayerCamera>(cameraEntity).angle = yaw + 3.14159265f;
+    }
+
+    ui::NameTagTarget tag;
+    tag.entity = plr;
+    tag.name = ui::to_u16(entry.name);
+    tag.team = team;
+    nameTargets.push_back(tag);
 }
 
 void MatchScene::lock_players(Engine& engine, bool locked)
@@ -129,12 +126,37 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
         inkSeed = u32(std::stoul(it->second));
     game_.seed_ink(inkSeed);
 
-    const TeamColors tc = load_team_colors(engine, "Vss_Regular_PinkOrange");
-    game_.paint->paintColors[0] = tc.a;
-    game_.paint->paintColors[1] = tc.b;
-    game_.paint->paintColors[3] = tc.neutral;
+    const ModeInfo& mode = mode_info(game_.session.mode);
+    std::string colorSet = game_.config_or("team_colors", "");
+    if (colorSet.empty())
+    {
+        const std::vector<std::string> sets = team_color_sets(engine, mode.colorSetPrefix);
+        if (!sets.empty())
+        {
+            std::random_device rd;
+            const u32 colorSeed =
+                game_.config.contains("color_seed") ? u32(std::stoul(game_.config["color_seed"])) : u32(rd());
+            colorSet = sets[colorSeed % sets.size()];
+        }
+        else
+            colorSet = "Vss_Regular_PinkOrange";
+    }
+    teamColors = load_team_colors(engine, colorSet);
+    game_.paint->paintColors[0] = teamColors.a;
+    game_.paint->paintColors[1] = teamColors.b;
+    game_.paint->paintColors[3] = teamColors.neutral;
+    game_.splatPoints.reset(2.0f, 0.0f);
+    localPlayer = ecs::null_entity;
+    loadBudgetMs = std::clamp(std::stof(game_.config_or("load_budget_ms", "6")), 1.0f, 100.0f);
 
-    mapName = game_.config_or("map", "");
+    if (game_.roster.empty())
+        game_.roster = game_.session.count() > 0 ? game_.session.roster() : default_roster(game_);
+    for (const RosterEntry& entry : game_.roster)
+        if (entry.local)
+            localTeam = std::clamp(entry.team, 0, 1);
+    apply_ui_palette();
+
+    mapName = game_.session.map.empty() ? game_.config_or("map", "") : game_.session.map;
     holdOpening = false;
     loadedMap = {};
     nameTargets.clear();
@@ -153,14 +175,18 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
 void MatchScene::update_loading(SplatGame& game, Engine& engine)
 {
+    using clock = std::chrono::steady_clock;
+    const auto start = clock::now();
+    const auto budget = std::chrono::duration<float, std::milli>(loadBudgetMs);
+    const auto within_budget = [&] { return clock::now() - start < budget; };
+
     switch (loadStep)
     {
         case 0:
         {
             if (loader.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return;
-            MapPrefetch data = loader.get();
-            prof::Scope scope("load_commit_map");
+            build = std::make_unique<MapBuild>(begin_map_build(loader.get()));
             cameraEntity = engine.world().create();
             engine.world().add<graphics::Camera>(cameraEntity);
             engine.world().add<scene::Transform>(cameraEntity);
@@ -169,27 +195,64 @@ void MatchScene::update_loading(SplatGame& game, Engine& engine)
             gc.fov = 55.f;
             gc.z_near = 2.f;
             gc.z_far = 20000.f;
-
             mapEntity = engine.world().create();
-            loadedMap = setup_map(engine, mapEntity, *game.paint, std::move(data));
-            stage = std::move(loadedMap.resources);
-            loadedMap.resources = {};
             ++loadStep;
             return;
         }
         case 1:
         {
+            prof::Scope scope("load_commit_map");
+            do
+            {
+                if (step_map_build(engine, *game.paint, *build))
+                {
+                    loadedMap = std::move(build->scene);
+                    stage = std::move(loadedMap.resources);
+                    loadedMap.resources = {};
+                    build.reset();
+                    const float total = std::max(1.0f, std::stof(game.config_or("turf_points_total", "2600")));
+                    game.splatPoints.reset(2.0f, loadedMap.paintArea > 0.0f ? total / loadedMap.paintArea : 0.0f);
+                    spawnIndex = 0;
+                    spawnSlot = {0, 0};
+                    nameTargets.clear();
+                    ++loadStep;
+                    return;
+                }
+            } while (within_budget());
+            return;
+        }
+        case 2:
+        {
             prof::Scope scope("load_commit_players");
-            nameTargets.clear();
-            spawn_teams(game, engine, loadedMap, cameraEntity);
-            lock_players(engine, true);
-            ++loadStep;
+            do
+            {
+                if (spawnIndex >= game.roster.size())
+                {
+                    lock_players(engine, true);
+                    ++loadStep;
+                    return;
+                }
+                spawn_player(game, engine, spawnIndex++);
+            } while (within_budget());
             return;
         }
         default:
             finish_loading(game, engine);
             return;
     }
+}
+
+void MatchScene::apply_ui_palette()
+{
+    const math::vec4 a = teamColors.aUi, b = teamColors.bUi;
+    ui::TeamPalette palette;
+    palette.mine = localTeam == 0 ? a : b;
+    palette.rival = localTeam == 0 ? b : a;
+    palette.festA = a;
+    palette.festB = b;
+    palette.neutral = teamColors.neutralUi;
+    palette.valid = true;
+    ui::set_team_palette(palette);
 }
 
 void MatchScene::finish_loading(SplatGame& game_, Engine& engine)
@@ -205,8 +268,10 @@ void MatchScene::finish_loading(SplatGame& game_, Engine& engine)
     hudInput.secondsLeft = timeLeft;
 
     hud = std::make_unique<ui::MatchHud>(*game_.ui);
-    intro = std::make_unique<ui::MatchIntro>(*game_.ui, stage_label(mapName), "cRegular", "cPnt");
-    intro->set_name_tags(*game_.ui, nameTargets);
+    apply_ui_palette();
+    intro = std::make_unique<ui::MatchIntro>(*game_.ui, stage_label(mapName), mode_info(game_.session.mode).nameLabel,
+                                             game_.session.rule);
+    intro->set_name_tags(*game_.ui, nameTargets, localTeam);
     result.reset();
 
     introCameras = std::move(loadedMap.sceneCameras);
@@ -217,7 +282,7 @@ void MatchScene::finish_loading(SplatGame& game_, Engine& engine)
         if (c.name == preferred || (!chosen && c.name.starts_with("StageInDemo")))
             chosen = &c;
     introPlaying = chosen != nullptr;
-    introSeconds = chosen ? float(chosen->frameCount) / 60.0f : 0.0f;
+    introSeconds = std::max(0.0f, std::stof(game_.config_or("intro_seconds", "2")));
     if (chosen)
         play_scene_camera(engine, *chosen, 1.0f, true);
 
@@ -249,6 +314,7 @@ void MatchScene::on_exit(GameCtrl& game, Engine& engine)
         }
     }
     loadedMap = {};
+    build.reset();
     hud.reset();
     intro.reset();
     result.reset();
@@ -279,7 +345,15 @@ void MatchScene::show_results(SplatGame& game, Engine& engine)
         own = turf.share(localTeam);
         other = turf.share(1 - localTeam);
     }
-    result = std::make_unique<ui::MatchResult>(*game.ui, own >= other, own, other);
+    const ResultOverride& o = game.resultOverride;
+    own = o.ownShare.value_or(own);
+    other = o.otherShare.value_or(other);
+    const bool won = o.win.value_or(own >= other);
+    int points = game.splatPoints.points(localPlayer);
+    if (won)
+        points += std::max(0, std::stoi(game.config_or("win_bonus", "300")));
+    points = o.points.value_or(points);
+    result = std::make_unique<ui::MatchResult>(*game.ui, won, own, other, points);
     phase = Phase::Results;
     phaseTime = 0.0f;
 }
@@ -312,13 +386,10 @@ void MatchScene::update_flow(SplatGame& game, Engine& engine, float delta)
         {
             if (!game.overlay->clear())
                 break;
-            const bool flyoverDone =
-                !introPlaying || !scene_camera_active(engine) || phaseTime >= introSeconds + 0.5f;
-            if (flyoverDone && intro)
-                intro->hide_standby();
+            const bool minimumShown = phaseTime >= introSeconds;
             const bool timedOut = joinTimeout > 0.0f && sinceLoad >= joinTimeout;
             const bool waiting = holdOpening || (!players_ready(game) && !timedOut);
-            if ((flyoverDone && !waiting) || (allowIntroSkip && confirm))
+            if ((minimumShown && !waiting) || (allowIntroSkip && confirm))
                 end_intro(engine);
             break;
         }

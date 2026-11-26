@@ -12,4 +12,5 @@ struct InkEmitter
     float splatSize = 1.5f;
     std::vector<int> stamps;
     float heightRange = 0.0f;
+    ecs::Entity owner = ecs::null_entity;
 };

@@ -117,6 +117,28 @@ namespace ui
             graphics::invalid_handle, graphics::invalid_handle, graphics::invalid_handle};
     };
 
+    struct TeamPalette
+    {
+        math::vec4 mine{1, 1, 1, 1};
+        math::vec4 rival{1, 1, 1, 1};
+        math::vec4 festA{1, 1, 1, 1};
+        math::vec4 festB{1, 1, 1, 1};
+        math::vec4 neutral{1, 1, 1, 1};
+        bool valid = false;
+    };
+
+    void set_team_palette(const TeamPalette& palette);
+    const TeamPalette& team_palette();
+
+    struct TeamBinding
+    {
+        int team = -1;
+        int white = -1;
+        int black = -1;
+        int vertexTop = -1;
+        int vertexBottom = -1;
+    };
+
     class LayoutInstance
     {
     public:
@@ -126,6 +148,8 @@ namespace ui
         LayoutInstance* part(std::string_view name);
         void set_text(std::string_view pane, std::u16string_view text);
         void set_material_white(std::string_view pane, const math::vec3& color);
+        void set_palette(const TeamPalette& palette);
+        void apply_team_colors();
         void apply_messages(const MessageLibrary& messages);
         const LayoutResource& resource() const { return *res; }
 
@@ -175,6 +199,10 @@ namespace ui
         std::vector<PaneState> panes;
         std::vector<MaterialState> materials;
         std::vector<std::pair<u16, math::vec3>> whiteOverrides;
+        std::vector<TeamBinding> teamBindings;
+        bool hasTeamBindings = false;
+        bool hasPalette = false;
+        TeamPalette palette;
         std::vector<std::unique_ptr<LayoutInstance>> parts;
         std::unordered_map<std::string, Player> players;
         std::vector<bool> captureSource;

@@ -124,8 +124,12 @@ namespace bflyt
             if ((flags >> 17) & 1)
             {
                 m.hasFontShadow = true;
-                m.fontShadowBlack = read_color(r);
+                m.fontShadowBlack[0] = r.read<u8>();
+                m.fontShadowBlack[1] = r.read<u8>();
+                m.fontShadowBlack[2] = r.read<u8>();
+                m.fontShadowBlack[3] = 255;
                 m.fontShadowWhite = read_color(r);
+                r.skip(1);
             }
             return m;
         }

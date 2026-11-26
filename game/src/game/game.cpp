@@ -1,6 +1,5 @@
 #include "game/game.hpp"
 
-#include "debug/debug_ui.hpp"
 #include "formats/bfres/bfres_file.hpp"
 #include "formats/sarc.hpp"
 #include "formats/sarc_file_operator.hpp"
@@ -211,6 +210,8 @@ void SplatGame::on_init(Engine& engine)
             if (const auto* wt = w.try_get<scene::WorldTransform>(h.emitter))
                 dir = math::transform_dir(wt->matrix, {0, 0, 1});
             paint->apply_paint(*target, h.position, h.normal, ink->color, ink->splatSize, stamp, dir, ink->heightRange);
+            const float radius = stamp >= 0 ? ink->splatSize * paint->stampScale : ink->splatSize;
+            splatPoints.paint(ink->owner, ink->color, h.position, h.normal, radius * 0.6f);
         }
     };
 
@@ -237,8 +238,6 @@ void SplatGame::on_update(Engine& engine, double rawDt)
         overlay->update(float(dt));
 
     commandBuffer.apply(engine.world());
-
-    debug::updateDebugMenu(engine, rawDt);
 }
 
 void SplatGame::on_fixed_update(Engine& engine, double d)

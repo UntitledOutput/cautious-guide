@@ -12,6 +12,14 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     GameState::on_enter(game, engine);
 
     auto splatGame = dynamic_cast<SplatGame*>(&game);
+    splatGame->profile = profile_from_config(splatGame->config, "");
+    splatGame->resultOverride = result_override_from_config(splatGame->config);
+    const BattleMode mode =
+        splatGame->config_or("mode", "regular") == "ranked" ? BattleMode::Ranked : BattleMode::Regular;
+    const ModeInfo& info = mode_info(mode);
+    splatGame->session.reset(mode, splatGame->config_or(mode == BattleMode::Ranked ? "ranked_rule" : "regular_rule",
+                                                        info.defaultRule),
+                             splatGame->config_or("map", ""));
     if (splatGame->config_or("start", "lobby") == "match")
         splatGame->load_new_state(std::make_unique<MatchScene>());
     else

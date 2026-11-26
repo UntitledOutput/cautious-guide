@@ -8,7 +8,9 @@
 #include "game/ui/match_intro.hpp"
 #include "game/ui/match_result.hpp"
 
+#include <array>
 #include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -41,7 +43,8 @@ private:
     void draw_tweak_window(SplatGame& game, Engine& engine);
     void update_loading(SplatGame& game, Engine& engine);
     void finish_loading(SplatGame& game, Engine& engine);
-    void spawn_teams(SplatGame& game, Engine& engine, const MapScene& mapScene, ecs::Entity cameraEntity);
+    void spawn_player(SplatGame& game, Engine& engine, size_t index);
+    void apply_ui_palette();
     void lock_players(Engine& engine, bool locked);
     void end_intro(Engine& engine);
     void show_results(SplatGame& game, Engine& engine);
@@ -65,6 +68,12 @@ private:
     Phase phase = Phase::Loading;
     std::future<MapPrefetch> loader;
     MapScene loadedMap;
+    std::unique_ptr<MapBuild> build;
+    size_t spawnIndex = 0;
+    std::array<int, 2> spawnSlot{0, 0};
+    TeamColors teamColors;
+    ecs::Entity localPlayer = ecs::null_entity;
+    float loadBudgetMs = 6.0f;
     ecs::Entity cameraEntity = ecs::null_entity;
     std::string mapName;
     int loadStep = 0;

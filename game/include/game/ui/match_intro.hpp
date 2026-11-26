@@ -22,7 +22,7 @@ namespace ui
     {
         ecs::Entity entity = ecs::null_entity;
         std::u16string name;
-        math::vec4 color{1, 1, 1, 1};
+        int team = 0;
     };
 
     class MatchIntro
@@ -35,7 +35,7 @@ namespace ui
         void hide_standby();
         bool standby_visible() const { return standbyShown; }
 
-        void set_name_tags(UiContext& ui, const std::vector<NameTagTarget>& targets);
+        void set_name_tags(UiContext& ui, const std::vector<NameTagTarget>& targets, int localTeam);
         void show_name_tags();
         void hide_name_tags();
 

@@ -77,6 +77,18 @@ namespace msbt
                         if (c == 0)
                             break;
                         text.push_back(c);
+                        if (c != 0x0E || r.position() + 6 > end)
+                            continue;
+                        const u16 group = r.read<u16>();
+                        const u16 type = r.read<u16>();
+                        const u16 bytes = r.read<u16>();
+                        text.push_back(char16_t(group));
+                        text.push_back(char16_t(type));
+                        text.push_back(char16_t(bytes));
+                        for (u16 k = 0; k + 1 < bytes && r.position() + 2 <= end; k += 2)
+                            text.push_back(char16_t(r.read<u16>()));
+                        if ((bytes & 1) && r.position() + 1 <= end)
+                            r.skip(1);
                     }
                     texts.push_back(std::move(text));
                 }

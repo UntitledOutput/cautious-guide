@@ -3,20 +3,24 @@
 #include "core/engine.hpp"
 #include "game/game.hpp"
 #include "game/states/match_scene.hpp"
+#include "game/ui/profile_widgets.hpp"
 #include "game/ui/ui_context.hpp"
 #include "graphics/camera.hpp"
 #include "scene/transform.hpp"
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <string>
 
 namespace
 {
-    constexpr int roster_size = 8;
+    constexpr int button_count = 5;
     constexpr float start_hold_seconds = 2.5f;
     constexpr float join_min_seconds = 0.35f;
     constexpr float join_max_seconds = 1.1f;
+    constexpr const char* lobby_layout = "Lby_MainTV_00";
+    constexpr const char* matching_layout = "Mth_Matching_00";
 
     bool confirm_pressed(Engine& engine)
     {
@@ -24,35 +28,24 @@ namespace
                engine.actions().pressed(engine.actions().find("jump"));
     }
 
+    int vertical_input(Engine& engine)
+    {
+        auto& in = engine.input();
+        if (in.key_press(SDL_SCANCODE_UP) || in.key_press(SDL_SCANCODE_W))
+            return -1;
+        if (in.key_press(SDL_SCANCODE_DOWN) || in.key_press(SDL_SCANCODE_S))
+            return 1;
+        return 0;
+    }
+
+    std::string button_name(int i) { return "L_ModeButton_0" + std::to_string(i); }
+    std::string slot_name(int i) { return "L_MiiName_0" + std::to_string(i); }
+
     void set_match_texts(ui::LayoutInstance& layout, const std::u16string& stage, const std::u16string& rule)
     {
         for (const char* p : {"T_Stage_00", "T_Stage_01", "T_Stage_02"})
             layout.set_text(p, stage);
         layout.set_text("T_Rule_00", rule);
-    }
-
-    void setup_mode_buttons(ui::LayoutInstance& lobby, ui::UiContext& ui)
-    {
-        constexpr const char* modes[] = {"cRegular", "cGachi", "cFest"};
-        for (int i = 0; i < 5; ++i)
-        {
-            ui::LayoutInstance* button = lobby.part("L_ModeButton_0" + std::to_string(i));
-            if (!button)
-                continue;
-            if (ui::PaneState* friendBadge = button->pane("N_Friend_00"))
-                friendBadge->visible = false;
-            if (i < 3)
-            {
-                button->set_frame("VSGameMode", float(i));
-                const std::u16string name = ui.common("VSGameModeName", modes[i]);
-                button->set_text("T_ModeName_00", name);
-                button->set_text("T_ModeName_01", name);
-            }
-            button->set_frame(i == 0 ? "Valid" : "Invalid", 5.0f);
-            if (i == 0)
-                button->play("Select");
-            button->play("Loop");
-        }
     }
 }
 
@@ -63,13 +56,17 @@ void LobbyScene::on_enter(GameCtrl& game, Engine& engine)
 
     auto& game_ = dynamic_cast<SplatGame&>(game);
     game_.roster.clear();
+    ui::set_team_palette({});
 
     auto cam = engine.world().create();
     engine.world().add<graphics::Camera>(cam);
     engine.world().add<scene::Transform>(cam);
 
-    const std::u16string stage = game_.ui->common("VSStageName", stage_label(game_.config_or("map", "")));
-    const std::u16string rule = game_.ui->common("VSRuleName", "cPnt");
+    const auto& modes = battle_modes();
+    selected = 0;
+    for (size_t i = 0; i < modes.size(); ++i)
+        if (modes[i].mode == game_.session.mode && mode_unlocked(modes[i], game_.profile))
+            selected = int(i);
 
     background = game_.ui->make("Cmn_BG_00");
     if (background)
@@ -77,26 +74,30 @@ void LobbyScene::on_enter(GameCtrl& game, Engine& engine)
         background->play("In");
         background->play("Loop");
     }
-    lobby = game_.ui->make("Lby_MainTV_00");
+    lobby = game_.ui->make(lobby_layout);
     if (lobby)
     {
-        set_match_texts(*lobby, stage, rule);
-        setup_mode_buttons(*lobby, *game_.ui);
+        lobby->set_frame("VSGameMode", 1.0f);
+        if (ui::PaneState* flags = lobby->pane("L_FlagMeter_00"))
+            flags->visible = false;
+        setup_mode_buttons(game_);
+        ui::fill_player_status(*game_.ui, *lobby, lobby_layout, game_.profile, false);
         lobby->play("In");
         lobby->play("InMain");
     }
-    matching = game_.ui->make("Mth_Matching_00");
+    matching = game_.ui->make(matching_layout);
     if (matching)
     {
-        set_match_texts(*matching, stage, rule);
-        for (int i = 0; i < roster_size; ++i)
-            if (ui::LayoutInstance* slot = matching->part("L_MiiName_0" + std::to_string(i)))
-                slot->set_text("T_MiiName_00", u"");
+        for (int i = 0; i < MatchSession::max_players; ++i)
+            if (ui::PaneState* slot = matching->pane(slot_name(i)))
+                slot->visible = false;
     }
+    select_mode(game_, selected);
 
     phase = Phase::Lobby;
     timer = 0.0f;
-    joined = 0;
+    slotShown.fill(false);
+    shownRevision = 0xFFFFFFFFu;
     rng.seed(u32(std::stoul(game_.config_or("lobby_seed", "7"))));
     game_.overlay->reveal();
 }
@@ -108,39 +109,165 @@ void LobbyScene::on_exit(GameCtrl& game, Engine& engine)
     matching.reset();
 }
 
+void LobbyScene::setup_mode_buttons(SplatGame& game)
+{
+    const auto& modes = battle_modes();
+    for (int i = 0; i < button_count; ++i)
+    {
+        ui::LayoutInstance* button = lobby->part(button_name(i));
+        if (!button)
+            continue;
+        if (i >= int(modes.size()))
+        {
+            if (ui::PaneState* pane = lobby->pane(button_name(i)))
+                pane->visible = false;
+            continue;
+        }
+        const ModeInfo& mode = modes[size_t(i)];
+        const bool unlocked = mode_unlocked(mode, game.profile);
+        if (ui::PaneState* friendBadge = button->pane("N_Friend_00"))
+            friendBadge->visible = false;
+        button->set_frame("VSGameMode", mode.buttonFrame);
+        const std::u16string name = game.ui->common("VSGameModeName", mode.nameLabel);
+        button->set_text("T_ModeName_00", name);
+        button->set_text("T_ModeName_01", name);
+        button->set_text("T_Exp_00",
+                         game.ui->layout_text(lobby_layout, unlocked ? mode.explainLabel : mode.lockedLabel));
+        button->set_frame(unlocked ? "Valid" : "Invalid", 5.0f);
+        button->set_frame("UnSelect", 5.0f);
+        button->play("Loop");
+    }
+}
+
+void LobbyScene::select_mode(SplatGame& game, int index)
+{
+    const auto& modes = battle_modes();
+    index = std::clamp(index, 0, int(modes.size()) - 1);
+    if (lobby)
+    {
+        if (index != selected)
+            if (ui::LayoutInstance* old = lobby->part(button_name(selected)))
+                old->play("UnSelect");
+        if (ui::LayoutInstance* now = lobby->part(button_name(index)))
+            now->play("Select");
+    }
+    selected = index;
+    const ModeInfo& mode = modes[size_t(selected)];
+    const std::string ruleKey = mode.mode == BattleMode::Ranked ? "ranked_rule" : "regular_rule";
+    game.session.mode = mode.mode;
+    game.session.rule = game.config_or(ruleKey, mode.defaultRule);
+    refresh_texts(game);
+}
+
+void LobbyScene::refresh_texts(SplatGame& game)
+{
+    const std::string map = game.session.map.empty() ? game.config_or("map", "") : game.session.map;
+    const std::u16string stage = game.ui->common("VSStageName", stage_label(map));
+    const std::u16string rule = game.ui->common("VSRuleName", game.session.rule);
+    if (lobby)
+        set_match_texts(*lobby, stage, rule);
+    if (matching)
+    {
+        set_match_texts(*matching, stage, rule);
+        ui::fill_player_status(*game.ui, *matching, matching_layout, game.profile,
+                               game.session.mode == BattleMode::Ranked);
+    }
+}
+
+void LobbyScene::update_lobby_input(SplatGame& game, Engine& engine)
+{
+    if (const int dir = vertical_input(engine))
+        select_mode(game, selected + dir);
+    if (!confirm_pressed(engine))
+        return;
+    const ModeInfo& mode = battle_modes()[size_t(selected)];
+    if (!mode_unlocked(mode, game.profile))
+    {
+        if (lobby)
+            if (ui::LayoutInstance* button = lobby->part(button_name(selected)))
+                button->play("Invalid");
+        return;
+    }
+    phase = Phase::LeavingLobby;
+    timer = 0.0f;
+    if (lobby)
+        if (ui::LayoutInstance* button = lobby->part(button_name(selected)))
+            button->play("Decide");
+    if (!lobby || !lobby->play("Out"))
+        begin_matching(game);
+}
+
 void LobbyScene::begin_matching(SplatGame& game)
 {
     phase = Phase::Matching;
     timer = 0.0f;
     nextJoin = 0.4f;
+    const std::string map = game.session.map.empty() ? game.config_or("map", "") : game.session.map;
+    game.session.reset(game.session.mode, game.session.rule, map);
+
+    RosterEntry self;
+    self.local = true;
+    self.name = game.config_or("name", "You");
+    self.profile = game.profile;
+    game.session.join(self);
+
+    const int fill = std::clamp(std::stoi(game.config_or("fill_players", "7")), 0, MatchSession::max_players - 1);
+    fillTarget = 1 + fill;
+
+    refresh_texts(game);
     if (!matching)
         return;
     matching->play("In");
     matching->play("Loop");
     matching->play("WaitA");
-    for (int i = 0; i < roster_size; ++i)
-        if (ui::LayoutInstance* slot = matching->part("L_MiiName_0" + std::to_string(i)))
-            slot->play("WaitOff");
 }
 
-void LobbyScene::join_next(SplatGame& game)
+void LobbyScene::fill_local_players(SplatGame& game)
 {
-    RosterEntry entry;
-    entry.local = joined == 0;
-    entry.team = joined % 2;
-    entry.name = entry.local ? game.config_or("name", "You") : "Player " + std::to_string(joined + 1);
-    game.roster.push_back(entry);
+    if (game.session.count() >= fillTarget || timer < nextJoin)
+        return;
+    const int number = game.session.count() + 1;
+    RosterEntry bot;
+    bot.name = "Player " + std::to_string(number);
+    std::uniform_int_distribution<int> level(1, max_level);
+    std::uniform_real_distribution<float> progress(0.0f, 1.0f);
+    bot.profile.level = level(rng);
+    bot.profile.levelProgress = progress(rng);
+    game.session.join(bot);
+    std::uniform_real_distribution<float> gap(join_min_seconds, join_max_seconds);
+    nextJoin = timer + gap(rng);
+}
 
-    if (matching)
-        if (ui::LayoutInstance* slot = matching->part("L_MiiName_0" + std::to_string(joined)))
+void LobbyScene::sync_slots(SplatGame& game)
+{
+    if (!matching || game.session.revision() == shownRevision)
+        return;
+    shownRevision = game.session.revision();
+    for (int i = 0; i < MatchSession::max_players; ++i)
+    {
+        const auto& entry = game.session.slot(i);
+        ui::PaneState* pane = matching->pane(slot_name(i));
+        ui::LayoutInstance* card = matching->part(slot_name(i));
+        if (pane)
+            pane->visible = entry.has_value();
+        if (!card)
+            continue;
+        if (!entry)
         {
-            slot->set_text("T_MiiName_00", ui::to_u16(entry.name));
-            slot->play("In");
-            slot->play("Loop");
-            if (entry.local)
-                slot->play("YourName");
+            slotShown[size_t(i)] = false;
+            continue;
         }
-    ++joined;
+        ui::fill_matching_slot(*game.ui, *card, *entry);
+        if (!slotShown[size_t(i)])
+        {
+            slotShown[size_t(i)] = true;
+            card->play("WaitOff");
+            card->play("In");
+            card->play("Loop");
+            if (entry->local)
+                card->play("YourName");
+        }
+    }
 }
 
 void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
@@ -152,29 +279,16 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
     switch (phase)
     {
         case Phase::Lobby:
-            if (game_.overlay->clear() && confirm_pressed(engine))
-            {
-                phase = Phase::LeavingLobby;
-                timer = 0.0f;
-                if (lobby)
-                    if (ui::LayoutInstance* button = lobby->part("L_ModeButton_00"))
-                        button->play("Decide");
-                if (!lobby || !lobby->play("Out"))
-                    begin_matching(game_);
-            }
+            if (game_.overlay->clear())
+                update_lobby_input(game_, engine);
             break;
         case Phase::LeavingLobby:
             if (!lobby || !lobby->is_playing("Out"))
                 begin_matching(game_);
             break;
         case Phase::Matching:
-            if (joined < roster_size && timer >= nextJoin)
-            {
-                join_next(game_);
-                std::uniform_real_distribution<float> gap(join_min_seconds, join_max_seconds);
-                nextJoin = timer + gap(rng);
-            }
-            if (joined >= roster_size && timer >= nextJoin)
+            fill_local_players(game_);
+            if (game_.session.count() >= fillTarget && timer >= nextJoin)
             {
                 phase = Phase::Starting;
                 timer = 0.0f;
@@ -189,6 +303,7 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
             if (timer >= start_hold_seconds)
             {
                 phase = Phase::Leaving;
+                game_.roster = game_.session.roster();
                 game_.overlay->cover(true, std::stof(game_.config_or("loading_hold", "1.5")));
             }
             break;
@@ -197,6 +312,9 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
                 game_.load_new_state(std::make_unique<MatchScene>());
             break;
     }
+
+    if (phase != Phase::Lobby && phase != Phase::LeavingLobby)
+        sync_slots(game_);
 
     if (background)
         background->update(delta);

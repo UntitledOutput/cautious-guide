@@ -309,7 +309,9 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine, bool local, int team)
     give_player_weapon(game_, engine, playerEntity);
     auto& playerWeapon = engine.world().get<Weapon>(player.weapon);
     playerWeapon.model = weaponModel;
-    engine.world().get<InkEmitter>(playerWeapon.paintEmitter).color = team;
+    auto& playerInk = engine.world().get<InkEmitter>(playerWeapon.paintEmitter);
+    playerInk.color = team;
+    playerInk.owner = playerEntity;
 
     return playerEntity;
 }

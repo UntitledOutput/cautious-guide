@@ -4,7 +4,9 @@
 #include "fx/paint.hpp"
 #include "fx/particle.hpp"
 #include "game/collision_layers.hpp"
+#include "game/session.hpp"
 #include "game/shader_watcher.hpp"
+#include "game/splat_points.hpp"
 #include "game/states/game_state.hpp"
 #include "game/ui/screen_overlay.hpp"
 #include "game/ui/ui_context.hpp"
@@ -17,13 +19,6 @@
 #include <string_view>
 #include <vector>
 
-struct RosterEntry
-{
-    std::string name;
-    int team = 0;
-    bool local = false;
-    bool ready = false;
-};
 
 inline std::string stage_label(std::string_view map)
 {
@@ -57,6 +52,10 @@ struct SplatGame : GameCtrl
     std::unique_ptr<ui::UiContext> ui;
     std::unique_ptr<ui::ScreenOverlay> overlay;
     std::vector<RosterEntry> roster;
+    MatchSession session;
+    PlayerProfile profile;
+    ResultOverride resultOverride;
+    SplatPointTracker splatPoints;
 
     std::string config_or(const std::string& key, const std::string& fallback) const
     {

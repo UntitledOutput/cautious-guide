@@ -762,9 +762,32 @@ TeamColors load_team_colors(Engine& engine, std::string_view set)
         const math::vec3 c = p.get_vec3(name, {fallback.x, fallback.y, fallback.z});
         return math::vec4{std::pow(c.x, 2.2f), std::pow(c.y, 2.2f), std::pow(c.z, 2.2f), 1.0f};
     };
+    const auto ui = [&](std::string_view name, math::vec4 fallback)
+    {
+        const math::vec3 c = p.get_vec3(name, {fallback.x, fallback.y, fallback.z});
+        return math::vec4{c.x, c.y, c.z, 1.0f};
+    };
+    out.aUi = ui("mTeamAColor", out.aUi);
+    out.bUi = ui("mTeamBColor", out.bUi);
+    out.neutralUi = ui("mTeamNeutralColor", out.neutralUi);
     out.a = color("mTeamAColor", out.a);
     out.b = color("mTeamBColor", out.b);
     out.neutral = color("mTeamNeutralColor", out.neutral);
+    return out;
+}
+
+std::vector<std::string> team_color_sets(Engine& engine, std::string_view prefix)
+{
+    std::vector<std::string> out;
+    auto statics = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Static.pack"));
+    if (!statics)
+        return out;
+    const std::string head = "Parameter/GfxSetting_" + std::string(prefix);
+    for (const SarcFile& f : statics->files)
+        if (f.name.starts_with(head) && f.name.ends_with(".params"))
+            out.push_back(f.name.substr(std::string_view("Parameter/GfxSetting_").size(),
+                                        f.name.size() - std::string_view("Parameter/GfxSetting_").size() - 7));
+    std::sort(out.begin(), out.end());
     return out;
 }
 
