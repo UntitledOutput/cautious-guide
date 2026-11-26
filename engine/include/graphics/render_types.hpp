@@ -168,17 +168,32 @@ namespace graphics
         OutlinedGlyph
     };
 
+    enum class UiCombine : u8
+    {
+        Replace,
+        Modulate,
+        Add,
+        Subtract,
+        Keep
+    };
+
+    constexpr int ui_max_textures = 3;
+
     struct UiVertex
     {
         math::vec2 position;
-        math::vec2 uv;
+        math::vec2 uv[ui_max_textures];
         math::vec4 color;
     };
 
     struct UiDrawState
     {
-        TextureHandle texture = invalid_handle;
-        UiWrap wrapS = UiWrap::Clamp, wrapT = UiWrap::Clamp;
+        std::array<TextureHandle, ui_max_textures> textures{invalid_handle, invalid_handle, invalid_handle};
+        std::array<UiWrap, ui_max_textures> wrapS{UiWrap::Clamp, UiWrap::Clamp, UiWrap::Clamp};
+        std::array<UiWrap, ui_max_textures> wrapT{UiWrap::Clamp, UiWrap::Clamp, UiWrap::Clamp};
+        std::array<UiCombine, ui_max_textures - 1> colorCombine{UiCombine::Keep, UiCombine::Keep};
+        std::array<UiCombine, ui_max_textures - 1> alphaCombine{UiCombine::Keep, UiCombine::Keep};
+        u8 textureCount = 0;
         math::vec4 black{0, 0, 0, 0};
         math::vec4 white{1, 1, 1, 1};
         BlendOp op = BlendOp::Add;

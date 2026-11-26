@@ -44,6 +44,11 @@ namespace bflyt
         math::vec2 scale{1, 1};
     };
 
+    struct TevStage
+    {
+        u8 colorMode = 1, alphaMode = 1;
+    };
+
     struct BlendMode
     {
         u8 op = 1, src = 4, dst = 5, logic = 0;
@@ -57,6 +62,7 @@ namespace bflyt
         std::vector<TexMap> texMaps;
         std::vector<TexSrt> texSrts;
         std::vector<u8> texGenSources;
+        std::vector<TevStage> tevStages;
         bool textureOnly = false;
         bool hasBlend = false;
         BlendMode blend;

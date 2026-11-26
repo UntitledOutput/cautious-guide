@@ -35,6 +35,7 @@ graphics::AnimationData parse_skeletal_animation(const bfrs::FSKA& fska, const b
 BfresFile::FSHU load_shader_param_animation(filesys::ByteReader& r);
 BfresFile::FTXP load_texture_pattern_animation(filesys::ByteReader& r);
 BfresFile::FVIS load_visibility_animation(filesys::ByteReader& r);
+BfresFile::FSCN load_scene_animation(filesys::ByteReader& r);
 
 template <typename T>
 T convert_attribute(const math::vec4& v);

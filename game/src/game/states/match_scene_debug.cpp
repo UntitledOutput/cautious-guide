@@ -57,6 +57,10 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
         ImGui::DragFloat("grav", &player->gravity);
         ImGui::DragInt("skin index", &player->skinIndex, 0.1f, 0.0f, 7.0f);
         ImGui::DragInt("eye index", &player->eyeIndex, 0.1f, 0.0f, 7.0f);
+
+        ImGui::SliderFloat("special", &hudInput.special, 0.0f, 1.0f);
+        if (hud && ImGui::Button("countdown"))
+            hud->start_countdown();
     }
 
     if (camEntity != ecs::null_entity && ImGui::CollapsingHeader("player camera"))

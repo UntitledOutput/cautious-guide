@@ -2,6 +2,7 @@
 
 #include "core/engine.hpp"
 #include "formats/bflim.hpp"
+#include "formats/msbt.hpp"
 #include "formats/sarc.hpp"
 #include "graphics/render.hpp"
 
@@ -64,8 +65,9 @@ namespace ui
         graphics::BlendFactor factor_of(u8 f)
         {
             using F = graphics::BlendFactor;
-            static constexpr F table[] = {F::Zero,     F::One,         F::DstColor, F::InvDstColor, F::SrcAlpha,
-                                          F::InvSrcAlpha, F::DstAlpha, F::InvDstAlpha, F::SrcColor, F::InvSrcColor};
+            static constexpr F table[] = {F::Zero,        F::One,         F::DstColor,    F::InvDstColor,
+                                          F::SrcAlpha,    F::InvSrcAlpha, F::DstAlpha,    F::InvDstAlpha,
+                                          F::SrcColor,    F::InvSrcColor};
             return f < std::size(table) ? table[f] : F::One;
         }
 
@@ -80,6 +82,36 @@ namespace ui
                 case 5: return O::Max;
                 default: return O::Add;
             }
+        }
+
+        graphics::UiCombine combine_of(u8 mode)
+        {
+            switch (mode)
+            {
+                case 0: return graphics::UiCombine::Replace;
+                case 1: return graphics::UiCombine::Modulate;
+                case 2: return graphics::UiCombine::Add;
+                case 5: return graphics::UiCombine::Subtract;
+                case 9:
+                case 10:
+                case 11: return graphics::UiCombine::Keep;
+                default: return graphics::UiCombine::Modulate;
+            }
+        }
+
+        MaterialState default_material(const LayoutResource& owner, u16 index)
+        {
+            MaterialState m;
+            if (index >= owner.layout.materials.size())
+                return m;
+            const bflyt::Material& src = owner.layout.materials[index];
+            m.black = to_vec4(src.black);
+            m.white = to_vec4(src.white);
+            m.texSrts = src.texSrts;
+            for (size_t i = 0; i < src.texMaps.size() && i < m.textures.size(); ++i)
+                if (src.texMaps[i].texture < owner.textures.size())
+                    m.textures[i] = owner.textures[src.texMaps[i].texture];
+            return m;
         }
 
         math::vec2 apply_srt(math::vec2 uv, const bflyt::TexSrt& t)
@@ -121,6 +153,33 @@ namespace ui
         const FontResource* out = res.get();
         cache[key] = std::move(res);
         return out;
+    }
+
+    MessageLibrary::MessageLibrary(Engine& engine, std::string path)
+    {
+        const auto* archive = static_cast<const SarcArchive*>(engine.filesystem().read_file_auto(std::move(path)));
+        if (!archive)
+        {
+            std::cout << "ui: no message archive\n";
+            return;
+        }
+        for (const SarcFile& f : archive->files)
+        {
+            if (!f.name.ends_with(".msbt"))
+                continue;
+            const size_t slash = f.name.find_last_of('/');
+            std::string stem = f.name.substr(slash == std::string::npos ? 0 : slash + 1);
+            stem.resize(stem.size() - 5);
+            msbt::File file;
+            if (msbt::parse(f.data, file))
+                files[stem] = std::move(file);
+        }
+    }
+
+    const msbt::File* MessageLibrary::find(std::string_view layout) const
+    {
+        const auto it = files.find(std::string(layout));
+        return it != files.end() ? &it->second : nullptr;
     }
 
     LayoutLibrary::LayoutLibrary(Engine& e) : engine(e), fonts(e)
@@ -182,6 +241,25 @@ namespace ui
         for (const std::string& f : res->layout.fonts)
             res->fonts.push_back(fonts.get(f));
 
+        const std::string prefix = "anim/" + key + "_";
+        for (const SarcFile& f : arc->files)
+        {
+            if (!f.name.starts_with(prefix) || !f.name.ends_with(".bflan"))
+                continue;
+            AnimationResource anim;
+            if (!bflan::parse(f.data, anim.anim))
+                continue;
+            for (const std::string& t : anim.anim.textures)
+            {
+                const auto it = std::find(res->layout.textures.begin(), res->layout.textures.end(), t);
+                anim.textures.push_back(it != res->layout.textures.end()
+                                            ? res->textures[size_t(it - res->layout.textures.begin())]
+                                            : load_texture(*arc, t));
+            }
+            const std::string animName = f.name.substr(prefix.size(), f.name.size() - prefix.size() - 6);
+            res->animations[animName] = std::move(anim);
+        }
+
         LayoutResource* out = res.get();
         cache[key] = std::move(res);
 
@@ -215,6 +293,8 @@ namespace ui
             s.material = p.material;
             s.materialOwner = res;
         }
+        for (size_t i = 0; i < res->layout.materials.size(); ++i)
+            materials.push_back(default_material(*res, u16(i)));
         for (size_t i = 0; i < src.size(); ++i)
         {
             if (!res->parts[i])
@@ -262,6 +342,191 @@ namespace ui
     {
         if (PaneState* p = pane(name))
             p->text = text;
+    }
+
+    void LayoutInstance::apply_messages(const MessageLibrary& messages)
+    {
+        apply_messages(messages, messages.find(res->layout.name), "");
+    }
+
+    void LayoutInstance::apply_messages(const MessageLibrary& messages, const msbt::File* root,
+                                        const std::string& prefix)
+    {
+        const msbt::File* own = messages.find(res->layout.name);
+        for (size_t i = 0; i < panes.size(); ++i)
+        {
+            const bflyt::Pane& p = res->layout.panes[i];
+            if (p.kind == bflyt::PaneKind::Text)
+            {
+                if (own)
+                    if (const std::u16string* text = own->find(p.name))
+                        panes[i].text = *text;
+                if (root && !prefix.empty())
+                    if (const std::u16string* text = root->find(prefix + p.name))
+                        panes[i].text = *text;
+            }
+            if (parts[i])
+                parts[i]->apply_messages(messages, root, prefix + p.name + "-");
+        }
+    }
+
+    bool LayoutInstance::play(std::string_view animation, bool restart)
+    {
+        const auto it = res->animations.find(std::string(animation));
+        if (it == res->animations.end())
+            return false;
+        Player& p = players[it->first];
+        if (!restart && p.playing)
+            return true;
+        p.anim = &it->second;
+        p.frame = 0.0f;
+        p.playing = true;
+        p.loop = it->second.anim.loop;
+        apply_animation(*p.anim, 0.0f);
+        return true;
+    }
+
+    void LayoutInstance::stop(std::string_view animation)
+    {
+        if (const auto it = players.find(std::string(animation)); it != players.end())
+            it->second.playing = false;
+    }
+
+    void LayoutInstance::set_frame(std::string_view animation, float frame)
+    {
+        const auto it = res->animations.find(std::string(animation));
+        if (it == res->animations.end())
+            return;
+        Player& p = players[it->first];
+        p.anim = &it->second;
+        p.frame = frame;
+        p.playing = false;
+        apply_animation(*p.anim, frame);
+    }
+
+    bool LayoutInstance::is_playing(std::string_view animation) const
+    {
+        const auto it = players.find(std::string(animation));
+        return it != players.end() && it->second.playing;
+    }
+
+    float LayoutInstance::frame_count(std::string_view animation) const
+    {
+        const auto it = res->animations.find(std::string(animation));
+        return it != res->animations.end() ? float(it->second.anim.frames) : 0.0f;
+    }
+
+    void LayoutInstance::update(float seconds)
+    {
+        const float step = seconds * 60.0f;
+        for (auto& [name, p] : players)
+        {
+            if (!p.playing || !p.anim)
+                continue;
+            const float length = float(p.anim->anim.frames);
+            p.frame += step;
+            if (p.frame >= length)
+            {
+                if (p.loop && length > 0.0f)
+                    p.frame = std::fmod(p.frame, length);
+                else
+                {
+                    p.frame = length;
+                    p.playing = false;
+                }
+            }
+            apply_animation(*p.anim, p.frame);
+        }
+        for (auto& part : parts)
+            if (part)
+                part->update(seconds);
+    }
+
+    void LayoutInstance::apply_animation(const AnimationResource& anim, float frame)
+    {
+        for (const bflan::Entry& e : anim.anim.entries)
+        {
+            if (e.kind == bflan::EntryKind::Pane)
+            {
+                const int i = res->layout.find_pane(e.name);
+                if (i < 0)
+                    continue;
+                PaneState& s = panes[i];
+                for (const bflan::Tag& t : e.tags)
+                    for (const bflan::Curve& c : t.curves)
+                    {
+                        const float v = c.sample(frame);
+                        if (t.kind == bflan::TagKind::PaneSrt)
+                        {
+                            switch (c.target)
+                            {
+                                case 0: s.translate.x = v; break;
+                                case 1: s.translate.y = v; break;
+                                case 2: s.translate.z = v; break;
+                                case 3: s.rotate.x = v; break;
+                                case 4: s.rotate.y = v; break;
+                                case 5: s.rotate.z = v; break;
+                                case 6: s.scale.x = v; break;
+                                case 7: s.scale.y = v; break;
+                                case 8: s.size.x = v; break;
+                                case 9: s.size.y = v; break;
+                                default: break;
+                            }
+                        }
+                        else if (t.kind == bflan::TagKind::Visibility)
+                            s.visible = v != 0.0f;
+                        else if (t.kind == bflan::TagKind::VertexColor)
+                        {
+                            const u8 byteValue = u8(std::clamp(v, 0.0f, 255.0f) + 0.5f);
+                            if (c.target < 16)
+                                s.vertexColors[c.target / 4][c.target % 4] = byteValue;
+                            else if (c.target == 16)
+                                s.alpha = std::clamp(v, 0.0f, 255.0f) / 255.0f;
+                        }
+                    }
+            }
+            else if (e.kind == bflan::EntryKind::Material)
+            {
+                for (size_t m = 0; m < materials.size(); ++m)
+                {
+                    if (res->layout.materials[m].name != e.name)
+                        continue;
+                    MaterialState& ms = materials[m];
+                    for (const bflan::Tag& t : e.tags)
+                        for (const bflan::Curve& c : t.curves)
+                        {
+                            const float v = c.sample(frame);
+                            if (t.kind == bflan::TagKind::MaterialColor)
+                            {
+                                const float n = std::clamp(v, 0.0f, 255.0f) / 255.0f;
+                                if (c.target < 4)
+                                    ms.black[c.target] = n;
+                                else if (c.target < 8)
+                                    ms.white[c.target - 4] = n;
+                            }
+                            else if (t.kind == bflan::TagKind::TextureSrt && c.index < ms.texSrts.size())
+                            {
+                                bflyt::TexSrt& srt = ms.texSrts[c.index];
+                                switch (c.target)
+                                {
+                                    case 0: srt.translate.x = v; break;
+                                    case 1: srt.translate.y = v; break;
+                                    case 2: srt.rotate = v; break;
+                                    case 3: srt.scale.x = v; break;
+                                    case 4: srt.scale.y = v; break;
+                                    default: break;
+                                }
+                            }
+                            else if (t.kind == bflan::TagKind::TexturePattern && c.index < ms.textures.size())
+                            {
+                                const size_t tex = size_t(v);
+                                if (tex < anim.textures.size())
+                                    ms.textures[c.index] = anim.textures[tex];
+                            }
+                        }
+                }
+            }
+        }
     }
 
     void LayoutInstance::draw(graphics::RenderMgr& r) const
@@ -316,19 +581,35 @@ namespace ui
         draw_children(r, index, world, passed);
     }
 
-    graphics::UiDrawState material_state(const LayoutResource& owner, u16 material)
+    graphics::UiDrawState LayoutInstance::material_state(const PaneState& s) const
     {
         graphics::UiDrawState state;
-        if (material >= owner.layout.materials.size())
+        const LayoutResource& owner = *s.materialOwner;
+        if (s.material >= owner.layout.materials.size())
             return state;
-        const bflyt::Material& mat = owner.layout.materials[material];
-        state.black = to_vec4(mat.black);
-        state.white = to_vec4(mat.white);
-        if (!mat.texMaps.empty() && mat.texMaps[0].texture < owner.textures.size())
+        const bflyt::Material& mat = owner.layout.materials[s.material];
+        const MaterialState animated = &owner == res ? materials[s.material] : default_material(owner, s.material);
+
+        state.black = animated.black;
+        state.white = animated.white;
+        state.textureCount = u8(std::min<size_t>(mat.texMaps.size(), graphics::ui_max_textures));
+        for (u8 i = 0; i < state.textureCount; ++i)
         {
-            state.texture = owner.textures[mat.texMaps[0].texture];
-            state.wrapS = wrap_of(mat.texMaps[0].wrapS);
-            state.wrapT = wrap_of(mat.texMaps[0].wrapT);
+            state.textures[i] = animated.textures[i];
+            state.wrapS[i] = wrap_of(mat.texMaps[i].wrapS);
+            state.wrapT[i] = wrap_of(mat.texMaps[i].wrapT);
+        }
+        for (size_t i = 0; i + 1 < state.textureCount && i < mat.tevStages.size(); ++i)
+        {
+            const bflyt::TevStage& stage = mat.tevStages[i];
+            const bool indirect = stage.colorMode >= 9 && stage.colorMode <= 11;
+            state.colorCombine[i] = indirect ? graphics::UiCombine::Keep : combine_of(stage.colorMode);
+            state.alphaCombine[i] = indirect ? graphics::UiCombine::Keep : combine_of(stage.alphaMode);
+        }
+        for (size_t i = mat.tevStages.size(); i + 1 < state.textureCount; ++i)
+        {
+            state.colorCombine[i] = graphics::UiCombine::Modulate;
+            state.alphaCombine[i] = graphics::UiCombine::Modulate;
         }
         if (mat.hasBlend && mat.blend.op != 0)
         {
@@ -353,21 +634,30 @@ namespace ui
                                      {left, top - s.size.y, 0},
                                      {left + s.size.x, top - s.size.y, 0}};
 
+        const graphics::UiDrawState state = material_state(s);
         const LayoutResource& owner = *s.materialOwner;
-        const graphics::UiDrawState state = material_state(owner, s.material);
         const bflyt::Material* mat =
             s.material < owner.layout.materials.size() ? &owner.layout.materials[s.material] : nullptr;
-            
+        const std::vector<bflyt::TexSrt>* srts =
+            mat ? (&owner == res ? &materials[s.material].texSrts : &mat->texSrts) : nullptr;
+
         std::array<graphics::UiVertex, 4> quad;
         for (int i = 0; i < 4; ++i)
         {
+            graphics::UiVertex& v = quad[i];
             const math::vec3 pos = math::transform_point(world, local[i]);
-            math::vec2 uv = p.texCoords.empty() ? math::vec2{float(i & 1), float(i >> 1)} : p.texCoords[0][i];
-            if (mat && !mat->texSrts.empty())
-                uv = apply_srt(uv, mat->texSrts[0]);
-            math::vec4 color = to_vec4(s.vertexColors[i]);
-            color.w *= a;
-            quad[i] = {{pos.x, pos.y}, uv, color};
+            v.position = {pos.x, pos.y};
+            for (int t = 0; t < graphics::ui_max_textures; ++t)
+            {
+                const u8 source = mat && size_t(t) < mat->texGenSources.size() ? mat->texGenSources[t] : 0;
+                const size_t set = source < p.texCoords.size() ? source : 0;
+                math::vec2 uv = p.texCoords.empty() ? math::vec2{float(i & 1), float(i >> 1)} : p.texCoords[set][i];
+                if (srts && size_t(t) < srts->size())
+                    uv = apply_srt(uv, (*srts)[t]);
+                v.uv[t] = uv;
+            }
+            v.color = to_vec4(s.vertexColors[i]);
+            v.color.w *= a;
         }
         r.submit_ui_quad(quad, state);
     }
@@ -379,8 +669,8 @@ namespace ui
         if (a <= 0.0f || s.text.empty())
             return;
 
+        graphics::UiDrawState state = material_state(s);
         const LayoutResource& owner = *s.materialOwner;
-        graphics::UiDrawState state = material_state(owner, s.material);
         const bflyt::Material* mat =
             s.material < owner.layout.materials.size() ? &owner.layout.materials[s.material] : nullptr;
         if (mat && mat->hasFontShadow)
@@ -506,13 +796,17 @@ namespace ui
                     for (int i = 0; i < 4; ++i)
                     {
                         const math::vec3 pos = math::transform_point(world, corners[i]);
-                        quad[i] = {{pos.x, pos.y}, uvs[i], i < 2 ? topColor : bottomColor};
+                        quad[i].position = {pos.x, pos.y};
+                        quad[i].uv[0] = quad[i].uv[1] = quad[i].uv[2] = uvs[i];
+                        quad[i].color = i < 2 ? topColor : bottomColor;
                     }
-                    state.texture = fr.sheets[sheet];
-                    state.wrapS = state.wrapT = graphics::UiWrap::Clamp;
-                    state.shade = (!f.srgb && base.shade == graphics::UiShade::OutlinedGlyph)
-                                      ? graphics::UiShade::OutlinedGlyph
-                                      : graphics::UiShade::Texture;
+                    state.textures = {fr.sheets[sheet], graphics::invalid_handle, graphics::invalid_handle};
+                    state.textureCount = 1;
+                    state.wrapS = state.wrapT = {graphics::UiWrap::Clamp, graphics::UiWrap::Clamp, graphics::UiWrap::Clamp};
+                    if (!fr.font.srgb && base.shade == graphics::UiShade::OutlinedGlyph)
+                        state.shade = graphics::UiShade::OutlinedGlyph;
+                    else
+                        state.shade = graphics::UiShade::Texture;
                     r.submit_ui_quad(quad, state);
                 }
                 pen += float(g.widths.charWidth) * sx + p.charSpace;

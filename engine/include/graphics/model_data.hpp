@@ -155,6 +155,44 @@ namespace graphics
         std::vector<std::vector<u8>> samples;
     };
 
+    struct CameraAnimData
+    {
+        enum Track : u32
+        {
+            Near,
+            Far,
+            Aspect,
+            FieldOfView,
+            PositionX,
+            PositionY,
+            PositionZ,
+            RotationX,
+            RotationY,
+            RotationZ,
+            Twist,
+            TrackCount
+        };
+
+        std::string name;
+        u32 frameCount = 0;
+        bool loop = false;
+        bool euler = false;
+        std::array<std::vector<float>, TrackCount> tracks;
+
+        float sample(Track t, float frame) const
+        {
+            const std::vector<float>& s = tracks[t];
+            if (s.empty())
+                return 0.0f;
+            if (s.size() == 1)
+                return s[0];
+            const float f = std::clamp(frame, 0.0f, float(s.size() - 1));
+            const size_t i = std::min(size_t(f), s.size() - 2);
+            const float k = f - float(i);
+            return s[i] + (s[i + 1] - s[i]) * k;
+        }
+    };
+
     struct ModelData
     {
         std::vector<MeshData> meshes;

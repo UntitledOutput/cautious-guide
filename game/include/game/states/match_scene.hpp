@@ -1,7 +1,8 @@
 #pragma once
 #include "ecs/entity.hpp"
+#include "game/scene_camera.hpp"
 #include "game/states/game_state.hpp"
-#include "game/ui/layout.hpp"
+#include "game/ui/match_hud.hpp"
 
 #include <vector>
 
@@ -24,6 +25,8 @@ private:
     float _restitution = 0.2f;
     int _groundHits = 0;
     int debugImage = 0;
-    std::unique_ptr<ui::LayoutLibrary> uiLibrary;
-    std::unique_ptr<ui::LayoutInstance> hud;
+    std::unique_ptr<ui::MatchHud> hud;
+    ui::HudInput hudInput;
+    std::vector<graphics::CameraAnimData> introCameras;
+    bool introPlaying = false;
 };

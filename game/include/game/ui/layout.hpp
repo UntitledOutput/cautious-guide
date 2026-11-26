@@ -1,6 +1,8 @@
 #pragma once
 #include "formats/bffnt.hpp"
+#include "formats/bflan.hpp"
 #include "formats/bflyt.hpp"
+#include "formats/msbt.hpp"
 #include "graphics/render_types.hpp"
 #include "math/matrix.hpp"
 
@@ -40,12 +42,30 @@ namespace ui
         std::unordered_map<std::string, std::unique_ptr<FontResource>> cache;
     };
 
+    class MessageLibrary
+    {
+    public:
+        explicit MessageLibrary(Engine& engine, std::string archive = "G:/Message/LayoutMsg_USen.szs");
+
+        const msbt::File* find(std::string_view layout) const;
+
+    private:
+        std::unordered_map<std::string, msbt::File> files;
+    };
+
+    struct AnimationResource
+    {
+        bflan::Animation anim;
+        std::vector<graphics::TextureHandle> textures;
+    };
+
     struct LayoutResource
     {
         bflyt::Layout layout;
         std::vector<graphics::TextureHandle> textures;
         std::vector<const FontResource*> fonts;
         std::vector<const LayoutResource*> parts;
+        std::unordered_map<std::string, AnimationResource> animations;
     };
 
     class LayoutLibrary
@@ -79,6 +99,15 @@ namespace ui
         const LayoutResource* materialOwner = nullptr;
     };
 
+    struct MaterialState
+    {
+        math::vec4 black{0, 0, 0, 0};
+        math::vec4 white{1, 1, 1, 1};
+        std::vector<bflyt::TexSrt> texSrts;
+        std::array<graphics::TextureHandle, graphics::ui_max_textures> textures{
+            graphics::invalid_handle, graphics::invalid_handle, graphics::invalid_handle};
+    };
+
     class LayoutInstance
     {
     public:
@@ -87,7 +116,15 @@ namespace ui
         PaneState* pane(std::string_view name);
         LayoutInstance* part(std::string_view name);
         void set_text(std::string_view pane, std::u16string_view text);
+        void apply_messages(const MessageLibrary& messages);
         const LayoutResource& resource() const { return *res; }
+
+        bool play(std::string_view animation, bool restart = true);
+        void stop(std::string_view animation);
+        void set_frame(std::string_view animation, float frame);
+        bool is_playing(std::string_view animation) const;
+        float frame_count(std::string_view animation) const;
+        void update(float seconds);
 
         void draw(graphics::RenderMgr& r) const;
 
@@ -96,16 +133,31 @@ namespace ui
         float alpha = 1.0f;
 
     private:
+        struct Player
+        {
+            const AnimationResource* anim = nullptr;
+            float frame = 0.0f;
+            bool playing = false;
+            bool loop = false;
+        };
+
+        void apply_messages(const MessageLibrary& messages, const msbt::File* root, const std::string& prefix);
+        void apply_override(const bflyt::Pane& replacement, const LayoutResource& owner);
+        void apply_animation(const AnimationResource& anim, float frame);
+        graphics::UiDrawState material_state(const PaneState& s) const;
+
         void draw_children(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void draw_pane(graphics::RenderMgr& r, int index, const math::mat4& parentWorld, int parentIndex,
                        float inheritedAlpha) const;
         void draw_picture(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void draw_text(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
-        void apply_override(const bflyt::Pane& replacement, const LayoutResource& owner);
         void submit_text(graphics::RenderMgr& r, int index, const math::mat4& world, math::vec2 offset,
                          const graphics::UiDrawState& state, math::vec4 top, math::vec4 bottom) const;
+
         const LayoutResource* res;
         std::vector<PaneState> panes;
+        std::vector<MaterialState> materials;
         std::vector<std::unique_ptr<LayoutInstance>> parts;
+        std::unordered_map<std::string, Player> players;
     };
 }

@@ -313,5 +313,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     fx.cloudVelocity = light.cloudVelocity;
     fx.projections = light.projections;
 
+    mapScene.sceneCameras = std::move(mapData.cameraAnims);
+    
     return mapScene;
 }

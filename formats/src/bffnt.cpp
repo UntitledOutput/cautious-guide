@@ -4,6 +4,7 @@
 #include "formats/gx2.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace bffnt
@@ -46,7 +47,8 @@ namespace bffnt
 
         u32 align(u32 v, u32 a) { return (v + a - 1) / a * a; }
 
-        std::vector<byte> decode_sheet(const SheetFormat& fmt, u32 w, u32 h, std::span<const byte> data)
+        std::vector<std::vector<byte>> decode_sheets(const SheetFormat& fmt, u32 w, u32 h, u32 count,
+                                                     std::span<const byte> data)
         {
             gx2::Surface s;
             s.width = w;
@@ -57,27 +59,33 @@ namespace bffnt
             const u32 bytesPerElem = gx2::bits_per_element(s.format) / 8;
             s.pitch = align(bc ? (w + 3) / 4 : w, std::max(32u, 128u / bytesPerElem));
 
-            std::vector<byte> px = gx2::decode_rgba8(s.format, w, h, gx2::deswizzle(s, data));
-            for (size_t i = 0; i < px.size(); i += 4)
-            {
-                byte* p = px.data() + i;
-                if (fmt.channels == Channels::Alpha)
-                {
-                    p[3] = p[0];
-                    p[0] = p[1] = p[2] = 255;
-                }
-                else if (fmt.channels == Channels::LuminanceAlpha)
-                {
-                    p[3] = p[1];
-                    p[1] = p[2] = p[0];
-                }
-            }
+            const std::array<u32, 13> noMips{};
+            auto levels = gx2::decode_array_rgba8(s, count, 1, data, {}, noMips);
+            std::vector<std::vector<byte>> sheets = levels.empty() ? std::vector<std::vector<byte>>{} : std::move(levels[0]);
 
             const size_t row = size_t(w) * 4;
-            std::vector<byte> flipped(px.size());
-            for (u32 y = 0; y < h; ++y)
-                std::copy_n(px.data() + size_t(h - 1 - y) * row, row, flipped.data() + size_t(y) * row);
-            return flipped;
+            for (auto& px : sheets)
+            {
+                for (size_t i = 0; i < px.size(); i += 4)
+                {
+                    byte* p = px.data() + i;
+                    if (fmt.channels == Channels::Alpha)
+                    {
+                        p[3] = p[0];
+                        p[0] = p[1] = p[2] = 255;
+                    }
+                    else if (fmt.channels == Channels::LuminanceAlpha)
+                    {
+                        p[3] = p[1];
+                        p[1] = p[2] = p[0];
+                    }
+                }
+                std::vector<byte> flipped(px.size());
+                for (u32 y = 0; y < h; ++y)
+                    std::copy_n(px.data() + size_t(h - 1 - y) * row, row, flipped.data() + size_t(y) * row);
+                px = std::move(flipped);
+            }
+            return sheets;
         }
     }
 
@@ -137,9 +145,8 @@ namespace bffnt
         if (!lookup(format, fmt))
             return false;
         out.srgb = fmt.srgb;
-        for (u8 i = 0; i < sheetCount; ++i)
-            out.sheets.push_back(decode_sheet(fmt, u32(out.sheetWidth), u32(out.sheetHeight),
-                                              r.slice(sheetData + size_t(i) * sheetSize, sheetSize)));
+        out.sheets = decode_sheets(fmt, u32(out.sheetWidth), u32(out.sheetHeight), sheetCount,
+                                   r.slice(sheetData, size_t(sheetSize) * sheetCount));
 
         while (cwdh)
         {

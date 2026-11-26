@@ -2,6 +2,7 @@
 #include "formats/aamp.hpp"
 #include "formats/byaml.hpp"
 #include "formats/text_params.hpp"
+#include "graphics/model_data.hpp"
 
 #include <array>
 #include <initializer_list>
@@ -262,6 +263,7 @@ struct MapScene
     std::vector<MapRail> rails;
     TextParams paint;
     MapEnvSet env;
+    std::vector<graphics::CameraAnimData> sceneCameras;
 
     std::vector<const MapObject*> objects_in(std::initializer_list<std::string_view> layers) const;
     std::vector<const MapObject*> objects_named(std::string_view unitName) const;

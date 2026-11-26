@@ -278,6 +278,26 @@ BfresModel BfresFile::parse(BfresFile* baseFile)
         model.models.push_back(std::move(data));
     }
 
+
+    for (const auto& scene : sceneAnims)
+        for (const auto& cam : scene.cameras)
+            {
+                graphics::CameraAnimData out;
+                out.name = cam.name;
+                out.frameCount = cam.frameCount;
+                out.loop = cam.loops();
+                out.euler = cam.euler();
+                for (u32 t = 0; t < graphics::CameraAnimData::TrackCount; ++t)
+                    out.tracks[t] = {cam.base[t]};
+                for (const auto& c : cam.curves)
+                {
+                    const u32 track = c.target / 4;
+                    if (track < graphics::CameraAnimData::TrackCount)
+                        out.tracks[track] = bake_curve(c, std::max(cam.frameCount, curve_frames(c)));
+                }
+                model.cameraAnims.push_back(std::move(out));
+            }
+
     return model;
 }
 
@@ -349,6 +369,7 @@ std::unique_ptr<BfresFile> load_bfres(std::span<const byte> data)
     load_all(5, bfres->texSrtAnims, load_shader_param_animation);
     load_all(6, bfres->texPatternAnims, load_texture_pattern_animation);
     load_all(7, bfres->boneVisibilityAnims, load_visibility_animation);
+    load_all(10, bfres->sceneAnims, load_scene_animation);
 
     return bfres;
 }

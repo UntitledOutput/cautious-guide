@@ -63,17 +63,16 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
         engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
 
 
-    uiLibrary = std::make_unique<ui::LayoutLibrary>(engine);
-    if (const ui::LayoutResource* res = uiLibrary->get("Shr_MainTV_00"))
-        hud = std::make_unique<ui::LayoutInstance>(*res);
-
-    if (hud)
-    {
-        if (ui::LayoutInstance* exit = hud->part("L_Info_00"))
-            exit->set_text("T_Info_00", u"Exit");
-        if (ui::LayoutInstance* weapons = hud->part("L_Info_01"))
-            weapons->set_text("T_Info_00", u"Weapons");
-    }
+    hud = std::make_unique<ui::MatchHud>(engine);
+    introCameras = std::move(mapScene.sceneCameras);
+    for (const auto& c : introCameras)
+        if (c.name == "StageInDemo_A")
+        {
+            play_scene_camera(engine, c);
+            introPlaying = true;
+        }
+    if (!introPlaying && hud)
+        hud->start_countdown();
 }
 
 void MatchScene::on_exit(GameCtrl& game, Engine& engine) {}
@@ -108,7 +107,21 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     apply_player_hair(engine, delta);
     animation::follow_poses(engine.world(), engine.models());
     update_player_weapons(engine, dynamic_cast<SplatGame&>(game), delta);
+
+    if (introPlaying && engine.input().key_press(SDL_SCANCODE_RETURN))
+        stop_scene_camera(engine);
+    apply_scene_camera(engine, delta);
+    if (introPlaying && !scene_camera_active(engine))
+    {
+        introPlaying = false;
+        if (hud)
+            hud->start_countdown();
+    }
+
     graphics::update_camera(engine);
+
+    if (hud)
+        hud->update(delta, hudInput);
 }
 
 void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta)

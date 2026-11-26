@@ -17,6 +17,7 @@ struct BfresModel
     std::vector<graphics::ModelData> models;
     std::vector<graphics::TextureData> textures;
     std::vector<graphics::AnimationData> animations;
+    std::vector<graphics::CameraAnimData> cameraAnims;
 };
 
 struct BfresFile
@@ -567,6 +568,27 @@ struct BfresFile
         bool loops() const { return (flags & 4) != 0; }
     };
 
+    struct FSCN
+    {
+        struct CameraAnim
+        {
+            std::string name;
+            u32 flags = 0;
+            u32 frameCount = 0;
+            std::array<float, 11> base{};
+            std::vector<FSKA::FSKAAnimCurve> curves;
+
+            bool loops() const { return (flags & 0x4) != 0; }
+            bool euler() const { return (flags & 0x100) != 0; }
+            bool perspective() const { return (flags & 0x400) != 0; }
+        };
+
+        std::string name;
+        u16 lightCount = 0;
+        u16 fogCount = 0;
+        std::vector<CameraAnim> cameras;
+    };
+
     std::vector<FMDL> models;
     std::vector<FTEX> textures;
     std::vector<FSKA> skeletalAnims;
@@ -574,6 +596,7 @@ struct BfresFile
     std::vector<FSHU> texSrtAnims;
     std::vector<FTXP> texPatternAnims;
     std::vector<FVIS> boneVisibilityAnims;
+    std::vector<FSCN> sceneAnims;   
 
     BfresModel parse(BfresFile* baseFile = nullptr);
 };

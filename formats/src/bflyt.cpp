@@ -82,7 +82,14 @@ namespace bflyt
                 m.texGenSources.push_back(r.read<u8>());
                 r.skip(6);
             }
-            r.skip(size_t(tevStages) * 4);
+            for (u32 i = 0; i < tevStages; ++i)
+            {
+                TevStage t;
+                t.colorMode = r.read<u8>();
+                t.alphaMode = r.read<u8>();
+                r.skip(2);
+                m.tevStages.push_back(t);
+            }
             if ((flags >> 9) & 1)
                 r.skip(8);
             const auto read_blend = [&]()
