@@ -47,3 +47,5 @@ void update_sun_shadows(Engine& engine, math::vec3 focus);
 void capture_env_probes(Engine& engine);
 
 MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile);
+
+void release_stage(Engine& engine, StageResources& resources);

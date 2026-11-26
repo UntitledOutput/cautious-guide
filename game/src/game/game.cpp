@@ -30,6 +30,15 @@ void SplatGame::on_init(Engine& engine)
     actions.default_bindings(engine.actions());
     engine.filesystem().register_file_operator(SARCFileOperator::initialize(engine));
 
+    graphics::RenderMgr* renderer = &engine.renderer();
+    engine.add_world_hook(
+        [renderer](ecs::World& w)
+        {
+            w.on_remove<EnvProbe>([renderer](ecs::Entity, EnvProbe& p) { renderer->destroy_texture(p.cube); });
+            w.on_remove<SunShadow>([renderer](ecs::Entity, SunShadow& s)
+                                   { renderer->destroy_render_target(s.target); });
+        });
+
     auto shader_descriptor = graphics::ShaderDescriptor{};
     shader_descriptor.vertexSource = engine.filesystem().read_file_str("assets/shaders/basic.vert");
     shader_descriptor.fragmentSource = engine.filesystem().read_file_str("assets/shaders/basic.frag");
@@ -191,7 +200,7 @@ void SplatGame::on_init(Engine& engine)
 
         if (fx::PaintableObject* target = paint->resolvePaintable(h.hitEntity))
         {
-            const int stamp = ink->stamps.empty() ? -1 : ink->stamps[std::rand() % ink->stamps.size()];
+            const int stamp = ink->stamps.empty() ? -1 : ink->stamps[next_stamp(ink->stamps.size())];
             math::vec3 dir{};
             if (const auto* wt = w.try_get<scene::WorldTransform>(h.emitter))
                 dir = math::transform_dir(wt->matrix, {0, 0, 1});

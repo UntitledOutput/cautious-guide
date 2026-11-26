@@ -80,11 +80,14 @@ namespace physics
     public:
         MeshId add(std::vector<math::vec3> vertices, std::vector<u32> indices, std::vector<u16> attributes = {});
 
+        void remove(MeshId id);
+
         const TriangleMesh* get(MeshId id) const { return id < meshes_.size() ? meshes_[id].get() : nullptr; }
 
-        size_t size() const { return meshes_.size(); }
+        size_t size() const { return meshes_.size() - free_.size(); }
 
     private:
         std::vector<std::unique_ptr<TriangleMesh>> meshes_;
+        std::vector<MeshId> free_;
     };
 }

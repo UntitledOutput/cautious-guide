@@ -3,6 +3,8 @@
 #include "formats/byaml.hpp"
 #include "formats/text_params.hpp"
 #include "graphics/model_data.hpp"
+#include "graphics/render_types.hpp"
+#include "physics/mesh.hpp"
 
 #include <array>
 #include <initializer_list>
@@ -253,6 +255,14 @@ struct MapCubemap
     float zFar = 50000.0f;
 };
 
+struct StageResources
+{
+    std::vector<graphics::ModelHandle> models;
+    std::vector<physics::MeshId> collisionMeshes;
+    std::vector<graphics::TextureHandle> textures;
+    std::vector<std::string> archives;
+};
+
 struct MapScene
 {
     std::string fileName;
@@ -264,6 +274,7 @@ struct MapScene
     TextParams paint;
     MapEnvSet env;
     std::vector<graphics::CameraAnimData> sceneCameras;
+    StageResources resources;
 
     std::vector<const MapObject*> objects_in(std::initializer_list<std::string_view> layers) const;
     std::vector<const MapObject*> objects_named(std::string_view unitName) const;

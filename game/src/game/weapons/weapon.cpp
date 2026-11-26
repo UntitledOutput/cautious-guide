@@ -98,7 +98,7 @@ bool Weapon::paint_ray(Engine& engine, SplatGame& game, math::vec3 from, math::v
         return true;
     if (fx::PaintableObject* target = game.paint->resolvePaintable(hit->entity))
     {
-        const int stamp = ink->stamps.empty() ? -1 : ink->stamps[size_t(std::rand()) % ink->stamps.size()];
+        const int stamp = ink->stamps.empty() ? -1 : ink->stamps[game.next_stamp(ink->stamps.size())];
         game.paint->apply_paint(*target, hit->point, hit->normal, ink->color, size, stamp, stampDir, ink->heightRange);
     }
     return true;

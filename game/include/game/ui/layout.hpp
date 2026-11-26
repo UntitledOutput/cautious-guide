@@ -33,11 +33,15 @@ namespace ui
     {
     public:
         explicit FontLibrary(Engine& engine, std::string archive = "G:/Font/BmpFont_US.szs");
+        ~FontLibrary();
+        FontLibrary(const FontLibrary&) = delete;
+        FontLibrary& operator=(const FontLibrary&) = delete;
 
         const FontResource* get(std::string_view name);
 
     private:
         Engine& engine;
+        std::vector<graphics::TextureHandle> owned;
         const SarcArchive* archive = nullptr;
         std::unordered_map<std::string, std::unique_ptr<FontResource>> cache;
     };
@@ -72,6 +76,9 @@ namespace ui
     {
     public:
         explicit LayoutLibrary(Engine& engine);
+        ~LayoutLibrary();
+        LayoutLibrary(const LayoutLibrary&) = delete;
+        LayoutLibrary& operator=(const LayoutLibrary&) = delete;
 
         const LayoutResource* get(std::string_view name);
 
@@ -80,6 +87,7 @@ namespace ui
         graphics::TextureHandle load_texture(const SarcArchive& arc, const std::string& file);
 
         Engine& engine;
+        std::vector<graphics::TextureHandle> owned;
         FontLibrary fonts;
         const SarcArchive* pack = nullptr;
         std::unordered_map<std::string, std::unique_ptr<LayoutResource>> cache;

@@ -8,7 +8,9 @@
 #include "game/states/game_state.hpp"
 #include "graphics/model.hpp"
 
+#include <cstddef>
 #include <memory>
+#include <random>
 
 struct SplatGame : GameCtrl
 {
@@ -20,12 +22,17 @@ struct SplatGame : GameCtrl
 
     void load_new_state(std::unique_ptr<GameState> state);
 
+    void seed_ink(u32 seed) { inkRng.seed(seed); }
+
+    size_t next_stamp(size_t count) { return count ? size_t(inkRng() % count) : 0; }
+
     std::unique_ptr<fx::PaintMgr> paint;
     std::unique_ptr<fx::ParticleMgr> particles;
 
     std::map<std::string, std::string> config;
 
 private:
+    std::mt19937 inkRng{1};
     ecs::CommandBuffer commandBuffer;
     ShaderWatcher shaderWatcher;
 

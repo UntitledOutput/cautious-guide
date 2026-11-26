@@ -818,6 +818,7 @@ MapScene load_map_scene(Engine& engine, const std::string& mapFileName)
         const std::string path = "G:/Model/" + candidate + ".szs";
         if (!std::filesystem::exists(engine.filesystem().resolve_path(path)))
             continue;
+        scene.resources.archives.push_back(path);
         auto field = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
         if (const SarcFile* paintFile = field->find("paintSetting.params"))
         {

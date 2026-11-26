@@ -32,6 +32,7 @@ namespace filesys
         std::vector<byte> read_file(std::string path);
         void* read_file_auto(std::string path);
         void* process_file(byte* data, int dataSize, std::string ext);
+        void release_cached(std::string path);
 
         std::string resolve_path(std::string p) { return convert_path(std::move(p)); }
 

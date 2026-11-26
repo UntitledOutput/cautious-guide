@@ -104,11 +104,14 @@ namespace
         return out;
     }
 
-    const SarcArchive* find_model_archive(Engine& engine, const std::string& name)
+    const SarcArchive* find_model_archive(Engine& engine, const std::string& name, StageResources& resources)
     {
         const std::string loose = "G:/Model/" + name + ".szs";
         if (std::filesystem::exists(engine.filesystem().resolve_path(loose)))
+        {
+            resources.archives.push_back(loose);
             return static_cast<SarcArchive*>(engine.filesystem().read_file_auto(loose));
+        }
         for (const char* path : {"G:/Pack/Obj.pack", "G:/Pack/ObjSmall.pack", "G:/Pack/Enemy.pack"})
         {
             auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(path));
@@ -118,11 +121,11 @@ namespace
         return nullptr;
     }
 
-    ObjectAsset load_object_asset(Engine& engine, const MapObject& o)
+    ObjectAsset load_object_asset(Engine& engine, const MapObject& o, StageResources& resources)
     {
         for (const auto& name : model_candidates(o))
         {
-            const SarcArchive* archive = find_model_archive(engine, name);
+            const SarcArchive* archive = find_model_archive(engine, name, resources);
             if (!archive)
                 continue;
             const SarcFile* entry = archive->find("Output.bfres");
@@ -144,6 +147,7 @@ namespace
 
             ObjectAsset asset;
             asset.model = engine.models().generate(o.unitName, data.models[pick]);
+            resources.models.push_back(asset.model);
             if (const SarcFile* k = archive->find(o.unitName + ".kcl"))
                 asset.kcl = k->get_kcl();
             else if (const SarcFile* k2 = archive->find(name + ".kcl"))
@@ -153,7 +157,7 @@ namespace
         return {};
     }
 
-    void add_object_collision(Engine& engine, const KclFile& kcl, const math::mat4& m)
+    void add_object_collision(Engine& engine, const KclFile& kcl, const math::mat4& m, StageResources& resources)
     {
         std::vector<math::vec3> verts;
         std::vector<u32> idx;
@@ -172,11 +176,13 @@ namespace
         auto& kc = engine.world().add<physics::Collider>(collider);
         kc.shape = physics::ShapeType::Mesh;
         kc.mesh.id = engine.physics().meshes().add(std::move(verts), std::move(idx), std::move(attrs));
+        resources.collisionMeshes.push_back(kc.mesh.id);
         kc.layer = L_Ground;
     }
 }
 
-void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initializer_list<std::string_view> layers)
+void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initializer_list<std::string_view> layers,
+                       StageResources& resources)
 {
     std::unordered_map<std::string, ObjectAsset> cache;
     for (const MapObject* o : mapScene.objects_in(layers))
@@ -190,7 +196,7 @@ void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initialize
             ObjectAsset asset;
             try
             {
-                asset = load_object_asset(engine, *o);
+                asset = load_object_asset(engine, *o, resources);
             }
             catch (const std::exception& e)
             {
@@ -211,6 +217,6 @@ void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initialize
         auto obj = scene::spawn_model(engine.world(), it->second.model, t);
         engine.world().get<ModelRenderer>(obj).castShadow = false;
         if (it->second.kcl)
-            add_object_collision(engine, *it->second.kcl, t.matrix());
+            add_object_collision(engine, *it->second.kcl, t.matrix(), resources);
     }
 }

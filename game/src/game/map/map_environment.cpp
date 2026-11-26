@@ -19,7 +19,7 @@
 #include <cstdlib>
 #include <string>
 
-graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name)
+graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name, StageResources& resources)
 {
     auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
     const SarcFile* cmn = pack->find("Env/Cmn.szs");
@@ -41,7 +41,10 @@ graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name
                         : t.format == graphics::TextureFormat::RG8  ? 0x8227u
                         : t.format == graphics::TextureFormat::RGB8 ? 0x1907u
                                                                     : 0x1908u;
-        return engine.renderer().create_texture({int(t.width), int(t.height), t.mips[0], fmt, false});
+        const graphics::TextureHandle h =
+            engine.renderer().create_texture({int(t.width), int(t.height), t.mips[0], fmt, false});
+        resources.textures.push_back(h);
+        return h;
     }
     return graphics::invalid_handle;
 }
@@ -55,7 +58,7 @@ static std::vector<byte> rotate_face(const std::vector<byte>& src)
     return out;
 }
 
-bool load_snapshot_cubemaps(Engine& engine)
+bool load_snapshot_cubemaps(Engine& engine, StageResources& resources)
 {
     auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
     const SarcFile* cmn = pack ? pack->find("Env/Cmn.szs") : nullptr;
@@ -83,7 +86,9 @@ bool load_snapshot_cubemaps(Engine& engine)
                     const auto& src = level[first + order[f]];
                     faces.push_back(flip[f] ? rotate_face(src) : src);
                 }
-            return r.create_cubemap(int(t.width), faces);
+            const graphics::TextureHandle cube = r.create_cubemap(int(t.width), faces);
+            resources.textures.push_back(cube);
+            return cube;
         };
         r.set_global_texture("envCube", upload(0));
         if (t.depth >= 12)

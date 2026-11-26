@@ -1,5 +1,6 @@
 #pragma once
 #include "ecs/entity.hpp"
+#include "game/map/map_scene.hpp"
 #include "game/scene_camera.hpp"
 #include "game/states/game_state.hpp"
 #include "game/ui/match_hud.hpp"
@@ -29,4 +30,5 @@ private:
     ui::HudInput hudInput;
     std::vector<graphics::CameraAnimData> introCameras;
     bool introPlaying = false;
+    StageResources stage;
 };

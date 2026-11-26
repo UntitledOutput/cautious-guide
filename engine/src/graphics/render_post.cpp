@@ -41,6 +41,8 @@ void RenderMgr::ensure_post_targets(int w, int h)
     if (hdrTarget != invalid_handle && w == postW && h == postH)
         return;
     const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
+    for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
+        destroy_render_target(t);
     hdrTarget = create_render_target({w, h, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0.1f, 0.1f, 0.12f, 1.0f}});
     bloomA = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});
     bloomB = create_render_target({hw, hh, {GL_RGBA16F}, 0, {0, 0, 0, 0}});

@@ -145,14 +145,23 @@ namespace ui
 
         auto& r = engine.renderer();
         for (const auto& sheet : res->font.sheets)
+        {
             res->sheets.push_back(r.create_texture(
                 {res->font.sheetWidth, res->font.sheetHeight, sheet, gl_rgba, res->font.srgb, false}));
+            owned.push_back(res->sheets.back());
+        }
         res->font.sheets.clear();
         res->font.sheets.shrink_to_fit();
 
         const FontResource* out = res.get();
         cache[key] = std::move(res);
         return out;
+    }
+
+    FontLibrary::~FontLibrary()
+    {
+        for (graphics::TextureHandle t : owned)
+            engine.renderer().destroy_texture(t);
     }
 
     MessageLibrary::MessageLibrary(Engine& engine, std::string path)
@@ -210,7 +219,14 @@ namespace ui
             std::cout << "ui: missing texture " << file << "\n";
             return r.white_texture();
         }
-        return r.create_texture({int(img.width), int(img.height), img.rgba, gl_rgba, img.srgb, false});
+        owned.push_back(r.create_texture({int(img.width), int(img.height), img.rgba, gl_rgba, img.srgb, false}));
+        return owned.back();
+    }
+
+    LayoutLibrary::~LayoutLibrary()
+    {
+        for (graphics::TextureHandle t : owned)
+            engine.renderer().destroy_texture(t);
     }
 
     const LayoutResource* LayoutLibrary::get(std::string_view name)

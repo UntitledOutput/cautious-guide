@@ -115,17 +115,19 @@ void update_player(Engine& engine, SplatGame& game, float deltaTime)
             if (!target)
                 return;
             const auto playerEntity = _cam.player;
+            const math::vec3 targetPosition =
+                scene::interpolated_position(engine.world(), playerEntity, engine.tick_alpha());
             if (!_cam.followInit)
             {
-                _cam.followTarget = target->position;
+                _cam.followTarget = targetPosition;
                 _cam.followInit = true;
             }
             const float kh = 1.f - std::exp(-_cam.followSharpnessH * deltaTime);
             const float kv = 1.f - std::exp(-_cam.followSharpnessV * deltaTime);
-            _cam.followTarget.x = math::lerp(_cam.followTarget.x, target->position.x, kh);
-            _cam.followTarget.z = math::lerp(_cam.followTarget.z, target->position.z, kh);
-            _cam.followTarget.y = math::lerp(_cam.followTarget.y, target->position.y, kv);
-            const auto playerPosition = target->position;
+            _cam.followTarget.x = math::lerp(_cam.followTarget.x, targetPosition.x, kh);
+            _cam.followTarget.z = math::lerp(_cam.followTarget.z, targetPosition.z, kh);
+            _cam.followTarget.y = math::lerp(_cam.followTarget.y, targetPosition.y, kv);
+            const auto playerPosition = targetPosition;
             const float frames = deltaTime * 60.f;
             const auto* controller = engine.world().try_get<physics::CharacterController>(playerEntity);
             const bool airborne = controller && !controller->grounded;

@@ -312,9 +312,24 @@ namespace physics
 
     MeshId MeshCache::add(std::vector<math::vec3> vertices, std::vector<u32> indices, std::vector<u16> attributes)
     {
-        meshes_.push_back(
-            std::make_unique<TriangleMesh>(std::move(vertices), std::move(indices), std::move(attributes)));
+        auto mesh = std::make_unique<TriangleMesh>(std::move(vertices), std::move(indices), std::move(attributes));
+        if (!free_.empty())
+        {
+            const MeshId id = free_.back();
+            free_.pop_back();
+            meshes_[id] = std::move(mesh);
+            return id;
+        }
+        meshes_.push_back(std::move(mesh));
         return MeshId(meshes_.size() - 1);
+    }
+
+    void MeshCache::remove(MeshId id)
+    {
+        if (id >= meshes_.size() || !meshes_[id])
+            return;
+        meshes_[id].reset();
+        free_.push_back(id);
     }
 }
 

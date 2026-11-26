@@ -24,7 +24,9 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     MapScene mapScene = load_map_scene(engine, mapFile);
     const std::string mapId =
         mapScene.fieldName.starts_with("Fld_") ? mapScene.fieldName.substr(4) : mapScene.fieldName;
-    auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/Fld_" + mapId + ".szs"));
+    StageResources& res = mapScene.resources;
+    res.archives.push_back("G:/Model/Fld_" + mapId + ".szs");
+    auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(res.archives.back()));
 
     const SarcFile* entry = &archive->require("Output.bfres");
     const KclFile* kcl = archive->require("Fld_" + mapId + ".kcl").get_kcl();
@@ -45,6 +47,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         }
 
         auto mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
+        res.models.push_back(mapModelHandle);
         auto model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
         engine.world().get<ModelRenderer>(model).castShadow = false;
@@ -81,7 +84,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     if (mainMapModel == ecs::null_entity)
         throw std::runtime_error("map: no Fld_" + mapId + " model in the field archive");
 
-    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"});
+    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"}, res);
 
     const math::mat4 m = gt.matrix();
     std::vector<math::vec3> verts[2];
@@ -108,6 +111,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         auto& kc = engine.world().add<physics::Collider>(collider);
         kc.shape = physics::ShapeType::Mesh;
         kc.mesh.id = engine.physics().meshes().add(std::move(verts[g]), std::move(indices[g]), std::move(attrs[g]));
+        res.collisionMeshes.push_back(kc.mesh.id);
         kc.layer = layers[g];
         if (g == 0)
             engine.world().add<Map>(collider).model = mainMapModel;
@@ -127,6 +131,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         auto& pc = engine.world().add<physics::Collider>(paintCol);
         pc.shape = physics::ShapeType::Mesh;
         pc.mesh.id = engine.physics().create_mesh(std::move(paintVerts), asset.collision->indices);
+        res.collisionMeshes.push_back(pc.mesh.id);
         pc.layer = 1 << 2;
         engine.world().add<Map>(paintCol).model = mainMapModel;
     }
@@ -158,7 +163,7 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     sl.fog2Params = {light.fog2Start, light.fog2End, 0.0f, 0.0f};
 
     const graphics::TextureHandle cloudTex =
-        light.cloudEnabled ? load_env_texture(engine, "gambit_cloud") : graphics::invalid_handle;
+        light.cloudEnabled ? load_env_texture(engine, "gambit_cloud", res) : graphics::invalid_handle;
     if (cloudTex != graphics::invalid_handle)
         r.set_global_texture("cloudMap", cloudTex);
     sl.cloudParams = {1.0f / light.cloudSize, light.cloudDensity, cloudTex != graphics::invalid_handle ? 1.0f : 0.0f,
@@ -236,7 +241,10 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
         const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, 0x1908u, false, false});
         r.set_global_texture("ccCurve", curveTex);
         const std::vector<byte> lmapLut = light.lmap_lut();
-        r.set_global_texture("lmapLut", r.create_texture({64, 2, lmapLut, 0x1908u, false, false}));
+        const graphics::TextureHandle lmapTex = r.create_texture({64, 2, lmapLut, 0x1908u, false, false});
+        r.set_global_texture("lmapLut", lmapTex);
+        res.textures.push_back(curveTex);
+        res.textures.push_back(lmapTex);
     }
     sl.postParams = {0.0f, light.ccHasCurves ? 1.0f : 0.0f, 1.3f, 0.2f};
 
@@ -280,7 +288,8 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     }
 
     const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
-    auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Model/" + sky + ".szs"));
+    res.archives.push_back("G:/Model/" + sky + ".szs");
+    auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(res.archives.back()));
     auto skyBfres = skyArchive->find("Output.bfres")->get_bfres();
 
     graphics::ModelData skyData = skyBfres->parse().models[0];
@@ -292,8 +301,9 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     skyT.rotation = math::from_euler({0.0f, math::radians(mapScene.info["RotateVR"].as_float()), 0.0f});
     skyT.position.y = mapScene.info["YoffsetVR"].as_float();
     auto skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
+    res.models.push_back(skyModelHandle);
     scene::spawn_model(engine.world(), skyModelHandle, skyT);
-    const bool snapshot = load_snapshot_cubemaps(engine);
+    const bool snapshot = load_snapshot_cubemaps(engine, res);
     for (const MapCubemap& c : mapScene.cubemaps())
     {
         const bool inkCube = c.name == "DefaultInk";
@@ -314,6 +324,19 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
     fx.projections = light.projections;
 
     mapScene.sceneCameras = std::move(mapData.cameraAnims);
-    
+
     return mapScene;
+}
+
+void release_stage(Engine& engine, StageResources& resources)
+{
+    for (graphics::ModelHandle h : resources.models)
+        engine.release_model(h);
+    for (physics::MeshId id : resources.collisionMeshes)
+        engine.release_collision_mesh(id);
+    for (graphics::TextureHandle t : resources.textures)
+        engine.renderer().destroy_texture(t);
+    for (const std::string& path : resources.archives)
+        engine.filesystem().release_cached(path);
+    resources = {};
 }

@@ -49,6 +49,8 @@ namespace fx
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
     };
 
+    void release_paintable(graphics::RenderMgr& renderer, PaintableObject& paintable);
+
     struct PaintShaders
     {
         graphics::ShaderHandle bake;

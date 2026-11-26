@@ -17,9 +17,9 @@ public:
     void* onFileBytes(const std::string& path, byte* data, int dataSize) override;
     void* cached(const std::string& path) override;
 
-    void release(const std::string& resolvedPath) { archives.erase(resolvedPath); }
+    void release(const std::string& resolvedPath) override { archives.erase(resolvedPath); }
 
-    void clear() { archives.clear(); }
+    void clear_cache() override { archives.clear(); }
 
     inline static std::unique_ptr<SARCFileOperator> initialize(Engine& e)
     {

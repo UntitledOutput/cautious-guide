@@ -27,6 +27,8 @@
 #include <imgui.h>
 #include <SDL.h>
 
+#include <string>
+
 void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 {
     GameState::on_enter(game, engine);
@@ -35,6 +37,11 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     engine.input().set_mouse_captured(true);
 
     auto& game_ = dynamic_cast<SplatGame&>(game);
+
+    u32 inkSeed = 1;
+    if (auto it = game_.config.find("ink_seed"); it != game_.config.end())
+        inkSeed = u32(std::stoul(it->second));
+    game_.seed_ink(inkSeed);
 
     const TeamColors tc = load_team_colors(engine, "Vss_Regular_PinkOrange");
     game_.paint->paintColors[0] = tc.a;
@@ -58,9 +65,18 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
     auto map = engine.world().create();
     auto mapScene = setup_map(engine, map, *game_.paint, game_.config["map"]);
+    stage = std::move(mapScene.resources);
 
     if (mapScene.objects_named("RespawnPos").size() > 0)
+    {
         engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
+        scene::snap_interpolation(engine.world(), plr);
+    }
+
+    engine.systems().add(core::Phase::FixedUpdate, core::order::gameplay, "player_movement",
+                         [](Engine& e, float dt) { update_player_movement(e, dt); });
+    engine.systems().add(core::Phase::FixedUpdate, core::order::fx, "particles",
+                         [&game_](Engine& e, float dt) { game_.particles->simulate(e.world(), e.physics(), dt); });
 
 
     hud = std::make_unique<ui::MatchHud>(engine);
@@ -75,7 +91,14 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
         hud->start_countdown();
 }
 
-void MatchScene::on_exit(GameCtrl& game, Engine& engine) {}
+void MatchScene::on_exit(GameCtrl& game, Engine& engine)
+{
+    hud.reset();
+    introCameras.clear();
+    introPlaying = false;
+    engine.regen_world();
+    release_stage(engine, stage);
+}
 
 void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
 {
@@ -124,15 +147,11 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
         hud->update(delta, hudInput);
 }
 
-void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta)
-{
-    update_player_movement(engine, delta);
-    dynamic_cast<SplatGame&>(game).particles->simulate(engine.world(), engine.physics(), delta);
-}
+void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta) {}
 
 void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 {
-    scene::update_world_transforms(engine.world(), engine.models());
+    scene::update_world_transforms(engine.world(), engine.models(), engine.tick_alpha());
     capture_env_probes(engine);
 
     auto& game_ = dynamic_cast<SplatGame&>(game);

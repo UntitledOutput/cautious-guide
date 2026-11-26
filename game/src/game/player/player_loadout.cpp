@@ -35,10 +35,14 @@ void give_instance_materials(Engine& engine, ecs::Entity e)
     auto* mr = engine.world().try_get<ModelRenderer>(e);
     if (!mr)
         return;
+    if (mr->ownsOverrides)
+        for (graphics::MaterialHandle m : mr->overrides)
+            engine.renderer().destroy_material(m);
     const auto& slots = engine.models().get(mr->model).materials;
     mr->overrides.assign(slots.size(), graphics::invalid_material);
     for (size_t i = 0; i < slots.size(); ++i)
         mr->overrides[i] = engine.renderer().clone_material(slots[i]);
+    mr->ownsOverrides = true;
 }
 
 const SarcFile* get_sarc_file(Engine& engine, std::string path)
@@ -214,6 +218,7 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     auto playerEntity = engine.world().create();
     auto& playerTransform = engine.world().add<scene::Transform>(playerEntity);
     playerTransform.position.y = 10.1f;
+    engine.world().add<scene::Interpolated>(playerEntity);
 
     auto& player = engine.world().add<Player>(playerEntity);
     player.moveSpeed = player.runSpeed;
@@ -240,11 +245,6 @@ ecs::Entity setup_player(SplatGame& game_, Engine& engine)
     engine.world().add<scene::Transform>(wallProbe);
     engine.world().add<fx::PaintProbe>(wallProbe).mask = L_Paint;
     player.wallProbe = wallProbe;
-
-    engine.filesystem().set_local_path(
-        "D:\\Programs\\cemu_1.26.2\\cemu_1.26.2\\mlc01\\usr\\title\\00050000\\10176900\\content\\");
-    engine.filesystem().add_overlay_path(
-        "D:/Programs/cemu_1.26.2/cemu_1.26.2/mlc01/usr/title/0005000e/10176900/content/");
 
     auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
     const SarcFile& entry = archive->require("Model/Player00.szs").get_archive()->require("Output.bfres");

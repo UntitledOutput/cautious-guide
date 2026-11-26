@@ -36,5 +36,9 @@ namespace filesys
         }
 
         virtual void* cached(const std::string& path) { return nullptr; }
+
+        virtual void release(const std::string& path) {}
+
+        virtual void clear_cache() {}
     };
 }

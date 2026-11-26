@@ -10,4 +10,5 @@ struct ModelRenderer
     std::vector<graphics::MaterialHandle> overrides;
     bool visible = true;
     bool castShadow = true;
+    bool ownsOverrides = false;
 };

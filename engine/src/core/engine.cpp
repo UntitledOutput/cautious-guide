@@ -1,8 +1,12 @@
 #include "core/engine.hpp"
 
+#include "fx/paint.hpp"
+#include "fx/particle.hpp"
 #include "graphics/gltf_loader.hpp"
 #include "graphics/model.hpp"
+#include "graphics/model_renderer.hpp"
 #include "graphics/render.hpp"
+#include "scene/transform_system.hpp"
 
 #include <glad/glad.h>
 
@@ -46,6 +50,29 @@ Engine::Engine(EngineConfiguration cfg)
     _models = std::make_unique<graphics::ModelCache>(*_renderMgr, *_filesystem);
     _models->add_loader(graphics::make_gltf_loader());
 
+    graphics::RenderMgr* renderer = _renderMgr.get();
+    add_world_hook(
+        [renderer](ecs::World& w)
+        {
+            w.on_remove<fx::PaintableObject>([renderer](ecs::Entity, fx::PaintableObject& p)
+                                             { fx::release_paintable(*renderer, p); });
+            w.on_remove<fx::ParticleEmitter>([renderer](ecs::Entity, fx::ParticleEmitter& e)
+                                             { fx::release_emitter(*renderer, e); });
+            w.on_remove<ModelRenderer>(
+                [renderer](ecs::Entity, ModelRenderer& mr)
+                {
+                    if (!mr.ownsOverrides)
+                        return;
+                    for (graphics::MaterialHandle m : mr.overrides)
+                        renderer->destroy_material(m);
+                    mr.overrides.clear();
+                    mr.ownsOverrides = false;
+                });
+        });
+
+    _systems.add(core::Phase::FixedUpdate, core::order::physics, "physics",
+                 [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
+
     regen_world();
 }
 
@@ -84,15 +111,19 @@ int Engine::start(GameCtrl& game)
             glViewport(0, 0, _window->framebuffer_width(), _window->framebuffer_height());
         while (acc >= tick_step)
         {
+            scene::store_previous_transforms(*_world);
             game.on_fixed_update(*this, tick_step);
-            _physics->step(*_world, float(tick_step));
+            _systems.run(core::Phase::FixedUpdate, *this, float(tick_step));
             _actions->consume_tick();
             acc -= tick_step;
         }
+        _tick_alpha = float(acc / tick_step);
         _physics->flush_events();
 
         game.on_update(*this, frame);
-        game.on_render(*this, acc / tick_step);
+        _systems.run(core::Phase::Update, *this, float(frame));
+        game.on_render(*this, _tick_alpha);
+        _systems.run(core::Phase::Render, *this, float(frame));
         _renderMgr->flush();
         _window->render_ui();
 
@@ -118,9 +149,37 @@ int Engine::start(GameCtrl& game)
 
 void Engine::regen_world()
 {
+    _systems.clear_transient();
+    _world.reset();
     _world = std::make_unique<ecs::World>();
+    for (const auto& hook : _worldHooks)
+        hook(*_world);
     _physics = std::make_unique<physics::PhysicsWorld>(_physicsMeshes);
 }
+
+void Engine::add_world_hook(std::function<void(ecs::World&)> hook)
+{
+    if (_world)
+        hook(*_world);
+    _worldHooks.push_back(std::move(hook));
+}
+
+void Engine::release_model(graphics::ModelHandle model)
+{
+    for (auto it = _modelColliders.begin(); it != _modelColliders.end();)
+    {
+        if (std::get<0>(it->first) != model)
+        {
+            ++it;
+            continue;
+        }
+        _physicsMeshes->remove(it->second);
+        it = _modelColliders.erase(it);
+    }
+    _models->release(model);
+}
+
+void Engine::release_collision_mesh(physics::MeshId id) { _physicsMeshes->remove(id); }
 
 physics::MeshId Engine::collision_mesh(graphics::ModelHandle model, math::vec3 scale)
 {
