@@ -46,12 +46,14 @@ namespace ui
         if (LayoutInstance* rank = status->part("L_Rank_00"))
         {
             const std::string prefix = "L_PlayerStatus_00-L_Rank_00-";
-            rank->set_text("T_RankNum_00", formatted(ui, ownerLayout, prefix + "T_RankNum_00",
-                                                     {profile.level, max_level}));
             const bool capped = profile.level >= max_level;
+            const float progress = capped ? 1.0f : std::clamp(profile.levelProgress, 0.0f, 1.0f);
+            const long long next = std::max(1, profile.levelExpNext);
+            const long long have = capped ? next : (long long)(progress * float(next));
+            rank->set_text("T_Rank_00", formatted(ui, ownerLayout, prefix + "T_Rank_00", {profile.level}));
+            rank->set_text("T_RankNum_00", formatted(ui, ownerLayout, prefix + "T_RankNum_00", {have, next}));
             rank->set_frame("Cap", capped ? 1.0f : 0.0f);
             rank->set_frame("OffMeter", 0.0f);
-            const float progress = capped ? 1.0f : std::clamp(profile.levelProgress, 0.0f, 1.0f);
             rank->set_frame("Meter", progress * rank->frame_count("Meter"));
         }
 

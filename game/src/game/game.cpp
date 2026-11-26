@@ -1,5 +1,6 @@
 #include "game/game.hpp"
 
+#include "debug/debug_ui.hpp"
 #include "formats/bfres/bfres_file.hpp"
 #include "formats/sarc.hpp"
 #include "formats/sarc_file_operator.hpp"
@@ -238,6 +239,8 @@ void SplatGame::on_update(Engine& engine, double rawDt)
         overlay->update(float(dt));
 
     commandBuffer.apply(engine.world());
+
+    debug::updateDebugMenu(engine, rawDt);
 }
 
 void SplatGame::on_fixed_update(Engine& engine, double d)

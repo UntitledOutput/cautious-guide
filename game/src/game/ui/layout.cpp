@@ -171,6 +171,7 @@ namespace ui
 
         bool g_alphaOnly = false;
         constexpr float blur_radius = 2.5f;
+        constexpr int max_capture_tiles = 8;
 
         math::vec4 remap(math::vec4 c)
         {
@@ -1107,7 +1108,6 @@ namespace ui
         const float ax = j / ss.size.x, ay = k / ss.size.y;
         const float bx = left - sLeft * ax - uv0.x * j;
         const float by = top - sTop * ay + uv0.y * k;
-        const math::mat4 inner = world * math::translate({bx, by, 0.0f}) * math::scale(math::vec3{ax, ay, 1.0f});
 
         float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
         for (const math::vec3 c : {math::vec3{left, top, 0}, math::vec3{left + s.size.x, top, 0},
@@ -1148,6 +1148,21 @@ namespace ui
         const bool wasAlphaOnly = g_alphaOnly;
         g_alphaOnly = wasAlphaOnly || alphaOnly;
         ++g_captureDepth;
+        const float uMin = std::min(uv0.x, uv1.x), uMax = std::max(uv0.x, uv1.x);
+        const float vMin = std::min(uv0.y, uv1.y), vMax = std::max(uv0.y, uv1.y);
+        const int tx0 = int(std::floor(uMin)), tx1 = std::min(tx0 + max_capture_tiles, int(std::ceil(uMax)));
+        const int ty0 = int(std::floor(vMin)), ty1 = std::min(ty0 + max_capture_tiles, int(std::ceil(vMax)));
+        const auto draw_tiles = [&](math::vec2 nudge, float alpha)
+        {
+            for (int ty = ty0; ty < std::max(ty1, ty0 + 1); ++ty)
+                for (int tx = tx0; tx < std::max(tx1, tx0 + 1); ++tx)
+                {
+                    const math::vec3 shift{nudge.x + float(tx) * j, nudge.y - float(ty) * k, 0.0f};
+                    const math::mat4 tile = world * math::translate(shift) * math::translate({bx, by, 0.0f}) *
+                                            math::scale(math::vec3{ax, ay, 1.0f});
+                    draw_children(r, source, tile, alpha);
+                }
+        };
         if (filter)
         {
             const float radius = blur_radius / std::max(0.25f, captureScale);
@@ -1156,15 +1171,12 @@ namespace ui
             for (int t = 0; t < taps; ++t)
             {
                 const float angle = 6.2831853f * float(t) / float(taps);
-                const math::mat4 shifted =
-                    world * math::translate({std::cos(angle) * radius, std::sin(angle) * radius, 0.0f}) *
-                    math::translate({bx, by, 0.0f}) * math::scale(math::vec3{ax, ay, 1.0f});
-                draw_children(r, source, shifted, tapAlpha);
+                draw_tiles({std::cos(angle) * radius, std::sin(angle) * radius}, tapAlpha);
             }
-            draw_children(r, source, inner, tapAlpha);
+            draw_tiles({0.0f, 0.0f}, tapAlpha);
         }
         else
-            draw_children(r, source, inner, a * tint);
+            draw_tiles({0.0f, 0.0f}, a * tint);
         --g_captureDepth;
         g_alphaOnly = wasAlphaOnly;
         g_clipped = wasClipped;
@@ -1182,14 +1194,6 @@ namespace ui
             return;
 
         graphics::UiDrawState state = material_state(s);
-        const LayoutResource& owner = *s.materialOwner;
-        const bflyt::Material* mat =
-            s.material < owner.layout.materials.size() ? &owner.layout.materials[s.material] : nullptr;
-        if (mat && mat->hasFontShadow)
-        {
-            state.shade = graphics::UiShade::OutlinedGlyph;
-            state.black = remapped_color(to_vec4(mat->fontShadowBlack));
-        }
 
         if (p.textShadow)
         {
@@ -1315,10 +1319,7 @@ namespace ui
                     state.textures = {fr.sheets[sheet], graphics::invalid_handle, graphics::invalid_handle};
                     state.textureCount = 1;
                     state.wrapS = state.wrapT = {graphics::UiWrap::Clamp, graphics::UiWrap::Clamp, graphics::UiWrap::Clamp};
-                    if (!fr.font.srgb && base.shade == graphics::UiShade::OutlinedGlyph)
-                        state.shade = graphics::UiShade::OutlinedGlyph;
-                    else
-                        state.shade = graphics::UiShade::Texture;
+                    state.shade = fr.font.alphaOnly ? graphics::UiShade::OutlinedGlyph : graphics::UiShade::Texture;
                     r.submit_ui_quad(quad, state);
                 }
                 pen += float(g.widths.charWidth) * sx + p.charSpace;

@@ -8,6 +8,7 @@
 struct SplatActions
 {
     input::ActionId shoot, jump, swim, sub, special, map, move, look;
+    input::ActionId ui_press;
 
     void register_with(input::ActionMap& m)
     {
@@ -19,6 +20,7 @@ struct SplatActions
         map = m.add("map", input::ActionKind::Button);
         move = m.add("move", input::ActionKind::Axis2D);
         look = m.add("look", input::ActionKind::Axis2D);
+        ui_press = m.add("ui_press", input::ActionKind::Button);
     }
 
     void default_bindings(input::ActionMap& m)
@@ -45,5 +47,8 @@ struct SplatActions
         m.bind(swim, {S::PadAxis, SDL_CONTROLLER_AXIS_TRIGGERLEFT});
         m.bind(jump, {S::Key, SDL_SCANCODE_SPACE});
         m.bind(jump, {S::PadButton, SDL_CONTROLLER_BUTTON_X});
+
+        m.bind(ui_press, {S::Key, SDL_SCANCODE_RETURN});
+        m.bind(ui_press, {S::PadButton, SDL_CONTROLLER_BUTTON_A});
     }
 };

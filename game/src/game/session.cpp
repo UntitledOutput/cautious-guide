@@ -62,6 +62,7 @@ PlayerProfile profile_from_config(const std::map<std::string, std::string>& conf
     p.udemaePoints = std::clamp(parsed<int>(config, prefix + "rank_points", to_int).value_or(p.udemaePoints), 0, 99);
     p.coins = std::clamp(parsed<int>(config, prefix + "coins", to_int).value_or(p.coins), 0, 9999999);
     p.shells = std::clamp(parsed<int>(config, prefix + "shells", to_int).value_or(p.shells), 0, 999);
+    p.levelExpNext = std::max(1, parsed<int>(config, prefix + "level_exp_next", to_int).value_or(p.levelExpNext));
     return p;
 }
 

@@ -24,16 +24,19 @@ namespace
 
     bool confirm_pressed(Engine& engine)
     {
-        return engine.input().key_press(SDL_SCANCODE_RETURN) || engine.input().key_press(SDL_SCANCODE_SPACE) ||
-               engine.actions().pressed(engine.actions().find("jump"));
+        auto& act = engine.actions();
+
+        return act.pressed(act.find("ui_press"));
     }
 
     int vertical_input(Engine& engine)
     {
-        auto& in = engine.input();
-        if (in.key_press(SDL_SCANCODE_UP) || in.key_press(SDL_SCANCODE_W))
+        auto& act = engine.actions();
+
+        auto move = act.axis2(act.find("move"));
+        if (move.y > 0)
             return -1;
-        if (in.key_press(SDL_SCANCODE_DOWN) || in.key_press(SDL_SCANCODE_S))
+        if (move.y < 0)
             return 1;
         return 0;
     }
@@ -46,6 +49,31 @@ namespace
         for (const char* p : {"T_Stage_00", "T_Stage_01", "T_Stage_02"})
             layout.set_text(p, stage);
         layout.set_text("T_Rule_00", rule);
+    }
+
+    float pane_center_y(const ui::LayoutInstance& layout, const ui::PaneState& state, std::string_view name)
+    {
+        const int index = layout.resource().layout.find_pane(name);
+        if (index < 0)
+            return state.translate.y;
+        const int origin = layout.resource().layout.panes[size_t(index)].origin_y();
+        const float h = state.size.y * state.scale.y;
+        const float top = origin == 1 ? 0.0f : origin == 2 ? h : h * 0.5f;
+        return state.translate.y + top - h * 0.5f;
+    }
+
+    void scroll_mode_list(ui::LayoutInstance& lobby, int selected, float& offset, float blend)
+    {
+        const auto& layout = lobby.resource().layout;
+        const int listIndex = layout.find_pane("N_ModeBtn_00");
+        ui::PaneState* list = lobby.pane("N_ModeBtn_00");
+        ui::PaneState* button = lobby.pane(button_name(selected));
+        if (listIndex < 0 || !list || !button)
+            return;
+        const float rest = layout.panes[size_t(listIndex)].translate.y;
+        const float target = rest - button->translate.y;
+        offset += (target - offset) * std::clamp(blend, 0.0f, 1.0f);
+        list->translate.y = offset;
     }
 }
 
@@ -93,6 +121,13 @@ void LobbyScene::on_enter(GameCtrl& game, Engine& engine)
                 slot->visible = false;
     }
     select_mode(game_, selected);
+    listOffset = 0.0f;
+    if (lobby)
+    {
+        const int listIndex = lobby->resource().layout.find_pane("N_ModeBtn_00");
+        listOffset = listIndex >= 0 ? lobby->resource().layout.panes[size_t(listIndex)].translate.y : 0.0f;
+        scroll_mode_list(*lobby, selected, listOffset, 1.0f);
+    }
 
     phase = Phase::Lobby;
     timer = 0.0f;
@@ -246,14 +281,26 @@ void LobbyScene::sync_slots(SplatGame& game)
     for (int i = 0; i < MatchSession::max_players; ++i)
     {
         const auto& entry = game.session.slot(i);
-        ui::PaneState* pane = matching->pane(slot_name(i));
         ui::LayoutInstance* card = matching->part(slot_name(i));
-        if (pane)
-            pane->visible = entry.has_value();
+        if (ui::PaneState* pane = matching->pane(slot_name(i)))
+            pane->visible = true;
         if (!card)
             continue;
+        const auto set_alpha = [&](const char* name, float a)
+        {
+            if (ui::PaneState* p = card->pane(name))
+                p->alpha = a;
+        };
         if (!entry)
         {
+            if (slotShown[size_t(i)])
+                card->play("Out");
+            else
+            {
+                set_alpha("P_Base_01", 1.0f);
+                set_alpha("T_Wait_00", 1.0f);
+                set_alpha("N_All_00", 0.0f);
+            }
             slotShown[size_t(i)] = false;
             continue;
         }
@@ -319,7 +366,10 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
     if (background)
         background->update(delta);
     if (lobby && (phase == Phase::Lobby || phase == Phase::LeavingLobby))
+    {
         lobby->update(delta);
+        scroll_mode_list(*lobby, selected, listOffset, delta * 12.0f);
+    }
     if (matching && phase != Phase::Lobby && phase != Phase::LeavingLobby)
         matching->update(delta);
 

@@ -16,6 +16,7 @@ struct PlayerProfile
     int udemaePoints = 0;
     int coins = 0;
     int shells = 0;
+    int levelExpNext = 1000;
 };
 
 struct RosterEntry

@@ -145,6 +145,7 @@ namespace bffnt
         if (!lookup(format, fmt))
             return false;
         out.srgb = fmt.srgb;
+        out.alphaOnly = fmt.channels == Channels::Alpha;
         out.sheets = decode_sheets(fmt, u32(out.sheetWidth), u32(out.sheetHeight), sheetCount,
                                    r.slice(sheetData, size_t(sheetSize) * sheetCount));
 

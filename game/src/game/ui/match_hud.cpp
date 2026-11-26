@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace ui
 {
@@ -38,6 +39,15 @@ namespace ui
         if (mainLayout)
             if (LayoutInstance* gauge = mainLayout->part(gauge_part))
                 gauge->set_frame("Gauge", 0.0f);
+
+        TeamPalette rival = team_palette();
+        if (mainLayout && rival.valid)
+        {
+            std::swap(rival.mine, rival.rival);
+            for (int i = 0; i < 4; ++i)
+                if (LayoutInstance* icon = mainLayout->part("L_Opposite_0" + std::to_string(i)))
+                    icon->set_palette(rival);
+        }
     }
 
     void MatchHud::show()

@@ -47,4 +47,5 @@ private:
     u32 shownRevision = 0xFFFFFFFFu;
     std::array<bool, MatchSession::max_players> slotShown{};
     std::mt19937 rng{7};
+    float listOffset = 0.0f;
 };

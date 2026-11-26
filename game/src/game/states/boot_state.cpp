@@ -4,8 +4,10 @@
 #include "game/game.hpp"
 #include "game/states/lobby_scene.hpp"
 #include "game/states/match_scene.hpp"
+#include "game/states/net_test_scene.hpp"
 
 #include <memory>
+#include <string>
 
 void BootState::on_enter(GameCtrl& game, Engine& engine)
 {
@@ -20,7 +22,10 @@ void BootState::on_enter(GameCtrl& game, Engine& engine)
     splatGame->session.reset(mode, splatGame->config_or(mode == BattleMode::Ranked ? "ranked_rule" : "regular_rule",
                                                         info.defaultRule),
                              splatGame->config_or("map", ""));
-    if (splatGame->config_or("start", "lobby") == "match")
+    const std::string start = splatGame->config_or("start", "lobby");
+    if (start == "nettest")
+        splatGame->load_new_state(std::make_unique<NetTestScene>());
+    else if (start == "match")
         splatGame->load_new_state(std::make_unique<MatchScene>());
     else
         splatGame->load_new_state(std::make_unique<LobbyScene>());

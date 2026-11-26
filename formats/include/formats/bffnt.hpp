@@ -24,6 +24,7 @@ namespace bffnt
         int cellsPerRow = 1, cellsPerColumn = 1;
         int sheetWidth = 0, sheetHeight = 0;
         bool srgb = false;
+        bool alphaOnly = false;
         std::vector<std::vector<byte>> sheets;
 
         std::unordered_map<u32, u16> charMap;
