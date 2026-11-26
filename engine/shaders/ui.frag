@@ -55,9 +55,7 @@ void main()
     {
         float v = texture(uTexture0, vUV0).a;
         float fill = clamp(v * 2.0 - 1.0, 0.0, 1.0);
-        float coverage = clamp(v * 2.0, 0.0, 1.0);
-        vec3 rgb = mix(uBlack.rgb, vColor.rgb * uWhite.rgb, fill);
-        FragColor = vec4(rgb, coverage * vColor.a * uWhite.a);
+        FragColor = vec4(vColor.rgb * uWhite.rgb, fill * vColor.a * uWhite.a);
         return;
     }
 
