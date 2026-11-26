@@ -8,7 +8,9 @@ ecs::Entity ecs::World::create()
     {
         auto idx = freeList.back();
         freeList.pop_back();
-        return {idx, generations[idx], serial};
+        Entity e = {idx, generations[idx], serial};
+        add<Name>(e, Name{"Entity " + std::to_string(idx)});
+        return e;
     }
     const u32 idx = u32(generations.size());
     generations.push_back(0);
@@ -35,4 +37,11 @@ void ecs::World::destroy(Entity e)
 
     ++generations[e.index];
     freeList.push_back(e.index);
+}
+
+ecs::World::~World()
+{
+    for (auto& pool : pools)
+        if (pool)
+            pool->clear();
 }

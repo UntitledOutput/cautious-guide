@@ -27,6 +27,13 @@ namespace scene
         }
     };
 
+    struct Interpolated
+    {
+        math::vec3 previousPosition{};
+        math::quat previousRotation = math::quat::identity();
+        bool primed = false;
+    };
+
     struct WorldTransform
     {
         math::mat4 matrix = math::mat4::identity();

@@ -62,5 +62,6 @@ namespace graphics
         std::vector<u32> textures;
         u32 gpuOffset;
         bool dirty = true;
+        bool alive = true;
     };
 }

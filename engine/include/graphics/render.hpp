@@ -97,6 +97,14 @@ namespace graphics
                              const std::function<void()>& submit);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
 
+        void destroy_texture(TextureHandle h);
+        void destroy_render_target(RenderTargetHandle h);
+        void destroy_buffer(BufferHandle h);
+        void destroy_material(MaterialHandle h);
+        void destroy_mesh(MeshHandle h);
+
+        bool texture_alive(TextureHandle h) const { return h < textures.size() && textures[h].handle != 0; }
+
         u32 texture_count() const { return u32(textures.size()); }
 
         u32 native_texture(TextureHandle h) const
@@ -185,11 +193,17 @@ namespace graphics
         u32 culled_count() const { return culledLastFrame; }
 
     private:
+        struct PoolRange
+        {
+            u32 first = 0, count = 0;
+        };
+
         struct FormatPool
         {
             u32 vao = 0, vbo = 0, ibo = 0;
             u32 vertexCt = 0, indexCt = 0;
             u32 vertexCap = 0, indexCap = 0;
+            std::vector<PoolRange> freeVertices, freeIndices;
         };
 
         struct GpuMesh
@@ -197,7 +211,21 @@ namespace graphics
             VertexFormat fmt;
             u32 base_vtx, first_idx, idx;
             math::vec3 boundsMin, boundsMax;
+            u32 vtxCount = 0;
+            bool alive = true;
         };
+
+        static bool acquire_range(std::vector<PoolRange>& ranges, u32 count, u32& first);
+        static void release_range(std::vector<PoolRange>& ranges, u32& end, u32 first, u32 count);
+
+        TextureHandle store_texture(GpuTexture&& texture);
+        bool builtin_texture(TextureHandle h) const;
+
+        std::vector<TextureHandle> freeTextures;
+        std::vector<RenderTargetHandle> freeTargets;
+        std::vector<BufferHandle> freeBuffers;
+        std::vector<MaterialHandle> freeMaterials;
+        std::vector<MeshHandle> freeMeshes;
 
         struct GpuBuffer
         {

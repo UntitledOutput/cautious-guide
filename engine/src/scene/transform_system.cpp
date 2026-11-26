@@ -24,10 +24,25 @@ namespace scene
         return math::mat4::identity();
     }
 
-    void propagate(ecs::World& w, const graphics::ModelCache& models, ecs::Entity e, const math::mat4& parentWorld)
+    namespace
+    {
+        math::mat4 local_matrix(ecs::World& w, ecs::Entity e, const Transform& t, float alpha)
+        {
+            const Interpolated* i = alpha < 1.0f ? w.try_get<Interpolated>(e) : nullptr;
+            if (!i || !i->primed)
+                return t.matrix();
+
+            const math::vec3 position = math::lerp(i->previousPosition, t.position, alpha);
+            const math::quat rotation = math::slerp(i->previousRotation, t.rotation, alpha);
+            return math::translate(position) * math::to_mat4(rotation) * math::scale(t.scale);
+        }
+    }
+
+    void propagate(ecs::World& w, const graphics::ModelCache& models, ecs::Entity e, const math::mat4& parentWorld,
+                   float alpha)
     {
         const Transform* t = w.try_get<Transform>(e);
-        const math::mat4 world = t ? parentWorld * t->matrix() : parentWorld;
+        const math::mat4 world = t ? parentWorld * local_matrix(w, e, *t, alpha) : parentWorld;
 
         if (auto* wt = w.try_get<WorldTransform>(e))
             wt->matrix = world;
@@ -40,11 +55,11 @@ namespace scene
         {
             const u32 node = w.get<Hierarchy>(c).parentNode;
             const math::mat4 base = node == UINT32_MAX ? world : world * node_matrix(w, models, e, node);
-            propagate(w, models, c, base);
+            propagate(w, models, c, base, alpha);
         }
     }
 
-    void update_world_transforms(ecs::World& w, const graphics::ModelCache& models)
+    void update_world_transforms(ecs::World& w, const graphics::ModelCache& models, float alpha)
     {
         w.view<Transform>().each(
             [&](ecs::Entity e, Transform&)
@@ -53,8 +68,36 @@ namespace scene
                 if (h && h->parent != ecs::null_entity)
                     return;
 
-                propagate(w, models, e, math::mat4::identity());
+                propagate(w, models, e, math::mat4::identity(), alpha);
             });
+    }
+
+    void store_previous_transforms(ecs::World& w)
+    {
+        w.view<Transform, Interpolated>().each(
+            [](ecs::Entity, Transform& t, Interpolated& i)
+            {
+                i.previousPosition = t.position;
+                i.previousRotation = t.rotation;
+                i.primed = true;
+            });
+    }
+
+    void snap_interpolation(ecs::World& w, ecs::Entity e)
+    {
+        if (Interpolated* i = w.try_get<Interpolated>(e))
+            i->primed = false;
+    }
+
+    math::vec3 interpolated_position(ecs::World& w, ecs::Entity e, float alpha)
+    {
+        const Transform* t = w.try_get<Transform>(e);
+        if (!t)
+            return {};
+        const Interpolated* i = w.try_get<Interpolated>(e);
+        if (!i || !i->primed || alpha >= 1.0f)
+            return t->position;
+        return math::lerp(i->previousPosition, t->position, alpha);
     }
 
     u32 find_node(const graphics::ModelCache& models, graphics::ModelHandle model, std::string_view name)

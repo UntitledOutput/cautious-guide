@@ -83,6 +83,14 @@ void* FilesystemOperator::process_file(byte* data, int dataSize, std::string ext
     return _operator.onFileBytes(data, dataSize);
 }
 
+void FilesystemOperator::release_cached(std::string path)
+{
+    path = convert_path(path);
+    const std::string ext = std::filesystem::path(path).extension().string();
+    if (has_file_operator(ext))
+        get_file_operator(ext).release(path);
+}
+
 std::string FilesystemOperator::convert_path(std::string p)
 {
     if (p.empty())

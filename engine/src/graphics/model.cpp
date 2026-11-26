@@ -201,6 +201,8 @@ ModelAsset ModelCache::upload(const ModelData& data)
         if (m.material >= data.materials.size())
             throw std::runtime_error("mesh references a missing material");
 
+    ModelAsset asset;
+
     std::vector<TextureHandle> textures;
     textures.reserve(data.textures.size());
     for (const TextureData& t : data.textures)
@@ -209,6 +211,8 @@ ModelAsset ModelCache::upload(const ModelData& data)
             if (auto it = textureCache.find(t.cacheKey); it != textureCache.end())
             {
                 textures.push_back(it->second);
+                ++textureRefs[it->second];
+                asset.ownedTextures.push_back(it->second);
                 continue;
             }
 
@@ -221,11 +225,15 @@ ModelAsset ModelCache::upload(const ModelData& data)
         const TextureHandle h =
             renderer.create_texture({int(t.width), int(t.height), t.mips[0], gl_format(t.format), t.srgb});
         if (!t.cacheKey.empty())
+        {
             textureCache.emplace(t.cacheKey, h);
+            textureKeys.emplace(h, t.cacheKey);
+        }
+        textureRefs[h] = 1;
+        asset.ownedTextures.push_back(h);
         textures.push_back(h);
     }
 
-    ModelAsset asset;
     for (const MaterialData& m : data.materials)
         asset.materials.push_back(resolver(m, textures));
 
@@ -238,6 +246,7 @@ ModelAsset ModelCache::upload(const ModelData& data)
     {
         meshes.push_back(upload_mesh(renderer, m));
     }
+    asset.meshHandles = meshes;
 
     for (u32 ni = 0; ni < data.nodes.size(); ++ni)
         for (u32 mi : data.nodes[ni].meshes)
@@ -272,6 +281,36 @@ ModelAsset ModelCache::upload(const ModelData& data)
     if (settings.keepCollisionGeometry)
         asset.collision = build_collision_geometry(data, asset.restWorld);
     return asset;
+}
+
+void ModelCache::release(ModelHandle h)
+{
+    if (!alive(h))
+        return;
+
+    ModelAsset& asset = assets[h];
+    for (MaterialHandle m : asset.materials)
+        renderer.destroy_material(m);
+    for (MeshHandle m : asset.meshHandles)
+        renderer.destroy_mesh(m);
+
+    for (TextureHandle t : asset.ownedTextures)
+    {
+        auto ref = textureRefs.find(t);
+        if (ref == textureRefs.end() || --ref->second > 0)
+            continue;
+        textureRefs.erase(ref);
+        if (auto key = textureKeys.find(t); key != textureKeys.end())
+        {
+            textureCache.erase(key->second);
+            textureKeys.erase(key);
+        }
+        renderer.destroy_texture(t);
+    }
+
+    std::erase_if(byPath, [h](const auto& entry) { return entry.second == h; });
+    asset = ModelAsset{};
+    asset.released = true;
 }
 
 void graphics::compute_node_world(std::span<const NodeData> nodes, std::span<math::mat4> out)

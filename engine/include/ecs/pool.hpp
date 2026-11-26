@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -18,17 +19,32 @@ namespace ecs
         virtual bool contains(Entity e) const = 0;
         virtual size_t size() const = 0;
         virtual std::span<const Entity> entities() const = 0;
+        virtual void clear() = 0;
     };
 
     template <typename T>
     class Pool final : public IPool
     {
     public:
+        Pool() = default;
+        Pool(const Pool&) = delete;
+        Pool& operator=(const Pool&) = delete;
+
+        ~Pool() override { clear(); }
+
+        std::function<void(Entity, T&)> onRemove;
+
         template <typename... Args>
         T& emplace(Entity e, Args&&... args)
         {
             if (contains(e))
-                return data[sparse[e.index]] = T(std::forward<Args>(args)...);
+            {
+                T fresh(std::forward<Args>(args)...);
+                T& slot = data[sparse[e.index]];
+                if (onRemove)
+                    onRemove(e, slot);
+                return slot = std::move(fresh);
+            }
 
             sparse.resize(std::max(sparse.size(), size_t(e.index + 1)), none);
             sparse[e.index] = u32(dense.size());
@@ -56,6 +72,8 @@ namespace ecs
                 return;
 
             const u32 slot = sparse[e.index];
+            if (onRemove)
+                onRemove(e, data[slot]);
             const u32 last = u32(dense.size() - 1);
             if (slot != last)
             {
@@ -66,6 +84,16 @@ namespace ecs
             dense.pop_back();
             data.pop_back();
             sparse[e.index] = none;
+        }
+
+        void clear() override
+        {
+            if (onRemove)
+                for (size_t i = 0; i < dense.size(); ++i)
+                    onRemove(dense[i], data[i]);
+            sparse.clear();
+            dense.clear();
+            data.clear();
         }
 
         size_t size() const override { return dense.size(); }

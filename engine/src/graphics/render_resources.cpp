@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -34,7 +35,10 @@ ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
 MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
 {
     const ShaderLayout& layout = shaders[handle].layout;
-    const u32 index = u32(materials.size());
+    const bool reuse = !freeMaterials.empty();
+    const u32 index = reuse ? freeMaterials.back() : u32(materials.size());
+    if (reuse)
+        freeMaterials.pop_back();
 
     if (index >= materialCap)
     {
@@ -54,7 +58,10 @@ MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
         m.textures[unit] = default_texture(name);
 
     m.gpuOffset = index * materialStride;
-    materials.push_back(std::move(m));
+    if (reuse)
+        materials[index] = std::move(m);
+    else
+        materials.push_back(std::move(m));
 
     return MaterialHandle(index);
 }
@@ -82,7 +89,11 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
     const u32 vtxCount = u32(descriptor.vertices.size());
     const u32 idxCount = u32(descriptor.indices.size());
 
-    if (pool.vertexCt + vtxCount > pool.vertexCap)
+    u32 baseVtx = 0, firstIdx = 0;
+    const bool vtxReuse = acquire_range(pool.freeVertices, vtxCount, baseVtx);
+    const bool idxReuse = acquire_range(pool.freeIndices, idxCount, firstIdx);
+
+    if (!vtxReuse && pool.vertexCt + vtxCount > pool.vertexCap)
     {
         const u32 cap = grow_cap(pool.vertexCap, pool.vertexCt + vtxCount);
         pool.vbo = grow_buffer(pool.vbo, int(pool.vertexCt) * sizeof(Vertex), GLsizeiptr(cap) * sizeof(Vertex));
@@ -93,7 +104,7 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
         glBindVertexArray(0);
     }
 
-    if (pool.indexCt + idxCount > pool.indexCap)
+    if (!idxReuse && pool.indexCt + idxCount > pool.indexCap)
     {
         const u32 cap = grow_cap(pool.indexCap, pool.indexCt + idxCount);
         pool.ibo = grow_buffer(pool.ibo, GLsizeiptr(pool.indexCt) * sizeof(u32), GLsizeiptr(cap) * sizeof(u32));
@@ -104,9 +115,20 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
         glBindVertexArray(0);
     }
 
-    upload(pool.vbo, GLintptr(pool.vertexCt) * sizeof(Vertex), GLsizeiptr(descriptor.vertices.size_bytes()),
+    if (!vtxReuse)
+    {
+        baseVtx = pool.vertexCt;
+        pool.vertexCt += vtxCount;
+    }
+    if (!idxReuse)
+    {
+        firstIdx = pool.indexCt;
+        pool.indexCt += idxCount;
+    }
+
+    upload(pool.vbo, GLintptr(baseVtx) * sizeof(Vertex), GLsizeiptr(descriptor.vertices.size_bytes()),
            descriptor.vertices.data());
-    upload(pool.ibo, GLintptr(pool.indexCt) * sizeof(u32), GLsizeiptr(descriptor.indices.size_bytes()),
+    upload(pool.ibo, GLintptr(firstIdx) * sizeof(u32), GLsizeiptr(descriptor.indices.size_bytes()),
            descriptor.indices.data());
 
     math::vec3 bmin = descriptor.vertices[0].position;
@@ -118,11 +140,15 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
             bmax[k] = std::max(bmax[k], v.position[k]);
         }
 
-    meshes.push_back({descriptor.format, pool.vertexCt, pool.indexCt, idxCount, bmin, bmax});
-
-    pool.vertexCt += vtxCount;
-    pool.indexCt += idxCount;
-
+    const GpuMesh mesh{descriptor.format, baseVtx, firstIdx, idxCount, bmin, bmax, vtxCount, true};
+    if (!freeMeshes.empty())
+    {
+        const MeshHandle h = freeMeshes.back();
+        freeMeshes.pop_back();
+        meshes[h] = mesh;
+        return h;
+    }
+    meshes.push_back(mesh);
     return MeshHandle(meshes.size() - 1);
 }
 
@@ -131,8 +157,7 @@ TextureHandle RenderMgr::create_texture(const TextureDescriptor& descriptor)
     GLenum internal = 0;
     GpuTexture tex(make_texture(descriptor, internal));
     tex.format = internal;
-    textures.push_back(std::move(tex));
-    return TextureHandle(textures.size() - 1);
+    return store_texture(std::move(tex));
 }
 
 RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor& descriptor)
@@ -157,8 +182,7 @@ RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor&
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, tex.handle, 0);
         drawBuffers.push_back(GL_COLOR_ATTACHMENT0 + i);
 
-        textures.push_back(std::move(tex));
-        target.colors.push_back(TextureHandle(textures.size() - 1));
+        target.colors.push_back(store_texture(std::move(tex)));
     }
 
     if (descriptor.depthFormat)
@@ -170,8 +194,7 @@ RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor&
         glFramebufferTexture2D(GL_FRAMEBUFFER, stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
                                GL_TEXTURE_2D, tex.handle, 0);
 
-        textures.push_back(std::move(tex));
-        target.depth = TextureHandle(textures.size() - 1);
+        target.depth = store_texture(std::move(tex));
     }
 
     if (drawBuffers.empty())
@@ -184,6 +207,13 @@ RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor&
     if (status != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error(std::format("render target is incomplete (0x{:x})", status));
 
+    if (!freeTargets.empty())
+    {
+        const RenderTargetHandle h = freeTargets.back();
+        freeTargets.pop_back();
+        targets[h] = std::move(target);
+        return h;
+    }
     targets.push_back(std::move(target));
     return RenderTargetHandle(targets.size() - 1);
 }
@@ -204,6 +234,13 @@ BufferHandle RenderMgr::create_buffer(const BufferDescriptor& d)
     if (!d.initialData.empty())
         upload(b.handle, 0, GLsizeiptr(d.initialData.size()), d.initialData.data());
 
+    if (!freeBuffers.empty())
+    {
+        const BufferHandle h = freeBuffers.back();
+        freeBuffers.pop_back();
+        buffers[h] = b;
+        return h;
+    }
     buffers.push_back(b);
     return BufferHandle(buffers.size() - 1);
 }
@@ -264,7 +301,7 @@ bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor
     const ShaderLayout& old = shaders[h].layout;
     for (Material& m : materials)
     {
-        if (m.shader != h)
+        if (!m.alive || m.shader != h)
             continue;
 
         std::vector<byte> params(fresh.layout.blockSize, 0);
@@ -304,8 +341,7 @@ TextureHandle RenderMgr::create_cubemap(int size)
     t.format = GL_RGBA16F;
     t.target = GL_TEXTURE_CUBE_MAP;
     t.size = size;
-    textures.push_back(std::move(t));
-    return TextureHandle(textures.size() - 1);
+    return store_texture(std::move(t));
 }
 
 TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<byte>> faceLevels)
@@ -333,8 +369,7 @@ TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<by
     t.format = GL_RGBA8;
     t.target = GL_TEXTURE_CUBE_MAP;
     t.size = size;
-    textures.push_back(std::move(t));
-    return TextureHandle(textures.size() - 1);
+    return store_texture(std::move(t));
 }
 
 void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
@@ -342,8 +377,155 @@ void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle textu
     globalTextures[std::string(sampler)] = texture;
     for (auto& m : materials)
     {
+        if (!m.alive)
+            continue;
         const auto& samplers = shaders[m.shader].layout.samplers;
         if (auto it = samplers.find(std::string(sampler)); it != samplers.end())
             m.textures[it->second] = texture;
+    }
+}
+
+TextureHandle RenderMgr::store_texture(GpuTexture&& texture)
+{
+    if (!freeTextures.empty())
+    {
+        const TextureHandle h = freeTextures.back();
+        freeTextures.pop_back();
+        textures[h] = std::move(texture);
+        return h;
+    }
+    textures.push_back(std::move(texture));
+    return TextureHandle(textures.size() - 1);
+}
+
+bool RenderMgr::builtin_texture(TextureHandle h) const
+{
+    return h == whiteTexture || h == blackTexture || h == normalTexture || h == sceneColorTexture || h == blackCube;
+}
+
+void RenderMgr::destroy_texture(TextureHandle h)
+{
+    if (!texture_alive(h) || builtin_texture(h))
+        return;
+
+    glDeleteTextures(1, &textures[h].handle);
+    textures[h].handle = 0;
+    textures[h].size = 0;
+    freeTextures.push_back(h);
+
+    std::erase_if(globalTextures, [h](const auto& entry) { return entry.second == h; });
+    for (Material& m : materials)
+    {
+        if (!m.alive)
+            continue;
+        for (const auto& [name, unit] : shaders[m.shader].layout.samplers)
+            if (m.textures[unit] == h)
+                m.textures[unit] = default_texture(name);
+    }
+}
+
+void RenderMgr::destroy_render_target(RenderTargetHandle h)
+{
+    if (h >= targets.size() || targets[h].fbo == 0)
+        return;
+
+    GpuRenderTarget& t = targets[h];
+    for (TextureHandle c : t.colors)
+        destroy_texture(c);
+    if (t.depth != invalid_handle)
+        destroy_texture(t.depth);
+    t = GpuRenderTarget(0);
+    freeTargets.push_back(h);
+}
+
+void RenderMgr::destroy_buffer(BufferHandle h)
+{
+    if (h >= buffers.size() || buffers[h].handle == 0)
+        return;
+
+    glDeleteBuffers(1, &buffers[h].handle);
+    buffers[h] = GpuBuffer{};
+    freeBuffers.push_back(h);
+}
+
+void RenderMgr::destroy_material(MaterialHandle h)
+{
+    if (h >= materials.size() || !materials[h].alive || h == shadowMaterial)
+        return;
+
+    Material& m = materials[h];
+    m.alive = false;
+    m.dirty = false;
+    m.params.clear();
+    m.params.shrink_to_fit();
+    m.textures.clear();
+    m.textures.shrink_to_fit();
+    freeMaterials.push_back(h);
+}
+
+void RenderMgr::destroy_mesh(MeshHandle h)
+{
+    if (h >= meshes.size() || !meshes[h].alive)
+        return;
+
+    GpuMesh& m = meshes[h];
+    FormatPool& pool = get_pool(m.fmt);
+    release_range(pool.freeVertices, pool.vertexCt, m.base_vtx, m.vtxCount);
+    release_range(pool.freeIndices, pool.indexCt, m.first_idx, m.idx);
+    m.alive = false;
+    m.idx = 0;
+    m.vtxCount = 0;
+    freeMeshes.push_back(h);
+}
+
+bool RenderMgr::acquire_range(std::vector<PoolRange>& ranges, u32 count, u32& first)
+{
+    for (auto it = ranges.begin(); it != ranges.end(); ++it)
+    {
+        if (it->count < count)
+            continue;
+        first = it->first;
+        it->first += count;
+        it->count -= count;
+        if (it->count == 0)
+            ranges.erase(it);
+        return true;
+    }
+    return false;
+}
+
+void RenderMgr::release_range(std::vector<PoolRange>& ranges, u32& end, u32 first, u32 count)
+{
+    if (count == 0)
+        return;
+
+    if (first + count == end)
+    {
+        end = first;
+        while (!ranges.empty() && ranges.back().first + ranges.back().count == end)
+        {
+            end = ranges.back().first;
+            ranges.pop_back();
+        }
+        return;
+    }
+
+    auto it = std::lower_bound(ranges.begin(), ranges.end(), first,
+                               [](const PoolRange& r, u32 v) { return r.first < v; });
+    it = ranges.insert(it, PoolRange{first, count});
+
+    if (auto next = std::next(it); next != ranges.end() && it->first + it->count == next->first)
+    {
+        it->count += next->count;
+        ranges.erase(next);
+    }
+    if (it != ranges.begin())
+    {
+        auto prev = std::prev(it);
+        if (prev->first + prev->count == it->first)
+        {
+            prev->count += it->count;
+            ranges.erase(it);
+        }
     }
 }
