@@ -55,6 +55,9 @@ void SplatGame::on_init(Engine& engine)
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_lum.frag")}),
         rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_adapt.frag")}));
 
+    rr.set_ui_shader(rr.create_shader({engine.filesystem().read_file_str("assets/shaders/ui.vert"),
+                                       engine.filesystem().read_file_str("assets/shaders/ui.frag")}));
+
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
         {

@@ -61,6 +61,19 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
     if (mapScene.objects_named("RespawnPos").size() > 0)
         engine.world().get<scene::Transform>(plr).position = mapScene.objects_named("RespawnPos")[0]->position;
+
+
+    uiLibrary = std::make_unique<ui::LayoutLibrary>(engine);
+    if (const ui::LayoutResource* res = uiLibrary->get("Shr_MainTV_00"))
+        hud = std::make_unique<ui::LayoutInstance>(*res);
+
+    if (hud)
+    {
+        if (ui::LayoutInstance* exit = hud->part("L_Info_00"))
+            exit->set_text("T_Info_00", u"Exit");
+        if (ui::LayoutInstance* weapons = hud->part("L_Info_01"))
+            weapons->set_text("T_Info_00", u"Weapons");
+    }
 }
 
 void MatchScene::on_exit(GameCtrl& game, Engine& engine) {}
@@ -128,4 +141,7 @@ void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
     debug::updateDebugMenu(engine, frameDt);
 
     draw_tweak_window(game_, engine);
+
+    if (hud)
+        hud->draw(engine.renderer());
 }

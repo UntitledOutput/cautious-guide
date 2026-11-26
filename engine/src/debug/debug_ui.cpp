@@ -19,7 +19,7 @@
 
 namespace
 {
-    bool isDebugMenuOpen = true;
+    bool isDebugMenuOpen = false;
     bool showPhysicsDebug = false;
     graphics::MaterialHandle debugMaterial = UINT32_MAX;
     int debugView = 0;

@@ -1,0 +1,111 @@
+#pragma once
+#include "formats/bffnt.hpp"
+#include "formats/bflyt.hpp"
+#include "graphics/render_types.hpp"
+#include "math/matrix.hpp"
+
+#include <array>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+class Engine;
+struct SarcArchive;
+
+namespace graphics
+{
+    class RenderMgr;
+}
+
+namespace ui
+{
+    struct FontResource
+    {
+        bffnt::Font font;
+        std::vector<graphics::TextureHandle> sheets;
+    };
+
+    class FontLibrary
+    {
+    public:
+        explicit FontLibrary(Engine& engine, std::string archive = "G:/Font/BmpFont_US.szs");
+
+        const FontResource* get(std::string_view name);
+
+    private:
+        Engine& engine;
+        const SarcArchive* archive = nullptr;
+        std::unordered_map<std::string, std::unique_ptr<FontResource>> cache;
+    };
+
+    struct LayoutResource
+    {
+        bflyt::Layout layout;
+        std::vector<graphics::TextureHandle> textures;
+        std::vector<const FontResource*> fonts;
+        std::vector<const LayoutResource*> parts;
+    };
+
+    class LayoutLibrary
+    {
+    public:
+        explicit LayoutLibrary(Engine& engine);
+
+        const LayoutResource* get(std::string_view name);
+
+    private:
+        const SarcArchive* archive_of(std::string_view name) const;
+        graphics::TextureHandle load_texture(const SarcArchive& arc, const std::string& file);
+
+        Engine& engine;
+        FontLibrary fonts;
+        const SarcArchive* pack = nullptr;
+        std::unordered_map<std::string, std::unique_ptr<LayoutResource>> cache;
+    };
+
+    struct PaneState
+    {
+        math::vec3 translate{0, 0, 0};
+        math::vec3 rotate{0, 0, 0};
+        math::vec2 scale{1, 1};
+        math::vec2 size{0, 0};
+        float alpha = 1.0f;
+        bool visible = true;
+        std::array<bflyt::Color, 4> vertexColors{};
+        std::u16string text;
+        u16 material = 0xFFFF;
+        const LayoutResource* materialOwner = nullptr;
+    };
+
+    class LayoutInstance
+    {
+    public:
+        explicit LayoutInstance(const LayoutResource& resource);
+
+        PaneState* pane(std::string_view name);
+        LayoutInstance* part(std::string_view name);
+        void set_text(std::string_view pane, std::u16string_view text);
+        const LayoutResource& resource() const { return *res; }
+
+        void draw(graphics::RenderMgr& r) const;
+
+        math::vec2 position{0, 0};
+        math::vec2 scale{1, 1};
+        float alpha = 1.0f;
+
+    private:
+        void draw_children(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
+        void draw_pane(graphics::RenderMgr& r, int index, const math::mat4& parentWorld, int parentIndex,
+                       float inheritedAlpha) const;
+        void draw_picture(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
+        void draw_text(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
+        void apply_override(const bflyt::Pane& replacement, const LayoutResource& owner);
+        void submit_text(graphics::RenderMgr& r, int index, const math::mat4& world, math::vec2 offset,
+                         const graphics::UiDrawState& state, math::vec4 top, math::vec4 bottom) const;
+        const LayoutResource* res;
+        std::vector<PaneState> panes;
+        std::vector<std::unique_ptr<LayoutInstance>> parts;
+    };
+}

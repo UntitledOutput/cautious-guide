@@ -54,6 +54,14 @@ namespace gx2
                     b4 = (y >> 1) & 1;
                     b5 = (y >> 2) & 1;
                     break;
+                case 32:
+                    b0 = x & 1;
+                    b1 = (x >> 1) & 1;
+                    b2 = y & 1;
+                    b3 = (x >> 2) & 1;
+                    b4 = (y >> 1) & 1;
+                    b5 = (y >> 2) & 1;
+                    break;
                 case 64:
                     b0 = x & 1;
                     b1 = y & 1;
