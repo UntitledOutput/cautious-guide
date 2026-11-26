@@ -14,12 +14,6 @@ namespace ui
         constexpr const char* name_layout = "VS_MiiName_00";
         constexpr float tag_height = 26.0f;
         constexpr float tag_leave_seconds = 0.6f;
-
-        bflyt::Color to_color(math::vec4 c, u8 alpha)
-        {
-            const auto ch = [](float v) { return u8(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-            return {ch(c.x), ch(c.y), ch(c.z), alpha};
-        }
     }
 
     MatchIntro::MatchIntro(UiContext& ui, std::string_view stageLabel, std::string_view modeLabel,
@@ -29,8 +23,15 @@ namespace ui
         if (!standby)
             return;
         const std::u16string stage = ui.common("VSStageName", stageLabel);
-        const std::u16string mode = ui.common("VSGameModeName", modeLabel);
-        const std::u16string rule = ui.common("VSRuleName", ruleLabel);
+        const auto one_line = [](std::u16string text)
+        {
+            for (char16_t& c : text)
+                if (c == u'\n' || c == u'\r')
+                    c = u' ';
+            return text;
+        };
+        const std::u16string mode = one_line(ui.common("VSGameModeName", modeLabel));
+        const std::u16string rule = one_line(ui.common("VSRuleName", ruleLabel));
         for (const char* p : {"T_PlaceName_00", "T_PlaceName_01"})
             standby->set_text(p, stage);
         for (const char* p : {"T_Game_00", "T_Game_01"})
@@ -69,10 +70,9 @@ namespace ui
                 continue;
             for (const char* p : {"T_MiiName_00", "T_MiiName_01"})
                 tag.layout->set_text(p, t.name);
-            for (const char* p : {"P_Base_00", "P_Base_01"})
-                if (PaneState* base = tag.layout->pane(p))
-                    for (bflyt::Color& c : base->vertexColors)
-                        c = to_color(t.color, c[3]);
+            tag.layout->set_material_white("P_Base_01", {t.color.x, t.color.y, t.color.z});
+            if (const PaneState* name = tag.layout->pane("N_Name_00"))
+                tag.anchor = {name->translate.x, name->translate.y};
             tags.push_back(std::move(tag));
         }
     }
@@ -139,7 +139,7 @@ namespace ui
                     if (std::abs(x) < 1.1f && std::abs(y) < 1.1f)
                     {
                         t.onScreen = true;
-                        t.layout->position = {x * canvas.x * 0.5f, y * canvas.y * 0.5f};
+                        t.layout->position = {x * canvas.x * 0.5f - t.anchor.x, y * canvas.y * 0.5f - t.anchor.y};
                     }
                 }
             }

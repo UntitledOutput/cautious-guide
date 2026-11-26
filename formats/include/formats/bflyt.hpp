@@ -64,6 +64,9 @@ namespace bflyt
         std::vector<u8> texGenSources;
         std::vector<TevStage> tevStages;
         bool textureOnly = false;
+        bool hasAlphaCompare = false;
+        u8 alphaFunc = 7;
+        float alphaRef = 0.0f;
         bool hasBlend = false;
         BlendMode blend;
         bool hasAlphaBlend = false;

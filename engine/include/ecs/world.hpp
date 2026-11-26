@@ -54,6 +54,8 @@ namespace ecs
             return pool<T>().try_get(e);
         }
 
+        size_t alive_count() const { return generations.size() - freeList.size(); }
+
         template <typename T>
         void on_remove(std::function<void(Entity, T&)> fn)
         {

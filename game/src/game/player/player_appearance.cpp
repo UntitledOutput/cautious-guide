@@ -34,14 +34,14 @@ void apply_player_hair(Engine& engine, float dt)
             }
             const auto& asset = models.get(w.get<ModelRenderer>(p.model).model);
 
-            const auto rebuild = [&]
+            const auto rebuild = [&](const std::vector<int>& nodes)
             {
-                for (size_t i = 0; i < pose->local.size(); ++i)
+                for (int i : nodes)
                 {
-                    const auto& n = pose->local[i];
-                    const int parent = asset.nodes[i].parent;
+                    const auto& n = pose->local[size_t(i)];
+                    const int parent = asset.nodes[size_t(i)].parent;
                     const math::mat4 local = math::translate(n.t) * math::to_mat4(n.r) * math::scale(n.s);
-                    pose->nodeWorld[i] = parent < 0 ? local : pose->nodeWorld[size_t(parent)] * local;
+                    pose->nodeWorld[size_t(i)] = parent < 0 ? local : pose->nodeWorld[size_t(parent)] * local;
                 }
             };
             const auto at = [&](int i)
@@ -54,12 +54,30 @@ void apply_player_hair(Engine& engine, float dt)
             for (int s = 0; s < 2; ++s)
             {
                 auto& c = hair.chains[size_t(s)];
-                if (c.nodes[0] < 0)
+                if (!c.searched)
+                {
+                    c.searched = true;
                     for (int k = 0; k < 4; ++k)
+                    {
+                        const std::string wanted = "Hair" + std::to_string(k + 1) + sides[s];
                         for (size_t i = 0; i < asset.nodes.size(); ++i)
-                            if (asset.nodes[i].name == "Hair" + std::to_string(k + 1) + sides[s])
+                            if (asset.nodes[i].name == wanted)
                                 c.nodes[size_t(k)] = int(i);
-                if (c.nodes[3] < 0)
+                    }
+                    if (c.nodes[0] >= 0)
+                    {
+                        std::vector<bool> inside(asset.nodes.size(), false);
+                        for (size_t i = 0; i < asset.nodes.size(); ++i)
+                        {
+                            const int parent = asset.nodes[i].parent;
+                            const bool chainNode = std::find(c.nodes.begin(), c.nodes.end(), int(i)) != c.nodes.end();
+                            inside[i] = chainNode || (parent >= 0 && inside[size_t(parent)]);
+                            if (inside[i])
+                                c.subtree.push_back(int(i));
+                        }
+                    }
+                }
+                if (c.nodes[3] < 0 || c.subtree.empty())
                     continue;
 
                 std::array<math::vec3, 4> anim;
@@ -117,7 +135,7 @@ void apply_player_hair(Engine& engine, float dt)
                         parent < 0 ? math::quat::identity() : math::rotation(pose->nodeWorld[size_t(parent)]);
                     auto& n = pose->local[size_t(node)];
                     n.r = math::normalize(math::conjugate(parentRot) * delta * parentRot * n.r);
-                    rebuild();
+                    rebuild(c.subtree);
                 }
             }
         });

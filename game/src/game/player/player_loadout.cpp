@@ -141,6 +141,16 @@ graphics::ModelHandle load_pack_model_named(Engine& engine, const SarcArchive& p
     return engine.models().generate(names[0].name, data.models[0]);
 }
 
+void warm_player_packs(Engine& engine)
+{
+    auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Player.pack"));
+    for (const char* name : {"Model/Player00.szs", "Model/Player00_anim.szs"})
+        if (const SarcFile* f = archive ? archive->find(name) : nullptr)
+            if (const SarcFile* bfres = f->get_archive()->find("Output.bfres"))
+                bfres->get_bfres();
+    engine.filesystem().read_file_auto("G:/Pack/Weapon.pack");
+}
+
 void switch_weapon(Engine& engine, ecs::Entity playerEntity, const std::string& name)
 {
     auto& w = engine.world();

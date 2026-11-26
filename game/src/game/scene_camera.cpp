@@ -4,6 +4,7 @@
 #include "graphics/camera.hpp"
 #include "scene/transform.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -14,11 +15,12 @@ namespace
         if (sc.playing || sc.anim)
             cam.fov = sc.savedFov;
         sc.playing = false;
+        sc.holding = false;
         sc.anim = nullptr;
     }
 }
 
-void play_scene_camera(Engine& engine, const graphics::CameraAnimData& anim, float speed)
+void play_scene_camera(Engine& engine, const graphics::CameraAnimData& anim, float speed, bool holdAtEnd)
 {
     auto& w = engine.world();
     std::vector<ecs::Entity> cameras;
@@ -32,6 +34,8 @@ void play_scene_camera(Engine& engine, const graphics::CameraAnimData& anim, flo
         sc.frame = 0.0f;
         sc.speed = speed;
         sc.playing = true;
+        sc.holdAtEnd = holdAtEnd;
+        sc.holding = false;
     }
 }
 
@@ -54,16 +58,23 @@ void apply_scene_camera(Engine& engine, float delta)
     engine.world().view<scene::Transform, graphics::Camera, SceneCamera>().each(
         [&](ecs::Entity, scene::Transform& t, graphics::Camera& cam, SceneCamera& sc)
         {
-            if (!sc.playing || !sc.anim)
+            if ((!sc.playing && !sc.holding) || !sc.anim)
                 return;
             const T& a = *sc.anim;
 
-            sc.frame += delta * 60.0f * sc.speed;
             const float length = float(a.frameCount);
+            if (sc.playing)
+                sc.frame += delta * 60.0f * sc.speed;
             if (sc.frame >= length)
             {
                 if (a.loop && length > 0.0f)
                     sc.frame = std::fmod(sc.frame, length);
+                else if (sc.holdAtEnd)
+                {
+                    sc.frame = std::max(0.0f, length - 0.001f);
+                    sc.playing = false;
+                    sc.holding = true;
+                }
                 else
                 {
                     finish(cam, sc);

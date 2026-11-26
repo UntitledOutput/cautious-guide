@@ -17,7 +17,7 @@ namespace ui
     public:
         explicit ScreenOverlay(UiContext& ui);
 
-        void cover(bool withLoading = true);
+        void cover(bool withLoading = true, float minimumLoadingSeconds = 0.0f);
         void cover_now(bool withLoading = false);
         void reveal();
 
@@ -47,5 +47,7 @@ namespace ui
         bool loadingShown = false;
         bool loadingLeaving = false;
         int coveredFrames = 0;
+        float loadingTime = 0.0f;
+        float loadingMinimum = 0.0f;
     };
 }

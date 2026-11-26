@@ -2,10 +2,14 @@
 
 #include "core/engine.hpp"
 #include "ecs/world.hpp"
+#include "formats/bfres/bfres_file.hpp"
 #include "fx/paint.hpp"
 #include "game/map/map_scene.hpp"
 
 #include <string>
+#include <vector>
+
+struct KclFile;
 
 struct Map
 {
@@ -46,6 +50,29 @@ void update_sun_shadows(Engine& engine, math::vec3 focus);
 
 void capture_env_probes(Engine& engine);
 
-MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile);
+struct MapObjectPrefab
+{
+    std::string unitName;
+    graphics::ModelData data;
+    const KclFile* kcl = nullptr;
+    bool valid = false;
+};
+
+struct MapPrefetch
+{
+    MapScene scene;
+    std::string mapId;
+    const KclFile* kcl = nullptr;
+    BfresModel mapData;
+    std::vector<std::string> mapModelNames;
+    std::vector<std::string> skeletalAnimNames;
+    graphics::ModelData skyData;
+    std::string skyName;
+    std::vector<MapObjectPrefab> objects;
+};
+
+MapPrefetch prefetch_map(Engine& engine, const std::string& mapFile);
+
+MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, MapPrefetch&& data);
 
 void release_stage(Engine& engine, StageResources& resources);

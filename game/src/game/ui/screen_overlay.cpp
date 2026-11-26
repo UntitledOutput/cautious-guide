@@ -19,8 +19,9 @@ namespace ui
         icon = loading ? loading->part("L_Loading_00") : nullptr;
     }
 
-    void ScreenOverlay::cover(bool withLoading)
+    void ScreenOverlay::cover(bool withLoading, float minimumLoadingSeconds)
     {
+        loadingMinimum = minimumLoadingSeconds;
         if (state == State::Covered || state == State::Covering)
         {
             if (withLoading)
@@ -65,6 +66,7 @@ namespace ui
             return;
         loadingShown = true;
         loadingLeaving = false;
+        loadingTime = 0.0f;
         if (icon)
             icon->play("In");
     }
@@ -85,7 +87,7 @@ namespace ui
     {
         if (!loadingShown || !icon)
             return coveredFrames >= 2;
-        return coveredFrames >= 2 && !icon->is_playing("In");
+        return coveredFrames >= 2 && !icon->is_playing("In") && loadingTime >= loadingMinimum;
     }
 
     void ScreenOverlay::update(float seconds)
@@ -93,7 +95,11 @@ namespace ui
         if (fade && state != State::Clear)
             fade->update(seconds);
         if (loading && loadingShown)
+        {
             loading->update(seconds);
+            if (!loadingLeaving)
+                loadingTime += seconds;
+        }
 
         if (icon && loadingShown && !loadingLeaving && !icon->is_playing("In") && !icon->is_playing("Loop"))
             icon->play("Loop");

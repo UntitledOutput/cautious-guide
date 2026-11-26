@@ -17,6 +17,8 @@ struct HairChain
     std::array<math::vec3, 4> pos{};
     std::array<math::vec3, 4> prev{};
     bool initialized = false;
+    bool searched = false;
+    std::vector<int> subtree;
 };
 
 struct HairPhysics

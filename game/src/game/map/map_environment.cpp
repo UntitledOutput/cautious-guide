@@ -49,6 +49,15 @@ graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name
     return graphics::invalid_handle;
 }
 
+void warm_env_resources(Engine& engine)
+{
+    auto pack = static_cast<SarcArchive*>(engine.filesystem().read_file_auto("G:/Pack/Env.pack"));
+    const SarcFile* cmn = pack ? pack->find("Env/Cmn.szs") : nullptr;
+    const SarcFile* genvb = cmn ? cmn->get_archive()->find("Gambit.genvb") : nullptr;
+    if (const SarcFile* res = genvb ? genvb->get_archive()->find("collect.genvres") : nullptr)
+        res->get_bfres();
+}
+
 static std::vector<byte> rotate_face(const std::vector<byte>& src)
 {
     std::vector<byte> out(src.size());

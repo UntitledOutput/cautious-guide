@@ -1,5 +1,6 @@
 #include "core/engine.hpp"
 #include "game/game.hpp"
+#include "game/gpu_preference.hpp"
 
 #include <SDL.h>
 
@@ -42,6 +43,19 @@ static filesys::FilesystemConfiguration load_fs_config()
     return fs;
 }
 
+static std::string config_value(const std::string& wanted, const std::string& fallback)
+{
+    std::ifstream in("splat1.cfg");
+    std::string line;
+    while (std::getline(in, line))
+    {
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && line.substr(0, eq) == wanted)
+            return line.substr(eq + 1);
+    }
+    return fallback;
+}
+
 static void load_config(SplatGame& game)
 {
     filesys::FilesystemConfiguration fs;
@@ -74,6 +88,9 @@ int main(int argc, char* argv[])
 #if defined(_MSC_VER) && !defined(NDEBUG)
     std::signal(SIGABRT, break_on_abort);
 #endif
+
+    if (apply_gpu_preference(config_value("gpu", "dgpu")))
+        return 0;
 
     try
     {

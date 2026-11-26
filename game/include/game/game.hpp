@@ -22,6 +22,7 @@ struct RosterEntry
     std::string name;
     int team = 0;
     bool local = false;
+    bool ready = false;
 };
 
 inline std::string stage_label(std::string_view map)

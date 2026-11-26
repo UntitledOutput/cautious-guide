@@ -19,72 +19,90 @@
 #include <string>
 #include <vector>
 
-MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const std::string& mapFile)
+MapPrefetch prefetch_map(Engine& engine, const std::string& mapFile)
 {
-    MapScene mapScene = load_map_scene(engine, mapFile);
-    const std::string mapId =
-        mapScene.fieldName.starts_with("Fld_") ? mapScene.fieldName.substr(4) : mapScene.fieldName;
+    MapPrefetch out;
+    out.scene = load_map_scene(engine, mapFile);
+    MapScene& mapScene = out.scene;
+    out.mapId = mapScene.fieldName.starts_with("Fld_") ? mapScene.fieldName.substr(4) : mapScene.fieldName;
     StageResources& res = mapScene.resources;
-    res.archives.push_back("G:/Model/Fld_" + mapId + ".szs");
+    res.archives.push_back("G:/Model/Fld_" + out.mapId + ".szs");
     auto archive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(res.archives.back()));
 
     const SarcFile* entry = &archive->require("Output.bfres");
-    const KclFile* kcl = archive->require("Fld_" + mapId + ".kcl").get_kcl();
+    out.kcl = archive->require("Fld_" + out.mapId + ".kcl").get_kcl();
 
-    BfresModel mapData = entry->get_bfres()->parse();
-    exclude_grates_from_paint(mapData.models[0], *kcl);
+    out.mapData = entry->get_bfres()->parse();
+    exclude_grates_from_paint(out.mapData.models[0], *out.kcl);
+    for (const auto& m : entry->get_bfres()->models)
+        out.mapModelNames.push_back(m.name);
+    for (const auto& a : entry->get_bfres()->skeletalAnims)
+        out.skeletalAnimNames.push_back(a.name);
+
+    out.objects = prefetch_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"}, res);
+
+    out.skyName = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
+    res.archives.push_back("G:/Model/" + out.skyName + ".szs");
+    auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(res.archives.back()));
+    auto skyBfres = skyArchive->find("Output.bfres")->get_bfres();
+    out.skyData = skyBfres->parse().models[0];
+    out.skyName = skyBfres->models[0].name;
+    for (auto& node : out.skyData.nodes)
+        std::erase_if(node.meshes, [&](u32 mi)
+                      { return out.skyData.materials[out.skyData.meshes[mi].material].name.starts_with("VRC_"); });
+
+    warm_env_resources(engine);
+    return out;
+}
+
+MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, MapPrefetch&& data)
+{
+    MapScene mapScene = std::move(data.scene);
+    const std::string& mapId = data.mapId;
+    StageResources& res = mapScene.resources;
+    const KclFile* kcl = data.kcl;
+    BfresModel& mapData = data.mapData;
 
     scene::Transform gt;
 
     ecs::Entity mainMapModel = ecs::null_entity;
     graphics::ModelHandle mainMapModelHandle = graphics::invalid_model;
-    auto bfres = entry->get_bfres();
-    for (int i = 0; i < bfres->models.size(); ++i)
+    for (size_t i = 0; i < data.mapModelNames.size() && i < mapData.models.size(); ++i)
     {
-        if (bfres->models[i].name.ends_with("_drcmap"))
-        {
+        const std::string& modelName = data.mapModelNames[i];
+        if (modelName.ends_with("_drcmap"))
             continue;
-        }
 
-        auto mapModelHandle = engine.models().generate(bfres->models[i].name, mapData.models[i]);
+        auto mapModelHandle = engine.models().generate(modelName, mapData.models[i]);
         res.models.push_back(mapModelHandle);
         auto model = scene::spawn_model(engine.world(), mapModelHandle, gt);
 
         engine.world().get<ModelRenderer>(model).castShadow = false;
 
-        if (bfres->models[i].name == "Fld_" + mapId)
+        if (modelName == "Fld_" + mapId)
         {
             mainMapModel = model;
             mainMapModelHandle = mapModelHandle;
-        }
-        else
-        {
         }
 
         if (mapData.models[i].animations.size() > 0)
         {
             engine.world().add<Pose>(model);
             auto& animator = engine.world().add<Animator>(model);
-            for (const auto& skeletal_anim : bfres->skeletalAnims)
-            {
-                if (skeletal_anim.name == bfres->models[i].name + "_auto")
+            const std::string autoName = modelName + "_auto";
+            for (const std::string& animName : data.skeletalAnimNames)
+                if (animName == autoName)
                 {
-                    if (skeletal_anim.name.ends_with("_auto"))
-                    {
-                        AnimationLayer layer;
-                        layer.handler.currentAnimation =
-                            AnimationRef::from_name(mapModelHandle, skeletal_anim.name, engine.models());
-
-                        animator.layers.push_back(std::move(layer));
-                    }
+                    AnimationLayer layer;
+                    layer.handler.currentAnimation = AnimationRef::from_name(mapModelHandle, animName, engine.models());
+                    animator.layers.push_back(std::move(layer));
                 }
-            }
         }
     }
     if (mainMapModel == ecs::null_entity)
         throw std::runtime_error("map: no Fld_" + mapId + " model in the field archive");
 
-    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"}, res);
+    spawn_map_objects(engine, mapScene, {"Cmn", "Pnt", "Day"}, data.objects, res);
 
     const math::mat4 m = gt.matrix();
     std::vector<math::vec3> verts[2];
@@ -287,20 +305,10 @@ MapScene setup_map(Engine& engine, ecs::Entity map, fx::PaintMgr& paint, const s
                                     0.5f - 0.5f * light.aeScale.y + 0.5f * light.aeOffset.y};
     }
 
-    const std::string sky = mapScene.env.skyModels.empty() ? "VR_SkyDaytime00" : mapScene.env.skyModels.front();
-    res.archives.push_back("G:/Model/" + sky + ".szs");
-    auto skyArchive = static_cast<SarcArchive*>(engine.filesystem().read_file_auto(res.archives.back()));
-    auto skyBfres = skyArchive->find("Output.bfres")->get_bfres();
-
-    graphics::ModelData skyData = skyBfres->parse().models[0];
-    for (auto& node : skyData.nodes)
-        std::erase_if(node.meshes,
-                      [&](u32 mi) { return skyData.materials[skyData.meshes[mi].material].name.starts_with("VRC_"); });
-
     scene::Transform skyT;
     skyT.rotation = math::from_euler({0.0f, math::radians(mapScene.info["RotateVR"].as_float()), 0.0f});
     skyT.position.y = mapScene.info["YoffsetVR"].as_float();
-    auto skyModelHandle = engine.models().generate(skyBfres->models[0].name, skyData);
+    auto skyModelHandle = engine.models().generate(data.skyName, data.skyData);
     res.models.push_back(skyModelHandle);
     scene::spawn_model(engine.world(), skyModelHandle, skyT);
     const bool snapshot = load_snapshot_cubemaps(engine, res);

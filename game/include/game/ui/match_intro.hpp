@@ -47,6 +47,7 @@ namespace ui
         {
             NameTagTarget target;
             std::unique_ptr<LayoutInstance> layout;
+            math::vec2 anchor{0, 0};
             bool onScreen = false;
             bool entered = false;
         };

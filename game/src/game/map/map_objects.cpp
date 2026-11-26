@@ -121,8 +121,10 @@ namespace
         return nullptr;
     }
 
-    ObjectAsset load_object_asset(Engine& engine, const MapObject& o, StageResources& resources)
+    MapObjectPrefab prefetch_object(Engine& engine, const MapObject& o, StageResources& resources)
     {
+        MapObjectPrefab prefab;
+        prefab.unitName = o.unitName;
         for (const auto& name : model_candidates(o))
         {
             const SarcArchive* archive = find_model_archive(engine, name, resources);
@@ -138,23 +140,22 @@ namespace
                 continue;
 
             size_t pick = 0;
-            for (size_t i = 0; i < bfres->models.size(); ++i)
+            for (size_t i = 0; i < bfres->models.size() && i < data.models.size(); ++i)
                 if (bfres->models[i].name == o.unitName)
                 {
                     pick = i;
                     break;
                 }
 
-            ObjectAsset asset;
-            asset.model = engine.models().generate(o.unitName, data.models[pick]);
-            resources.models.push_back(asset.model);
+            prefab.data = std::move(data.models[pick]);
             if (const SarcFile* k = archive->find(o.unitName + ".kcl"))
-                asset.kcl = k->get_kcl();
+                prefab.kcl = k->get_kcl();
             else if (const SarcFile* k2 = archive->find(name + ".kcl"))
-                asset.kcl = k2->get_kcl();
-            return asset;
+                prefab.kcl = k2->get_kcl();
+            prefab.valid = true;
+            return prefab;
         }
-        return {};
+        return prefab;
     }
 
     void add_object_collision(Engine& engine, const KclFile& kcl, const math::mat4& m, StageResources& resources)
@@ -181,34 +182,59 @@ namespace
     }
 }
 
+std::vector<MapObjectPrefab> prefetch_map_objects(Engine& engine, const MapScene& mapScene,
+                                                  std::initializer_list<std::string_view> layers,
+                                                  StageResources& resources)
+{
+    std::vector<MapObjectPrefab> out;
+    std::unordered_map<std::string, size_t> seen;
+    for (const MapObject* o : mapScene.objects_in(layers))
+    {
+        if (o->unitName.starts_with("Fld_") || seen.contains(o->unitName))
+            continue;
+        seen.emplace(o->unitName, out.size());
+        MapObjectPrefab prefab;
+        try
+        {
+            prefab = prefetch_object(engine, *o, resources);
+        }
+        catch (const std::exception& e)
+        {
+            std::cout << "map: " << o->unitName << " failed: " << e.what() << "\n";
+            prefab.unitName = o->unitName;
+        }
+        if (!prefab.valid)
+            std::cout << "map: no model for " << o->unitName << "\n";
+        out.push_back(std::move(prefab));
+    }
+    return out;
+}
+
 void spawn_map_objects(Engine& engine, const MapScene& mapScene, std::initializer_list<std::string_view> layers,
-                       StageResources& resources)
+                       std::vector<MapObjectPrefab>& prefabs, StageResources& resources)
 {
     std::unordered_map<std::string, ObjectAsset> cache;
+    for (MapObjectPrefab& prefab : prefabs)
+    {
+        ObjectAsset asset;
+        if (prefab.valid)
+        {
+            asset.model = engine.models().generate(prefab.unitName, prefab.data);
+            resources.models.push_back(asset.model);
+            asset.kcl = prefab.kcl;
+            prefab.data = {};
+        }
+        cache.emplace(prefab.unitName, asset);
+    }
+
     for (const MapObject* o : mapScene.objects_in(layers))
     {
         if (o->unitName.starts_with("Fld_"))
             continue;
 
         auto it = cache.find(o->unitName);
-        if (it == cache.end())
-        {
-            ObjectAsset asset;
-            try
-            {
-                asset = load_object_asset(engine, *o, resources);
-            }
-            catch (const std::exception& e)
-            {
-                std::cout << "map: " << o->unitName << " failed: " << e.what() << "\n";
-            }
-            if (asset.model == graphics::invalid_model)
-                std::cout << "map: no model for " << o->unitName << "\n";
-            it = cache.emplace(o->unitName, asset).first;
-        }
-        if (it->second.model == graphics::invalid_model)
+        if (it == cache.end() || it->second.model == graphics::invalid_model)
             continue;
-
         scene::Transform t;
         t.position = o->position;
         t.rotation = math::from_euler(

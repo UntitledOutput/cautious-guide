@@ -3,6 +3,7 @@
 #include "core/engine.hpp"
 #include "game/game.hpp"
 #include "game/states/match_scene.hpp"
+#include "game/ui/ui_context.hpp"
 #include "graphics/camera.hpp"
 #include "scene/transform.hpp"
 
@@ -23,10 +24,35 @@ namespace
                engine.actions().pressed(engine.actions().find("jump"));
     }
 
-    void set_stage_texts(ui::LayoutInstance& layout, const std::u16string& stage)
+    void set_match_texts(ui::LayoutInstance& layout, const std::u16string& stage, const std::u16string& rule)
     {
         for (const char* p : {"T_Stage_00", "T_Stage_01", "T_Stage_02"})
             layout.set_text(p, stage);
+        layout.set_text("T_Rule_00", rule);
+    }
+
+    void setup_mode_buttons(ui::LayoutInstance& lobby, ui::UiContext& ui)
+    {
+        constexpr const char* modes[] = {"cRegular", "cGachi", "cFest"};
+        for (int i = 0; i < 5; ++i)
+        {
+            ui::LayoutInstance* button = lobby.part("L_ModeButton_0" + std::to_string(i));
+            if (!button)
+                continue;
+            if (ui::PaneState* friendBadge = button->pane("N_Friend_00"))
+                friendBadge->visible = false;
+            if (i < 3)
+            {
+                button->set_frame("VSGameMode", float(i));
+                const std::u16string name = ui.common("VSGameModeName", modes[i]);
+                button->set_text("T_ModeName_00", name);
+                button->set_text("T_ModeName_01", name);
+            }
+            button->set_frame(i == 0 ? "Valid" : "Invalid", 5.0f);
+            if (i == 0)
+                button->play("Select");
+            button->play("Loop");
+        }
     }
 }
 
@@ -43,6 +69,7 @@ void LobbyScene::on_enter(GameCtrl& game, Engine& engine)
     engine.world().add<scene::Transform>(cam);
 
     const std::u16string stage = game_.ui->common("VSStageName", stage_label(game_.config_or("map", "")));
+    const std::u16string rule = game_.ui->common("VSRuleName", "cPnt");
 
     background = game_.ui->make("Cmn_BG_00");
     if (background)
@@ -53,13 +80,19 @@ void LobbyScene::on_enter(GameCtrl& game, Engine& engine)
     lobby = game_.ui->make("Lby_MainTV_00");
     if (lobby)
     {
-        set_stage_texts(*lobby, stage);
+        set_match_texts(*lobby, stage, rule);
+        setup_mode_buttons(*lobby, *game_.ui);
         lobby->play("In");
         lobby->play("InMain");
     }
     matching = game_.ui->make("Mth_Matching_00");
     if (matching)
-        set_stage_texts(*matching, stage);
+    {
+        set_match_texts(*matching, stage, rule);
+        for (int i = 0; i < roster_size; ++i)
+            if (ui::LayoutInstance* slot = matching->part("L_MiiName_0" + std::to_string(i)))
+                slot->set_text("T_MiiName_00", u"");
+    }
 
     phase = Phase::Lobby;
     timer = 0.0f;
@@ -123,6 +156,9 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
             {
                 phase = Phase::LeavingLobby;
                 timer = 0.0f;
+                if (lobby)
+                    if (ui::LayoutInstance* button = lobby->part("L_ModeButton_00"))
+                        button->play("Decide");
                 if (!lobby || !lobby->play("Out"))
                     begin_matching(game_);
             }
@@ -153,7 +189,7 @@ void LobbyScene::on_update(GameCtrl& game, Engine& engine, float delta)
             if (timer >= start_hold_seconds)
             {
                 phase = Phase::Leaving;
-                game_.overlay->cover(true);
+                game_.overlay->cover(true, std::stof(game_.config_or("loading_hold", "1.5")));
             }
             break;
         case Phase::Leaving:

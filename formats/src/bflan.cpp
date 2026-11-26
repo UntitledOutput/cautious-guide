@@ -27,6 +27,8 @@ namespace bflan
                 return TagKind::TexturePattern;
             if (std::memcmp(m, "FLFS", 4) == 0)
                 return TagKind::FontShadow;
+            if (std::memcmp(m, "FLAC", 4) == 0)
+                return TagKind::AlphaCompare;
             return TagKind::Other;
         }
 

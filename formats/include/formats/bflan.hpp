@@ -16,6 +16,7 @@ namespace bflan
         TextureSrt,
         TexturePattern,
         FontShadow,
+        AlphaCompare,
         Other
     };
 

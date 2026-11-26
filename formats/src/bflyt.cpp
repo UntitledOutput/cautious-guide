@@ -93,7 +93,12 @@ namespace bflyt
                 m.tevStages.push_back(t);
             }
             if ((flags >> 9) & 1)
-                r.skip(8);
+            {
+                m.hasAlphaCompare = true;
+                m.alphaFunc = r.read<u8>();
+                r.skip(3);
+                m.alphaRef = r.read<float>();
+            }
             const auto read_blend = [&]()
             {
                 BlendMode b;

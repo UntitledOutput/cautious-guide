@@ -116,6 +116,7 @@ void RenderMgr::render_ui(const int* vp)
     const GLint colorLoc = glGetUniformLocation(p, "uColorCombine");
     const GLint alphaLoc = glGetUniformLocation(p, "uAlphaCombine");
     const GLint shadeLoc = glGetUniformLocation(p, "uShade");
+    const GLint alphaTestLoc = glGetUniformLocation(p, "uAlphaTest");
 
     for (const UiBatch& b : uiBatches)
     {
@@ -137,6 +138,7 @@ void RenderMgr::render_ui(const int* vp)
         glUniform2i(colorLoc, int(s.colorCombine[0]), int(s.colorCombine[1]));
         glUniform2i(alphaLoc, int(s.alphaCombine[0]), int(s.alphaCombine[1]));
         glUniform1i(shadeLoc, int(s.shade));
+        glUniform2f(alphaTestLoc, float(s.alphaFunc), s.alphaRef);
         glBlendEquation(gl_op(s.op));
         glBlendFunc(gl_factor(s.src), gl_factor(s.dst));
         if (s.clipped)

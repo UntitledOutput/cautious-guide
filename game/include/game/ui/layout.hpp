@@ -111,6 +111,7 @@ namespace ui
     {
         math::vec4 black{0, 0, 0, 0};
         math::vec4 white{1, 1, 1, 1};
+        float alphaRef = 0.0f;
         std::vector<bflyt::TexSrt> texSrts;
         std::array<graphics::TextureHandle, graphics::ui_max_textures> textures{
             graphics::invalid_handle, graphics::invalid_handle, graphics::invalid_handle};
@@ -124,6 +125,7 @@ namespace ui
         PaneState* pane(std::string_view name);
         LayoutInstance* part(std::string_view name);
         void set_text(std::string_view pane, std::u16string_view text);
+        void set_material_white(std::string_view pane, const math::vec3& color);
         void apply_messages(const MessageLibrary& messages);
         const LayoutResource& resource() const { return *res; }
 
@@ -158,8 +160,8 @@ namespace ui
         void draw_window(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void draw_capture(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void submit_rect(graphics::RenderMgr& r, const math::mat4& world, math::vec2 topLeft, math::vec2 bottomRight,
-                         const std::array<math::vec2, 4>& uv, const graphics::UiDrawState& state,
-                         const std::array<bflyt::Color, 4>& colors, float alpha) const;
+                         const std::array<math::vec2, 4>& uv, u16 material, const LayoutResource& owner,
+                         const math::vec4& paneRect, const std::array<bflyt::Color, 4>& colors, float alpha) const;
 
         void draw_children(graphics::RenderMgr& r, int index, const math::mat4& world, float alpha) const;
         void draw_pane(graphics::RenderMgr& r, int index, const math::mat4& parentWorld, int parentIndex,
@@ -172,6 +174,7 @@ namespace ui
         const LayoutResource* res;
         std::vector<PaneState> panes;
         std::vector<MaterialState> materials;
+        std::vector<std::pair<u16, math::vec3>> whiteOverrides;
         std::vector<std::unique_ptr<LayoutInstance>> parts;
         std::unordered_map<std::string, Player> players;
         std::vector<bool> captureSource;

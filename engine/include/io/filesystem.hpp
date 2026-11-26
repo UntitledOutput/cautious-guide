@@ -3,6 +3,7 @@
 #include "io/file_operator.hpp"
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -44,5 +45,6 @@ namespace filesys
         bool has_file_operator(std::string ext);
 
         std::vector<std::unique_ptr<FileOperator>> file_operators;
+        std::recursive_mutex cacheMutex;
     };
 }

@@ -1,3 +1,4 @@
+#include "core/profiler.hpp"
 #include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
 
@@ -106,6 +107,13 @@ void RenderMgr::run_dispatches()
         return;
 
     const u32 n = u32(dispatches.size());
+    {
+        double invocations = 0.0;
+        for (const ComputeDispatch& d : dispatches)
+            invocations += double(d.groups.x) * double(d.groups.y) * double(d.groups.z);
+        prof::Profiler::get().count("compute_dispatches", double(n));
+        prof::Profiler::get().count("compute_groups", invocations);
+    }
     if (n > computeParamsCap)
     {
         if (computeParamsBuffer)

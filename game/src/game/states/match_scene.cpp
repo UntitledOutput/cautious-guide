@@ -4,6 +4,7 @@
 #include "animation/animator.hpp"
 #include "animation/pose.hpp"
 #include "core/engine.hpp"
+#include "core/profiler.hpp"
 #include "core/strings.hpp"
 #include "debug/debug_ui.hpp"
 #include "formats/bfres/bfres_file.hpp"
@@ -30,14 +31,16 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <string>
 
 namespace
 {
     constexpr float preview_seconds = 1.6f;
     constexpr float results_auto_leave_seconds = 4.0f;
-    constexpr float spawn_spacing = 7.0f;
+    constexpr float spawn_spacing = 10.0f;
 
     std::vector<RosterEntry> default_roster(const SplatGame& game)
     {
@@ -87,13 +90,11 @@ void MatchScene::spawn_teams(SplatGame& game, Engine& engine, const MapScene& ma
         if (const MapObject* spawn = team_spawn(mapScene, team))
         {
             const float yaw = spawn->rotationDeg.y * 0.01745329f;
-            const math::vec3 forward{std::sin(yaw), 0.0f, std::cos(yaw)};
             const math::vec3 right{std::cos(yaw), 0.0f, -std::sin(yaw)};
             const int k = slot[size_t(team)]++;
-            const float side = (k % 2) ? spawn_spacing : -spawn_spacing;
-            const float depth = (k / 2) ? -spawn_spacing : spawn_spacing;
+            const float side = (float(k) - 1.5f) * spawn_spacing;
             auto& t = w.get<scene::Transform>(plr);
-            t.position = spawn->position + right * side + forward * depth;
+            t.position = spawn->position + right * side;
             t.rotation = math::angle_axis(yaw, {0.0f, 1.0f, 0.0f});
             scene::snap_interpolation(w, plr);
             if (entry.local)
@@ -133,24 +134,67 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     game_.paint->paintColors[1] = tc.b;
     game_.paint->paintColors[3] = tc.neutral;
 
-    auto cam = engine.world().create();
-    engine.world().add<graphics::Camera>(cam);
-    engine.world().add<scene::Transform>(cam);
-    engine.world().add<PlayerCamera>(cam);
-    auto& gc = engine.world().get<graphics::Camera>(cam);
-    gc.fov = 55.f;
-    gc.z_near = 2.f;
-    gc.z_far = 20000.f;
-
-    mapEntity = engine.world().create();
-    const std::string mapName = game_.config_or("map", "");
-    auto mapScene = setup_map(engine, mapEntity, *game_.paint, mapName);
-    stage = std::move(mapScene.resources);
-
+    mapName = game_.config_or("map", "");
+    holdOpening = false;
+    loadedMap = {};
     nameTargets.clear();
-    spawn_teams(game_, engine, mapScene, cam);
-    lock_players(engine, true);
+    cameraEntity = ecs::null_entity;
+    loadStep = 0;
+    phase = Phase::Loading;
+    phaseTime = 0.0f;
+    loader = std::async(std::launch::async,
+                        [&engine, name = mapName]
+                        {
+                            MapPrefetch data = prefetch_map(engine, name);
+                            warm_player_packs(engine);
+                            return data;
+                        });
+}
 
+void MatchScene::update_loading(SplatGame& game, Engine& engine)
+{
+    switch (loadStep)
+    {
+        case 0:
+        {
+            if (loader.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            MapPrefetch data = loader.get();
+            prof::Scope scope("load_commit_map");
+            cameraEntity = engine.world().create();
+            engine.world().add<graphics::Camera>(cameraEntity);
+            engine.world().add<scene::Transform>(cameraEntity);
+            engine.world().add<PlayerCamera>(cameraEntity);
+            auto& gc = engine.world().get<graphics::Camera>(cameraEntity);
+            gc.fov = 55.f;
+            gc.z_near = 2.f;
+            gc.z_far = 20000.f;
+
+            mapEntity = engine.world().create();
+            loadedMap = setup_map(engine, mapEntity, *game.paint, std::move(data));
+            stage = std::move(loadedMap.resources);
+            loadedMap.resources = {};
+            ++loadStep;
+            return;
+        }
+        case 1:
+        {
+            prof::Scope scope("load_commit_players");
+            nameTargets.clear();
+            spawn_teams(game, engine, loadedMap, cameraEntity);
+            lock_players(engine, true);
+            ++loadStep;
+            return;
+        }
+        default:
+            finish_loading(game, engine);
+            return;
+    }
+}
+
+void MatchScene::finish_loading(SplatGame& game_, Engine& engine)
+{
+    prof::Scope scope("load_commit_ui");
     engine.systems().add(core::Phase::FixedUpdate, core::order::gameplay, "player_movement",
                          [](Engine& e, float dt) { update_player_movement(e, dt); });
     engine.systems().add(core::Phase::FixedUpdate, core::order::fx, "particles",
@@ -165,7 +209,8 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
     intro->set_name_tags(*game_.ui, nameTargets);
     result.reset();
 
-    introCameras = std::move(mapScene.sceneCameras);
+    introCameras = std::move(loadedMap.sceneCameras);
+    loadedMap = {};
     const char* preferred = localTeam == 0 ? "StageInDemo_A" : "StageInDemo_B";
     const graphics::CameraAnimData* chosen = nullptr;
     for (const auto& c : introCameras)
@@ -173,7 +218,14 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
             chosen = &c;
     introPlaying = chosen != nullptr;
     if (chosen)
-        play_scene_camera(engine, *chosen);
+        play_scene_camera(engine, *chosen, 1.0f, true);
+
+    sinceLoad = 0.0f;
+    joinTimeout = std::max(0.0f, std::stof(game_.config_or("join_timeout", "20")));
+    remoteReadySeconds = std::max(0.0f, std::stof(game_.config_or("remote_ready_seconds", "0")));
+    allowIntroSkip = game_.config_or("allow_intro_skip", "0") == "1";
+    for (RosterEntry& entry : game_.roster)
+        entry.ready = entry.local;
 
     phase = Phase::Intro;
     phaseTime = 0.0f;
@@ -184,6 +236,18 @@ void MatchScene::on_enter(GameCtrl& game, Engine& engine)
 
 void MatchScene::on_exit(GameCtrl& game, Engine& engine)
 {
+    if (loader.valid())
+    {
+        try
+        {
+            MapPrefetch pending = loader.get();
+            release_stage(engine, pending.scene.resources);
+        }
+        catch (const std::exception&)
+        {
+        }
+    }
+    loadedMap = {};
     hud.reset();
     intro.reset();
     result.reset();
@@ -219,19 +283,43 @@ void MatchScene::show_results(SplatGame& game, Engine& engine)
     phaseTime = 0.0f;
 }
 
+void MatchScene::update_readiness(SplatGame& game, float delta)
+{
+    sinceLoad += delta;
+    for (RosterEntry& entry : game.roster)
+        if (!entry.local && !entry.ready && sinceLoad >= remoteReadySeconds)
+            entry.ready = true;
+}
+
+bool MatchScene::players_ready(const SplatGame& game) const
+{
+    for (const RosterEntry& entry : game.roster)
+        if (!entry.ready)
+            return false;
+    return true;
+}
+
 void MatchScene::update_flow(SplatGame& game, Engine& engine, float delta)
 {
     phaseTime += delta;
+    update_readiness(game, delta);
     const bool confirm = engine.input().key_press(SDL_SCANCODE_RETURN);
 
     switch (phase)
     {
         case Phase::Intro:
+        {
             if (!game.overlay->clear())
                 break;
-            if (confirm || (introPlaying && !scene_camera_active(engine)) || !introPlaying)
+            const bool flyoverDone = !introPlaying || !scene_camera_active(engine);
+            if (flyoverDone && intro)
+                intro->hide_standby();
+            const bool timedOut = joinTimeout > 0.0f && sinceLoad >= joinTimeout;
+            const bool waiting = holdOpening || (!players_ready(game) && !timedOut);
+            if ((flyoverDone && !waiting) || (allowIntroSkip && confirm))
                 end_intro(engine);
             break;
+        }
         case Phase::Preview:
             if (phaseTime >= preview_seconds)
             {
@@ -275,7 +363,7 @@ void MatchScene::update_flow(SplatGame& game, Engine& engine, float delta)
                 result->update(delta);
             if (result && result->settled() && (confirm || phaseTime >= results_auto_leave_seconds + 5.5f))
             {
-                game.overlay->cover(true);
+                game.overlay->cover(true, std::stof(game.config_or("loading_hold", "1.5")));
                 phase = Phase::Leaving;
             }
             break;
@@ -293,6 +381,11 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
 {
     GameState::on_update(game, engine, delta);
     auto& game_ = dynamic_cast<SplatGame&>(game);
+    if (phase == Phase::Loading)
+    {
+        update_loading(game_, engine);
+        return;
+    }
     if (engine.input().key_press(SDL_SCANCODE_ESCAPE))
         engine.input().toggle_mouse_captured();
 
@@ -313,51 +406,96 @@ void MatchScene::on_update(GameCtrl& game, Engine& engine, float delta)
     }
 
     free_cam(engine, delta);
-    update_player(engine, game_, delta);
-    animation::run_animators(engine.world(), engine.models(), delta);
-    animation::run_material_anims(engine.world(), engine.models(), engine.renderer(), delta);
-    apply_player_aim(engine, delta);
-    apply_player_hair(engine, delta);
-    animation::follow_poses(engine.world(), engine.models());
-    update_player_weapons(engine, game_, delta);
+    {
+        prof::Scope scope("update_player");
+        update_player(engine, game_, delta);
+    }
+    {
+        prof::Scope scope("animators");
+        animation::run_animators(engine.world(), engine.models(), delta);
+    }
+    {
+        prof::Scope scope("material_anims");
+        animation::run_material_anims(engine.world(), engine.models(), engine.renderer(), delta);
+    }
+    {
+        prof::Scope scope("aim_and_hair");
+        apply_player_aim(engine, delta);
+        apply_player_hair(engine, delta);
+    }
+    {
+        prof::Scope scope("follow_poses");
+        animation::follow_poses(engine.world(), engine.models());
+    }
+    {
+        prof::Scope scope("weapons");
+        update_player_weapons(engine, game_, delta);
+    }
 
     update_flow(game_, engine, delta);
     apply_scene_camera(engine, delta);
 
     graphics::update_camera(engine);
 
-    if (hud)
-        hud->update(delta, hudInput);
-    if (intro)
-        intro->update(engine, delta);
+    {
+        prof::Scope scope("ui_update");
+        if (hud)
+            hud->update(delta, hudInput);
+        if (intro)
+            intro->update(engine, delta);
+    }
+    double players = 0.0;
+    engine.world().view<Player>().each([&](ecs::Entity, Player&) { players += 1.0; });
+    prof::Profiler::get().count("players", players);
 }
 
 void MatchScene::on_fixed_update(GameCtrl& game, Engine& engine, float delta) {}
 
 void MatchScene::on_render(GameCtrl& game, Engine& engine, float delta)
 {
-    scene::update_world_transforms(engine.world(), engine.models(), engine.tick_alpha());
+    if (phase == Phase::Loading)
+        return;
+    {
+        prof::Scope scope("world_transforms");
+        scene::update_world_transforms(engine.world(), engine.models(), engine.tick_alpha());
+    }
     capture_env_probes(engine);
 
     auto& game_ = dynamic_cast<SplatGame&>(game);
     auto focusEntity = engine.world().view<Player>().first();
-    update_player_materials(engine, game_);
+    {
+        prof::Scope scope("player_materials");
+        update_player_materials(engine, game_);
+    }
     auto& w = engine.world();
     const auto camEntity = w.view<PlayerCamera>().first();
     const auto* pc = w.try_get<PlayerCamera>(camEntity);
     const auto* focusT = pc ? w.try_get<scene::Transform>(pc->player) : nullptr;
     const math::vec3 focusPos = focusT ? focusT->position : math::vec3{};
     update_scene_fx(engine, focusPos);
-    update_sun_shadows(engine, focusPos);
+    {
+        prof::Scope scope("sun_shadows");
+        update_sun_shadows(engine, focusPos);
+    }
 
-    scene::render_models(engine.world(), engine.models(), engine.renderer());
+    {
+        prof::Scope scope("submit_models");
+        scene::render_models(engine.world(), engine.models(), engine.renderer());
+    }
 
     auto& particles = *dynamic_cast<SplatGame&>(game).particles;
-    particles.flush(engine.world(), frameDt);
-    game_.paint->flush(engine.world(), engine.physics());
+    {
+        prof::Scope scope("particles_submit");
+        particles.flush(engine.world(), frameDt);
+    }
+    {
+        prof::Scope scope("paint_submit");
+        game_.paint->flush(engine.world(), engine.physics());
+    }
 
     draw_tweak_window(game_, engine);
 
+    prof::Scope uiScope("ui_submit");
     if (intro)
         intro->draw(engine.renderer());
     if (hud && phase != Phase::Results && phase != Phase::Leaving)
