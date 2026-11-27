@@ -1,6 +1,7 @@
 #include "formats/text_params.hpp"
 
-#include <charconv>
+#include "core/strings.hpp"
+
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -116,8 +117,7 @@ namespace
     float to_float(const std::string& s, float fallback)
     {
         float v = fallback;
-        const auto res = std::from_chars(s.data(), s.data() + s.size(), v);
-        return res.ec == std::errc() ? v : fallback;
+        return util::parse_float(s, v) ? v : fallback;
     }
 }
 

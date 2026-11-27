@@ -70,6 +70,7 @@ Testing/
 rdc_dump/
 screenshots/
 videos/
+profiles/
 
 *.szs
 *.pack

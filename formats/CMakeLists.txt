@@ -11,7 +11,7 @@ target_include_directories(formats
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(formats PUBLIC engine)
+target_link_libraries(formats PUBLIC engine_core)
 
 target_compile_features(formats PUBLIC cxx_std_20)
 

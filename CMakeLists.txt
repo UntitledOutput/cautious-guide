@@ -5,6 +5,7 @@ project(GambitPC VERSION 0.1 LANGUAGES C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(GAMBIT_BUILD_TESTS "Build the engine test suite" OFF)
+option(GAMBIT_PACKAGE_ON_BUILD "Zip the game and write its manifest after every build" ON)
 
 if (MSVC)
     add_compile_options(/W0 /MP)
@@ -22,9 +23,12 @@ set(GAMBIT_PCH_HEADERS
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_sdl2)
 
-add_subdirectory(engine)
+add_subdirectory(core)
+add_subdirectory(platform)
 add_subdirectory(formats)
+add_subdirectory(engine)
 add_subdirectory(game)
+add_subdirectory(tools/installer)
 
 if (GAMBIT_BUILD_TESTS)
     enable_testing()

@@ -1,8 +1,8 @@
 #include "formats/byaml.hpp"
 
+#include "core/strings.hpp"
 #include "formats/byte_reader.hpp"
 
-#include <charconv>
 #include <cstring>
 #include <span>
 #include <stdexcept>
@@ -214,11 +214,11 @@ math::vec3 ByamlNode::as_vec3(math::vec3 fallback) const
             while (!text.empty() && (text.front() == ' ' || text.front() == ','))
                 text.remove_prefix(1);
             float v = 0;
-            const auto res = std::from_chars(text.data(), text.data() + text.size(), v);
-            if (res.ec != std::errc())
+            size_t used = 0;
+            if (!util::parse_float(text, v, &used))
                 break;
             out[c] = v;
-            text.remove_prefix(size_t(res.ptr - text.data()));
+            text.remove_prefix(used);
         }
         return out;
     }

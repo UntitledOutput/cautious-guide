@@ -7,6 +7,10 @@
     "tinygltf",
     "enet",
     "doctest",
+    "nativefiledialog-extended",
+    "curl",
+    "picosha2",
+    "libzip",
     {
       "name": "imgui",
       "features": [ "opengl3-binding", "docking-experimental" ]

@@ -1,0 +1,395 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="BackendCodeEditorMiscSettings">
+    <option name="/Default/Environment/Hierarchy/GeneratedFilesCacheKey/Timestamp/@EntryValue" value="5" type="long" />
+    <option name="/Default/Housekeeping/FeatureSuggestion/FeatureSuggestionManager/DisabledSuggesters/=SwitchToGoToActionSuggester/@EntryIndexedValue" value="true" type="bool" />
+    <option name="/Default/Housekeeping/GlobalSettingsUpgraded/IsUpgraded/@EntryValue" value="true" type="bool" />
+    <option name="/Default/Housekeeping/RefactoringsMru/ChangeSignatureRefactoring/DoOpenPushPullTool/@EntryValue" value="false" type="bool" />
+  </component>
+  <component name="CMakePresetLoader">{
+  &quot;useNewFormat&quot;: true
+}</component>
+  <component name="CMakeProjectFlavorService">
+    <option name="flavorId" value="CMakePlainProjectFlavor" />
+  </component>
+  <component name="CMakeReloadState">
+    <option name="reloaded" value="true" />
+  </component>
+  <component name="CMakeRunConfigurationManager">
+    <generated>
+      <config projectName="GambitPC" targetName="engine" />
+      <config projectName="GambitPC" targetName="formats" />
+      <config projectName="GambitPC" targetName="engine_core" />
+      <config projectName="GambitPC" targetName="game" />
+      <config projectName="GambitPC" targetName="copy_runtime" />
+      <config projectName="GambitPC" targetName="glad" />
+      <config projectName="GambitPC" targetName="imgui_sdl2" />
+      <config projectName="GambitPC" targetName="installer" />
+      <config projectName="GambitPC" targetName="package_game" />
+      <config projectName="GambitPC" targetName="engine_platform" />
+    </generated>
+  </component>
+  <component name="CMakeSettings">
+    <configurations>
+      <configuration PROFILE_NAME="Debug" ENABLED="true" CONFIG_NAME="Debug" GENERATION_OPTIONS="-DCMAKE_TOOLCHAIN_FILE=/Users/christian/vcpkg/scripts/buildsystems/vcpkg.cmake" />
+      <configuration PROFILE_NAME="default" ENABLED="false" FROM_PRESET="true" GENERATION_DIR="$PROJECT_DIR$/build" />
+      <configuration PROFILE_NAME="gnu" ENABLED="false" FROM_PRESET="true" GENERATION_DIR="$PROJECT_DIR$/build" />
+    </configurations>
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="16301759-794a-45bb-8a72-1c41f3b4fd99" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/tools/installer/include/application.hpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/include/fs/cemu.hpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/include/fs/util.hpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/include/ui/home/home_screen.hpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/include/ui/imgui_style.hpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/src/application.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/src/ui/home_screen.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/installer/src/ui/imgui_style.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/CMakePresets.json" beforeDir="false" afterPath="$PROJECT_DIR$/CMakePresets.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/engine/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/capture/gif_recorder.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/capture/gif_recorder.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/core/strings.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/core/strings.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/core/types.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/core/types.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/graphics/material.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/material.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/graphics/model_data.hpp" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/graphics/render_types.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/render_types.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/input/action_map.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/include/input/action_map.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/input/input.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/include/input/input.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/io/file_operator.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/io/file_operator.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/io/filesystem.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/io/filesystem.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/math/math.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/math/math.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/math/matrix.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/math/matrix.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/math/quaternion.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/math/quaternion.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/math/vector.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/math/vector.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/platform/window.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/include/platform/window.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/capture/gif_recorder.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/capture/gif_recorder.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/input/action_map.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/src/input/action_map.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/input/input.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/src/input/input.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/io/filesystem.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/io/filesystem.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/math/matrix.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/math/matrix.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/math/quaternion.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/math/quaternion.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/platform/window.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/src/platform/window.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/formats/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/formats/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/formats/include/formats/sarc_file_operator.hpp" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/formats/src/byaml.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/formats/src/byaml.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/formats/src/sarc_file_operator.cpp" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/formats/src/text_params.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/formats/src/text_params.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/game/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/src/game/game.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/game.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/vcpkg.json" beforeDir="false" afterPath="$PROJECT_DIR$/vcpkg.json" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="ClangdSettings">
+    <option name="formatViaClangd" value="false" />
+  </component>
+  <component name="ExecutionTargetManager" SELECTED_TARGET="CMakeBuildProfile:Debug" />
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="HighlightingSettingsPerFile">
+    <setting file="file://$PROJECT_DIR$/tools/installer/include/application.hpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/tools/installer/include/ui/home/home_screen.hpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/tools/installer/src/application.cpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/tools/installer/src/net/download.cpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/tools/installer/src/ui/home_screen.cpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="mock:///dummy.cpp" root0="SKIP_HIGHLIGHTING" />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.4739022536279067E-5" />
+      <entry key="MS500" value="0.1132789631700369" />
+      <entry key="S2" value="0.8420420612687575" />
+      <entry key="S5" value="1.3916663860355267" />
+      <entry key="S10" value="1.6635787537104976" />
+      <entry key="S30" value="1.879710999836705" />
+      <entry key="S60" value="1.943579257151519" />
+      <entry key="M2" value="2.507776987129154" />
+      <entry key="M5" value="13.18252127130846" />
+      <entry key="M10" value="41.351769189920866" />
+      <entry key="M15" value="73.36637344543074" />
+      <entry key="M30" value="178.04524620096552" />
+      <entry key="H1" value="409.01441968930874" />
+      <entry key="H2" value="829.3078244231764" />
+      <entry key="H4" value="1329.0808296484854" />
+      <entry key="D1" value="2106.6890905371597" />
+      <entry key="W1" value="2293.8327571352033" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="1.0" />
+      <entry key="MS500" value="1.0" />
+      <entry key="S2" value="1.0" />
+      <entry key="S5" value="1.0" />
+      <entry key="S10" value="1.0" />
+      <entry key="S30" value="1.0000001542299686" />
+      <entry key="S60" value="1.001076982657923" />
+      <entry key="M2" value="1.117497716644304" />
+      <entry key="M5" value="3.6647009606608285" />
+      <entry key="M10" value="10.643995889889858" />
+      <entry key="M15" value="18.16786976095475" />
+      <entry key="M30" value="40.099333791394926" />
+      <entry key="H1" value="80.82983054437246" />
+      <entry key="H2" value="146.80157144452568" />
+      <entry key="H4" value="221.0152741219289" />
+      <entry key="D1" value="332.8086614287154" />
+      <entry key="W1" value="359.31469145698685" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="7.061143837769017E-5" />
+      <entry key="MS500" value="0.17794280725683737" />
+      <entry key="S2" value="1.2701815407960253" />
+      <entry key="S5" value="2.09288876873714" />
+      <entry key="S10" value="2.4987308960376033" />
+      <entry key="S30" value="2.820865334361912" />
+      <entry key="S60" value="2.9146900203478268" />
+      <entry key="M2" value="3.608748971957216" />
+      <entry key="M5" value="16.827611359157753" />
+      <entry key="M10" value="51.96777093428571" />
+      <entry key="M15" value="91.50249505821863" />
+      <entry key="M30" value="218.10898973843211" />
+      <entry key="H1" value="489.80519491161687" />
+      <entry key="H2" value="976.0705020182418" />
+      <entry key="H4" value="1550.0652508769065" />
+      <entry key="D1" value="2439.4896843543174" />
+      <entry key="W1" value="2653.146196129769" />
+    </decayedShown>
+  </component>
+  <component name="ProjectApplicationVersion">
+    <option name="ide" value="CLion" />
+    <option name="majorVersion" value="2026" />
+    <option name="minorVersion" value="3.0.2" />
+    <option name="productBranch" value="Classic" />
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 0,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3Mf1d26YH3qQHcXxn9oV3Q3dt8Q" />
+  <component name="ProjectLevelVcsManager">
+    <ConfirmationsSetting value="2" id="Add" />
+  </component>
+  <component name="ProjectStatusUIService"><![CDATA[{
+  "uiKindId": "Widget"
+}]]></component>
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "CMake Application.game.executor": "Run",
+    "CMake Application.installer.executor": "Debug",
+    "CidrDebugProfileConversion": "true",
+    "CidrDebugProfileConversion262": "true",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.RadMigrateCodeStyle": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.cidr.known.project.marker": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.readMode.enableVisualFormatting": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "cf.advertisement.text.overridden": "true",
+    "cf.first.check.clang-format": "false",
+    "cidr.known.project.marker": "true",
+    "git-widget-placeholder": "main",
+    "last_opened_file_path": "/Users/christian/Developer/cautious-guide",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.jshint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.jshint": "",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true",
+    "settings.editor.selected.configurable": "CMakeSettings"
+  }
+}]]></component>
+  <component name="RecentsManager">
+    <key name="MoveFile.RECENT_KEYS">
+      <recent name="$PROJECT_DIR$/tools/installer/src/ui" />
+    </key>
+  </component>
+  <component name="RunManager" selected="CMake Application.installer">
+    <configuration default="true" type="CMakeBoostTestRunConfigurationType" factoryName="Boost Test" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
+      <method v="2" />
+    </configuration>
+    <configuration default="true" type="CMakeCatchTestRunConfigurationType" factoryName="Catch Test" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
+      <method v="2" />
+    </configuration>
+    <configuration default="true" type="CMakeDoctestTestRunConfigurationType" factoryName="doctest Test" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
+      <method v="2" />
+    </configuration>
+    <configuration default="true" type="CMakeGoogleTestRunConfigurationType" factoryName="Google Test" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
+      <method v="2" />
+    </configuration>
+    <configuration default="true" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="copy_runtime" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="copy_runtime" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="copy_runtime" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="copy_runtime" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="engine" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="engine" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="engine" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="engine" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="engine_core" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="engine_core" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="engine_platform" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="engine_platform" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="formats" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="formats" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="formats" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="formats" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="game" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="game" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="game">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="game" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="game" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="game">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="glad" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="glad" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="glad" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="glad" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="imgui_sdl2" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="imgui_sdl2" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="imgui_sdl2" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="imgui_sdl2" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="installer" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="installer" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="installer">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="package_game" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="package_game" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <list>
+      <item itemvalue="CMake Application.engine_core" />
+      <item itemvalue="CMake Application.formats" />
+      <item itemvalue="CMake Application.copy_runtime" />
+      <item itemvalue="CMake Application.package_game" />
+      <item itemvalue="CMake Application.engine_platform" />
+      <item itemvalue="CMake Application.engine" />
+      <item itemvalue="CMake Application.game" />
+      <item itemvalue="CMake Application.glad" />
+      <item itemvalue="CMake Application.imgui_sdl2" />
+      <item itemvalue="CMake Application.installer" />
+    </list>
+  </component>
+  <component name="SelectedDebugProfileService"><![CDATA[{
+  "profileIdByStamp": [
+    {
+      "first": {
+        "##RUN_CONFIGURATION##": "CMake Application.game",
+        "cmake": "CMakeBuildProfile:Debug"
+      },
+      "second": "4196796a-4d81-4001-80ea-f311e22b1c01"
+    },
+    {
+      "first": {
+        "##RUN_CONFIGURATION##": "CMake Application.package_game",
+        "cmake": "CMakeBuildProfile:Debug"
+      },
+      "second": "4196796a-4d81-4001-80ea-f311e22b1c01"
+    },
+    {
+      "first": {
+        "##RUN_CONFIGURATION##": "CMake Application.installer",
+        "cmake": "CMakeBuildProfile:Debug"
+      },
+      "second": "4196796a-4d81-4001-80ea-f311e22b1c01"
+    },
+    {
+      "first": {
+        "##RUN_CONFIGURATION##": "CMake Application.game",
+        "cmake": null
+      },
+      "second": "4196796a-4d81-4001-80ea-f311e22b1c01"
+    }
+  ],
+  "modificationCount": 13
+}]]></component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="16301759-794a-45bb-8a72-1c41f3b4fd99" name="Changes" comment="" />
+      <created>1795726896860</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1795726896860</updated>
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="VCPKGProject">
+    <isAutomaticCheckingOnLaunch value="false" />
+    <isAutomaticFoundErrors value="true" />
+    <isAutomaticReloadCMake value="true" />
+    <isAutomaticBootstrapAfterUpdate value="false" />
+  </component>
+  <component name="XDebuggerManager">
+    <breakpoint-manager>
+      <breakpoints>
+        <line-breakpoint enabled="true" type="com.jetbrains.cidr.execution.debugger.OCBreakpointType">
+          <url>file://$PROJECT_DIR$/tools/installer/include/fs/util.hpp</url>
+          <line>2</line>
+          <option name="timeStamp" value="12" />
+        </line-breakpoint>
+      </breakpoints>
+    </breakpoint-manager>
+  </component>
+</project>

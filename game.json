@@ -1,0 +1,18 @@
+{
+    "id": "gambit",
+    "name": "GambitPC",
+    "channel": "dev",
+    "requires": {
+        "game_update": 288
+    },
+    "include": [
+        "assets/**",
+        "imgui.ini",
+        "*.dll",
+        "*.dylib"
+    ],
+    "exclude": [
+        "**/.DS_Store",
+        "**/Thumbs.db"
+    ]
+}

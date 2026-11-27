@@ -3,7 +3,7 @@
 #include "debug/debug_ui.hpp"
 #include "formats/bfres/bfres_file.hpp"
 #include "formats/sarc.hpp"
-#include "formats/sarc_file_operator.hpp"
+#include "io/sarc_file_operator.hpp"
 #include "fx/particle.hpp"
 #include "game/actions.hpp"
 #include "game/map/map.hpp"

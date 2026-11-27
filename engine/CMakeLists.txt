@@ -1,8 +1,6 @@
-find_package(SDL2 CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
-find_package(imgui CONFIG REQUIRED)
 find_package(unofficial-enet CONFIG REQUIRED)
 
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
@@ -25,17 +23,16 @@ target_include_directories(engine
 
 target_link_libraries(engine
     PUBLIC
-        glad
-        imgui_sdl2
-        imgui::imgui
-        $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>
+        engine_core
+        engine_platform
+        formats
     PRIVATE
         OpenGL::GL
         unofficial::enet::enet
 )
 
 if (WIN32)
-    target_link_libraries(engine PUBLIC ws2_32 winmm)
+    target_link_libraries(engine PUBLIC ws2_32)
 endif()
 
 target_compile_features(engine PUBLIC cxx_std_20)

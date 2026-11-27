@@ -30,3 +30,42 @@ add_dependencies(game copy_runtime)
 set_target_properties(game PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/runtime_dir"
 )
+
+if (WIN32)
+    set(GAMBIT_PLATFORM "windows-x64")
+elseif (APPLE)
+    if (CMAKE_OSX_ARCHITECTURES)
+        set(gambit_arch "${CMAKE_OSX_ARCHITECTURES}")
+    else()
+        set(gambit_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    if (gambit_arch MATCHES "arm64")
+        set(GAMBIT_PLATFORM "macos-arm64")
+    else()
+        set(GAMBIT_PLATFORM "macos-x64")
+    endif()
+else()
+    set(GAMBIT_PLATFORM "linux-x64")
+endif()
+
+if (GAMBIT_PACKAGE_ON_BUILD)
+    set(gambit_package_all ALL)
+endif()
+
+add_custom_target(package_game ${gambit_package_all}
+    COMMAND ${CMAKE_COMMAND}
+        "-DCONFIG_FILE=${PROJECT_SOURCE_DIR}/game.json"
+        "-DGAME_DIR=$<TARGET_FILE_DIR:game>"
+        "-DEXECUTABLE=$<TARGET_FILE_NAME:game>"
+        "-DVERSION=${PROJECT_VERSION}"
+        "-DPLATFORM=${GAMBIT_PLATFORM}"
+        "-DBUILD_CONFIG=$<CONFIG>"
+        "-DOUTPUT_DIR=${CMAKE_BINARY_DIR}/dist"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DCOMPILER=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/package_game.cmake"
+    DEPENDS "${PROJECT_SOURCE_DIR}/game.json" "${PROJECT_SOURCE_DIR}/cmake/package_game.cmake"
+    COMMENT "Packaging game"
+    VERBATIM
+)
+add_dependencies(package_game game)

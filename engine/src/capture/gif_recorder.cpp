@@ -10,7 +10,9 @@
 #endif
 #include <gif.h>
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,6 +37,9 @@ namespace graphics
 
     GifRecorder::~GifRecorder()
     {
+        for (auto& job : jobs)
+            if (job.thread.joinable())
+                job.thread.join();
         jobs.clear();
         if (fbo)
             glDeleteFramebuffers(1, &fbo);
@@ -70,22 +75,34 @@ namespace graphics
         for (size_t i = 0; i < count; ++i)
             frames.push_back(ring[(start + i) % ring.size()]);
 
-        std::erase_if(jobs, [](std::jthread& t) { return !t.joinable(); });
+        std::erase_if(jobs,
+                      [](Job& job)
+                      {
+                          if (!job.done->load())
+                              return false;
+                          job.thread.join();
+                          return true;
+                      });
 
-        jobs.emplace_back(
-            [frames = std::move(frames), path = std::move(path), w = outW, h = outH, d = delayCs]
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        std::thread worker(
+            [frames = std::move(frames), path = std::move(path), w = outW, h = outH, d = delayCs, done]
             {
                 GifWriter writer{};
-                if (!GifBegin(&writer, path.c_str(), uint32_t(w), uint32_t(h), uint32_t(d)))
+                if (GifBegin(&writer, path.c_str(), uint32_t(w), uint32_t(h), uint32_t(d)))
+                {
+                    for (const auto& f : frames)
+                        GifWriteFrame(&writer, f.data(), uint32_t(w), uint32_t(h), uint32_t(d));
+                    GifEnd(&writer);
+                    std::fprintf(stderr, "[gif] saved %s (%zu frames)\n", path.c_str(), frames.size());
+                }
+                else
                 {
                     std::fprintf(stderr, "[gif] failed to open %s\n", path.c_str());
-                    return;
                 }
-                for (const auto& f : frames)
-                    GifWriteFrame(&writer, f.data(), uint32_t(w), uint32_t(h), uint32_t(d));
-                GifEnd(&writer);
-                std::fprintf(stderr, "[gif] saved %s (%zu frames)\n", path.c_str(), frames.size());
+                done->store(true);
             });
+        jobs.push_back(Job{std::move(worker), std::move(done)});
     }
 
     void GifRecorder::capture(double dt, int srcW, int srcH)
