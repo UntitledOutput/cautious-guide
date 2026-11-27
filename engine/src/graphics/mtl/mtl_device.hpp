@@ -3,6 +3,7 @@
 #include "graphics/rhi/rhi_device.hpp"
 #include "graphics/rhi/rhi_pool.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <Foundation/Foundation.hpp>
@@ -45,17 +46,38 @@ namespace graphics::mtl
     struct MtlShader
     {
         bool compute = false;
+        MTL::Function* vertex = nullptr;
+        MTL::Function* fragment = nullptr;
+        MTL::Function* kernel = nullptr;
+        std::vector<rhi::ShaderBinding> bindings;
+        u32 localSize[3] = {1, 1, 1};
     };
 
     struct MtlPipeline
     {
         MTL::RenderPipelineState* state = nullptr;
+        MTL::DepthStencilState* depth = nullptr;
+        MTL::CullMode cull = MTL::CullModeNone;
+        MTL::TriangleFillMode fill = MTL::TriangleFillModeFill;
+        bool depthBias = false;
+        float biasConstant = 0.0f, biasSlope = 0.0f;
+        bool vertexBuffer = false;
+        bool defaultAttributes = false;
+        std::vector<rhi::ShaderBinding> bindings;
     };
 
     struct MtlComputePipeline
     {
         MTL::ComputePipelineState* state = nullptr;
+        std::vector<rhi::ShaderBinding> bindings;
+        u32 localSize[3] = {1, 1, 1};
     };
+
+    constexpr u32 max_buffer_slots = 31;
+    constexpr u32 max_texture_slots = 128;
+    constexpr u32 max_sampler_slots = 16;
+    constexpr u32 default_attribute_slot = 29;
+    constexpr u32 vertex_buffer_slot = 30;
 
     MTL::PixelFormat native_format(PixelFormat f, bool depth24Stencil8);
     u32 native_pixel_size(PixelFormat f);
@@ -77,7 +99,8 @@ namespace graphics::mtl
 
         void bind_uniform_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size) override;
         void bind_storage_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size) override;
-        void bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler) override;
+        void bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler, u32 samplerSlot) override;
+        void bind_sampler(u32 slot, rhi::SamplerId sampler) override;
         void bind_storage_image(u32 slot, rhi::TextureId texture, Access access) override;
 
         void set_vertex_buffer(rhi::BufferId buffer, std::uint64_t offset) override;
@@ -121,14 +144,37 @@ namespace graphics::mtl
         u32 pass_height() const { return passHeight; }
 
     private:
+        struct BufferSlot
+        {
+            MTL::Buffer* buffer = nullptr;
+            std::uint64_t offset = 0;
+        };
+
+        void reset_bindings();
+        void apply_render_bindings();
+        void apply_compute_bindings();
+        MTL::Buffer* slot_buffer(u32 slot, std::uint64_t& offset) const;
+        MTL::Texture* slot_texture(const rhi::ShaderBinding& b) const;
+        MTL::SamplerState* slot_sampler(u32 slot) const;
+
         MtlDevice& dev;
+        const MtlPipeline* pipeline = nullptr;
+        const MtlComputePipeline* computePipeline = nullptr;
+        std::array<BufferSlot, max_buffer_slots> bufferSlots{};
+        std::array<MTL::Texture*, max_texture_slots> textureSlots{};
+        std::array<MTL::SamplerState*, max_sampler_slots> samplerSlots{};
+        MTL::Buffer* vertexBuffer = nullptr;
+        std::uint64_t vertexOffset = 0;
+        MTL::Buffer* indexBuffer = nullptr;
+        MTL::IndexType indexType = MTL::IndexTypeUInt32;
+        u32 indexSize = 4;
+        bool renderStateDirty = true;
+        bool computeStateDirty = true;
         MTL::CommandBuffer* commandBuffer = nullptr;
         MTL::RenderCommandEncoder* render = nullptr;
         MTL::ComputeCommandEncoder* compute = nullptr;
         MTL::BlitCommandEncoder* blit = nullptr;
         bool inComputePass = false;
-        bool pipelineBound = false;
-        bool computeBound = false;
         u32 passWidth = 0, passHeight = 0;
     };
 
@@ -165,15 +211,11 @@ namespace graphics::mtl
 
         rhi::TransientAlloc allocate_transient(std::uint64_t bytes, rhi::BufferUsage usage) override;
 
-        u32 create_timestamp() override { return 0; }
+        u32 create_timestamp() override;
+        void destroy_timestamp(u32 query) override;
+        bool timestamp_value(u32 query, std::uint64_t& nanoseconds) override;
 
-        void destroy_timestamp(u32) override {}
-
-        bool timestamp_value(u32, std::uint64_t& nanoseconds) override
-        {
-            nanoseconds = 0;
-            return false;
-        }
+        MTL::CounterSampleBuffer* timestamp_buffer() const { return timestampBuffer; }
 
         rhi::CommandBuffer& commands() override { return cmd; }
 
@@ -198,6 +240,19 @@ namespace graphics::mtl
         MtlTexture& texture(rhi::TextureId id) { return textures.at(id); }
 
         MtlSampler* sampler(rhi::SamplerId id) { return samplers.get(id); }
+
+        MtlPipeline* pipeline(rhi::PipelineId id) { return pipelines.get(id); }
+
+        MtlComputePipeline* compute_pipeline(rhi::ComputePipelineId id) { return computePipelines.get(id); }
+
+        MTL::Buffer* empty_buffer() const { return emptyBuffer; }
+
+        MTL::Texture* empty_texture(rhi::TextureType type) const
+        {
+            return type == rhi::TextureType::Cube ? emptyCube : emptyTexture;
+        }
+
+        MTL::SamplerState* empty_sampler() const { return linearSampler; }
 
         MTL::RenderPipelineState* blit_pipeline(MTL::PixelFormat format);
 
@@ -232,6 +287,10 @@ namespace graphics::mtl
         void flush_ring();
         void begin_frame();
         void commit_and_wait();
+        void create_empty_resources();
+        void create_timestamp_buffer();
+        void calibrate_timestamps();
+        MTL::DepthStencilState* depth_state(const rhi::DepthState& d);
 
         MTL::Device* device = nullptr;
         MTL::CommandQueue* queue = nullptr;
@@ -244,6 +303,14 @@ namespace graphics::mtl
         std::vector<std::pair<MTL::PixelFormat, MTL::RenderPipelineState*>> blitPipelines;
         MTL::SamplerState* linearSampler = nullptr;
         MTL::SamplerState* nearestSampler = nullptr;
+        MTL::Buffer* emptyBuffer = nullptr;
+        MTL::Texture* emptyTexture = nullptr;
+        MTL::Texture* emptyCube = nullptr;
+        std::vector<std::pair<rhi::DepthState, MTL::DepthStencilState*>> depthStates;
+        MTL::CounterSampleBuffer* timestampBuffer = nullptr;
+        std::vector<u32> freeTimestamps;
+        MTL::Timestamp calibrationCpu = 0, calibrationGpu = 0;
+        double gpuTickNs = 1.0;
 
         rhi::DeviceCaps deviceCaps;
         MtlCommandBuffer cmd;

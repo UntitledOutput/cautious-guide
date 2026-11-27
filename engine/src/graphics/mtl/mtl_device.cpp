@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -55,6 +57,12 @@ namespace graphics::mtl
         {
             using Fn = void (*)(void*, SEL, NS::UInteger);
             reinterpret_cast<Fn>(objc_msgSend)(object, sel_registerName(selector), value);
+        }
+
+        const void* data_bytes(NS::Data* data)
+        {
+            using Fn = const void* (*)(void*, SEL);
+            return reinterpret_cast<Fn>(objc_msgSend)(data, sel_registerName("bytes"));
         }
 
         bool responds(void* object, const char* selector)
@@ -185,6 +193,9 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         nearestSampler = device->newSamplerState(sd);
         sd->release();
 
+        create_empty_resources();
+        create_timestamp_buffer();
+
         if (!desc.headless)
             create_swapchain(desc);
 
@@ -214,12 +225,38 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                 if (t.texture && !t.swapchain)
                     t.texture->release();
             });
+        shaders.each(
+            [](MtlShader& s)
+            {
+                for (MTL::Function* f : {s.vertex, s.fragment, s.kernel})
+                    if (f)
+                        f->release();
+            });
         samplers.each(
             [](MtlSampler& s)
             {
                 if (s.state)
                     s.state->release();
             });
+        pipelines.each(
+            [](MtlPipeline& p)
+            {
+                if (p.state)
+                    p.state->release();
+            });
+        computePipelines.each(
+            [](MtlComputePipeline& p)
+            {
+                if (p.state)
+                    p.state->release();
+            });
+        for (auto& [d, state] : depthStates)
+            state->release();
+        if (timestampBuffer)
+            timestampBuffer->release();
+        for (MTL::Resource* r : std::initializer_list<MTL::Resource*>{emptyBuffer, emptyTexture, emptyCube})
+            if (r)
+                r->release();
         for (auto& [format, p] : blitPipelines)
             p->release();
         if (linearSampler)
@@ -287,9 +324,13 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         std::printf("[metal]   max buffer: %llu MB, recommended working set: %llu MB\n",
                     static_cast<unsigned long long>(device->maxBufferLength() >> 20),
                     static_cast<unsigned long long>(device->recommendedMaxWorkingSetSize() >> 20));
-        std::printf("[metal]   depth24 stencil8: %s, BC textures: %s, counters at stage boundary: %s\n",
-                    depth24Stencil8 ? "yes" : "no", device->supportsBCTextureCompression() ? "yes" : "no",
-                    device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) ? "yes" : "no");
+        std::printf("[metal]   depth24 stencil8: %s, BC textures: %s\n", depth24Stencil8 ? "yes" : "no",
+                    device->supportsBCTextureCompression() ? "yes" : "no");
+        std::printf("[metal]   timestamp counters at stage/draw/dispatch/blit boundary: %s/%s/%s/%s\n",
+                    device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) ? "yes" : "no",
+                    device->supportsCounterSampling(MTL::CounterSamplingPointAtDrawBoundary) ? "yes" : "no",
+                    device->supportsCounterSampling(MTL::CounterSamplingPointAtDispatchBoundary) ? "yes" : "no",
+                    device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary) ? "yes" : "no");
         std::printf("[metal]   read_write formats: %s\n",
                     readWriteTier2 ? "R32Float R32Uint R32Sint RGBA32Float RGBA32Uint RGBA32Sint RGBA16Float "
                                      "RGBA16Uint RGBA16Sint RGBA8Unorm RGBA8Uint RGBA8Sint R16Float R16Uint R16Sint "
@@ -577,18 +618,406 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
 
     rhi::ShaderId MtlDevice::create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection)
     {
-        reflection = {};
-        if (desc.kind != rhi::ShaderCodeKind::Msl && !warnedShaders)
+        if (desc.kind != rhi::ShaderCodeKind::Msl)
         {
-            std::fprintf(stderr, "[metal] shaders need the SPIR-V pipeline (phase 2); scene drawing is skipped\n");
+            reflection = {};
+            if (!warnedShaders)
+                std::fprintf(stderr, "[metal] the Metal backend only takes MSL from the shader pipeline\n");
             warnedShaders = true;
+            return {};
         }
-        return {};
+
+        MtlShader shader;
+        const auto release = [&]
+        {
+            for (MTL::Function* f : {shader.vertex, shader.fragment, shader.kernel})
+                if (f)
+                    f->release();
+        };
+        for (const rhi::ShaderStageCode& stage : desc.stages)
+        {
+            NS::Error* error = nullptr;
+            MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
+            MTL::Library* library =
+                device->newLibrary(NS::String::string(stage.code.c_str(), NS::UTF8StringEncoding), options, &error);
+            options->release();
+            if (!library)
+            {
+                release();
+                throw std::runtime_error(
+                    std::format("[metal] {} {} stage failed to compile:\n{}", desc.label ? desc.label : "shader",
+                                stage.stage == rhi::ShaderStage::Vertex     ? "vertex"
+                                : stage.stage == rhi::ShaderStage::Fragment ? "fragment"
+                                                                            : "compute",
+                                error ? ns_string(error->localizedDescription()) : std::string("unknown error")));
+            }
+            MTL::Function* fn = library->newFunction(NS::String::string(stage.entry.c_str(), NS::UTF8StringEncoding));
+            library->release();
+            if (!fn)
+            {
+                release();
+                throw std::runtime_error("[metal] entry point " + stage.entry + " not found");
+            }
+            if (stage.stage == rhi::ShaderStage::Vertex)
+                shader.vertex = fn;
+            else if (stage.stage == rhi::ShaderStage::Fragment)
+                shader.fragment = fn;
+            else
+            {
+                shader.kernel = fn;
+                shader.compute = true;
+            }
+        }
+        shader.bindings = reflection.bindings;
+        for (int i = 0; i < 3; ++i)
+            shader.localSize[i] = std::max<u32>(reflection.localSize[i], 1);
+        return shaders.add(std::move(shader));
     }
 
-    void MtlDevice::destroy(rhi::ShaderId) {}
+    void MtlDevice::destroy(rhi::ShaderId id)
+    {
+        MtlShader s;
+        if (!shaders.remove(id, s))
+            return;
+        for (MTL::Function* f : {s.vertex, s.fragment, s.kernel})
+            if (f)
+                f->release();
+    }
 
-    rhi::PipelineId MtlDevice::create_pipeline(const rhi::GraphicsPipelineDesc&) { return {}; }
+    namespace
+    {
+        MTL::BlendFactor blend_factor(BlendFactor f)
+        {
+            switch (f)
+            {
+                case BlendFactor::Zero:
+                    return MTL::BlendFactorZero;
+                case BlendFactor::One:
+                    return MTL::BlendFactorOne;
+                case BlendFactor::DstColor:
+                    return MTL::BlendFactorDestinationColor;
+                case BlendFactor::InvDstColor:
+                    return MTL::BlendFactorOneMinusDestinationColor;
+                case BlendFactor::SrcAlpha:
+                    return MTL::BlendFactorSourceAlpha;
+                case BlendFactor::InvSrcAlpha:
+                    return MTL::BlendFactorOneMinusSourceAlpha;
+                case BlendFactor::DstAlpha:
+                    return MTL::BlendFactorDestinationAlpha;
+                case BlendFactor::InvDstAlpha:
+                    return MTL::BlendFactorOneMinusDestinationAlpha;
+                case BlendFactor::SrcColor:
+                    return MTL::BlendFactorSourceColor;
+                case BlendFactor::InvSrcColor:
+                    return MTL::BlendFactorOneMinusSourceColor;
+            }
+            return MTL::BlendFactorOne;
+        }
+
+        MTL::BlendOperation blend_op(BlendOp o)
+        {
+            switch (o)
+            {
+                case BlendOp::Add:
+                    return MTL::BlendOperationAdd;
+                case BlendOp::Subtract:
+                    return MTL::BlendOperationSubtract;
+                case BlendOp::ReverseSubtract:
+                    return MTL::BlendOperationReverseSubtract;
+                case BlendOp::Min:
+                    return MTL::BlendOperationMin;
+                case BlendOp::Max:
+                    return MTL::BlendOperationMax;
+            }
+            return MTL::BlendOperationAdd;
+        }
+
+        MTL::CompareFunction compare_function(rhi::CompareOp c)
+        {
+            switch (c)
+            {
+                case rhi::CompareOp::Never:
+                    return MTL::CompareFunctionNever;
+                case rhi::CompareOp::Less:
+                    return MTL::CompareFunctionLess;
+                case rhi::CompareOp::LessEqual:
+                    return MTL::CompareFunctionLessEqual;
+                case rhi::CompareOp::Equal:
+                    return MTL::CompareFunctionEqual;
+                case rhi::CompareOp::Greater:
+                    return MTL::CompareFunctionGreater;
+                case rhi::CompareOp::Always:
+                    return MTL::CompareFunctionAlways;
+            }
+            return MTL::CompareFunctionLess;
+        }
+
+        MTL::VertexFormat vertex_format(rhi::VertexAttribFormat f)
+        {
+            switch (f)
+            {
+                case rhi::VertexAttribFormat::Float2:
+                    return MTL::VertexFormatFloat2;
+                case rhi::VertexAttribFormat::Float3:
+                    return MTL::VertexFormatFloat3;
+                case rhi::VertexAttribFormat::Float4:
+                    return MTL::VertexFormatFloat4;
+                case rhi::VertexAttribFormat::UShort4:
+                    return MTL::VertexFormatUShort4;
+            }
+            return MTL::VertexFormatFloat4;
+        }
+
+        bool integer_type(MTL::DataType t)
+        {
+            switch (t)
+            {
+                case MTL::DataTypeInt:
+                case MTL::DataTypeInt2:
+                case MTL::DataTypeInt3:
+                case MTL::DataTypeInt4:
+                case MTL::DataTypeUInt:
+                case MTL::DataTypeUInt2:
+                case MTL::DataTypeUInt3:
+                case MTL::DataTypeUInt4:
+                case MTL::DataTypeShort:
+                case MTL::DataTypeShort2:
+                case MTL::DataTypeShort3:
+                case MTL::DataTypeShort4:
+                case MTL::DataTypeUShort:
+                case MTL::DataTypeUShort2:
+                case MTL::DataTypeUShort3:
+                case MTL::DataTypeUShort4:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        constexpr std::uint64_t empty_buffer_bytes = 64u << 10;
+        constexpr NS::UInteger default_integer_offset = 16;
+    }
+
+    void MtlDevice::create_empty_resources()
+    {
+        std::vector<byte> zero(empty_buffer_bytes, 0);
+        const float one[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        std::memcpy(zero.data(), one, sizeof(one));
+        emptyBuffer = device->newBuffer(zero.data(), NS::UInteger(zero.size()), MTL::ResourceStorageModeShared);
+        emptyBuffer->setLabel(NS::String::string("empty buffer", NS::UTF8StringEncoding));
+
+        const u32 pixel = 0;
+        MTL::TextureDescriptor* d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA8Unorm, 1, 1, false);
+        d->setUsage(MTL::TextureUsageShaderRead);
+        d->setStorageMode(MTL::StorageModeManaged);
+        emptyTexture = device->newTexture(d);
+        emptyTexture->replaceRegion(MTL::Region(0, 0, 1, 1), 0, &pixel, 4);
+        MTL::TextureDescriptor* c = MTL::TextureDescriptor::textureCubeDescriptor(MTL::PixelFormatRGBA8Unorm, 1, false);
+        c->setUsage(MTL::TextureUsageShaderRead);
+        c->setStorageMode(MTL::StorageModeManaged);
+        emptyCube = device->newTexture(c);
+        for (NS::UInteger f = 0; f < 6; ++f)
+            emptyCube->replaceRegion(MTL::Region(0, 0, 1, 1), 0, f, &pixel, 4, 4);
+    }
+
+    namespace
+    {
+        constexpr u32 timestamp_capacity = 4096;
+    }
+
+    void MtlDevice::create_timestamp_buffer()
+    {
+        if (!device->supportsCounterSampling(MTL::CounterSamplingPointAtDrawBoundary) ||
+            !device->supportsCounterSampling(MTL::CounterSamplingPointAtDispatchBoundary) ||
+            !device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary))
+            return;
+        MTL::CounterSet* timestamps = nullptr;
+        const NS::Array* sets = device->counterSets();
+        for (NS::UInteger i = 0; sets && i < sets->count(); ++i)
+        {
+            auto* set = sets->object<MTL::CounterSet>(i);
+            if (ns_string(set->name()) == ns_string(MTL::CommonCounterSetTimestamp))
+                timestamps = set;
+        }
+        if (!timestamps)
+            return;
+        MTL::CounterSampleBufferDescriptor* d = MTL::CounterSampleBufferDescriptor::alloc()->init();
+        d->setCounterSet(timestamps);
+        d->setStorageMode(MTL::StorageModeShared);
+        d->setSampleCount(timestamp_capacity);
+        d->setLabel(NS::String::string("timestamps", NS::UTF8StringEncoding));
+        NS::Error* error = nullptr;
+        timestampBuffer = device->newCounterSampleBuffer(d, &error);
+        d->release();
+        if (!timestampBuffer)
+        {
+            std::fprintf(stderr, "[metal] timestamp counters unavailable: %s\n",
+                         error ? ns_string(error->localizedDescription()).c_str() : "unknown error");
+            return;
+        }
+        for (u32 q = timestamp_capacity - 1; q >= 1; --q)
+            freeTimestamps.push_back(q);
+        device->sampleTimestamps(&calibrationCpu, &calibrationGpu);
+        deviceCaps.timestamps = true;
+    }
+
+    void MtlDevice::calibrate_timestamps()
+    {
+        MTL::Timestamp cpu = 0, gpu = 0;
+        device->sampleTimestamps(&cpu, &gpu);
+        if (cpu - calibrationCpu < 200'000'000 || gpu <= calibrationGpu)
+            return;
+        gpuTickNs = double(cpu - calibrationCpu) / double(gpu - calibrationGpu);
+        calibrationCpu = cpu;
+        calibrationGpu = gpu;
+    }
+
+    u32 MtlDevice::create_timestamp()
+    {
+        if (freeTimestamps.empty())
+            return 0;
+        const u32 q = freeTimestamps.back();
+        freeTimestamps.pop_back();
+        return q;
+    }
+
+    void MtlDevice::destroy_timestamp(u32 query)
+    {
+        if (timestampBuffer && query > 0 && query < timestamp_capacity)
+            freeTimestamps.push_back(query);
+    }
+
+    bool MtlDevice::timestamp_value(u32 query, std::uint64_t& nanoseconds)
+    {
+        nanoseconds = 0;
+        if (!timestampBuffer || query == 0 || query >= timestamp_capacity)
+            return false;
+        NS::Data* data = timestampBuffer->resolveCounterRange(NS::Range::Make(query, 1));
+        if (!data || data->length() < sizeof(MTL::CounterResultTimestamp))
+            return false;
+        const auto* r = static_cast<const MTL::CounterResultTimestamp*>(data_bytes(data));
+        if (r->timestamp == MTL::CounterErrorValue)
+            return false;
+        calibrate_timestamps();
+        nanoseconds = std::uint64_t(double(r->timestamp) * gpuTickNs);
+        return true;
+    }
+
+    MTL::DepthStencilState* MtlDevice::depth_state(const rhi::DepthState& d)
+    {
+        for (const auto& [key, state] : depthStates)
+            if (key == d)
+                return state;
+        MTL::DepthStencilDescriptor* desc = MTL::DepthStencilDescriptor::alloc()->init();
+        desc->setDepthCompareFunction(d.test ? compare_function(d.compare) : MTL::CompareFunctionAlways);
+        desc->setDepthWriteEnabled(d.write);
+        MTL::DepthStencilState* state = device->newDepthStencilState(desc);
+        desc->release();
+        depthStates.emplace_back(d, state);
+        return state;
+    }
+
+    rhi::PipelineId MtlDevice::create_pipeline(const rhi::GraphicsPipelineDesc& desc)
+    {
+        const MtlShader* shader = shaders.get(desc.shader);
+        if (!shader || shader->compute || !shader->vertex)
+            return {};
+
+        MTL::RenderPipelineDescriptor* d = MTL::RenderPipelineDescriptor::alloc()->init();
+        if (desc.label)
+            d->setLabel(NS::String::string(desc.label, NS::UTF8StringEncoding));
+        d->setVertexFunction(shader->vertex);
+        d->setFragmentFunction(shader->fragment);
+
+        for (u32 i = 0; i < desc.colorCount; ++i)
+        {
+            auto* a = d->colorAttachments()->object(i);
+            a->setPixelFormat(native_format(desc.colorFormats[i], depth24Stencil8));
+            a->setBlendingEnabled(desc.blend.enabled);
+            if (desc.blend.enabled)
+            {
+                const MTL::BlendFactor src = blend_factor(desc.blend.src), dst = blend_factor(desc.blend.dst);
+                a->setSourceRGBBlendFactor(src);
+                a->setSourceAlphaBlendFactor(src);
+                a->setDestinationRGBBlendFactor(dst);
+                a->setDestinationAlphaBlendFactor(dst);
+                a->setRgbBlendOperation(blend_op(desc.blend.op));
+                a->setAlphaBlendOperation(blend_op(desc.blend.op));
+            }
+        }
+        if (desc.depthFormat != PixelFormat::None)
+        {
+            const MTL::PixelFormat depth = native_format(desc.depthFormat, depth24Stencil8);
+            d->setDepthAttachmentPixelFormat(depth);
+            if (has_stencil(desc.depthFormat))
+                d->setStencilAttachmentPixelFormat(depth);
+        }
+
+        MtlPipeline p;
+        MTL::VertexDescriptor* v = MTL::VertexDescriptor::alloc()->init();
+        const NS::Array* inputs = shader->vertex->vertexAttributes();
+        for (NS::UInteger i = 0; inputs && i < inputs->count(); ++i)
+        {
+            const auto* input = inputs->object<MTL::VertexAttribute>(i);
+            if (!input->active())
+                continue;
+            const NS::UInteger location = input->attributeIndex();
+            auto* attr = v->attributes()->object(location);
+            const auto it = std::find_if(desc.vertex.attributes.begin(), desc.vertex.attributes.end(),
+                                         [&](const rhi::VertexAttribute& a) { return a.location == location; });
+            if (it != desc.vertex.attributes.end() && desc.vertex.stride > 0)
+            {
+                attr->setFormat(vertex_format(it->format));
+                attr->setOffset(it->offset);
+                attr->setBufferIndex(vertex_buffer_slot);
+                p.vertexBuffer = true;
+            }
+            else
+            {
+                const bool integer = integer_type(input->attributeType());
+                attr->setFormat(integer ? MTL::VertexFormatUInt4 : MTL::VertexFormatFloat4);
+                attr->setOffset(integer ? default_integer_offset : 0);
+                attr->setBufferIndex(default_attribute_slot);
+                p.defaultAttributes = true;
+            }
+        }
+        if (p.vertexBuffer)
+        {
+            auto* layout = v->layouts()->object(vertex_buffer_slot);
+            layout->setStride(desc.vertex.stride);
+            layout->setStepFunction(MTL::VertexStepFunctionPerVertex);
+        }
+        if (p.defaultAttributes)
+        {
+            auto* layout = v->layouts()->object(default_attribute_slot);
+            layout->setStride(32);
+            layout->setStepFunction(MTL::VertexStepFunctionConstant);
+            layout->setStepRate(0);
+        }
+        d->setVertexDescriptor(v);
+        v->release();
+
+        NS::Error* error = nullptr;
+        p.state = device->newRenderPipelineState(d, &error);
+        d->release();
+        if (!p.state)
+        {
+            std::fprintf(stderr, "[metal] pipeline %s failed: %s\n", desc.label ? desc.label : "",
+                         error ? ns_string(error->localizedDescription()).c_str() : "unknown error");
+            return {};
+        }
+
+        p.depth = depth_state(desc.depthFormat != PixelFormat::None ? desc.depth : rhi::DepthState{false, false});
+        p.cull = desc.raster.cull == rhi::CullMode::Back    ? MTL::CullModeBack
+                 : desc.raster.cull == rhi::CullMode::Front ? MTL::CullModeFront
+                                                            : MTL::CullModeNone;
+        p.fill = desc.raster.wireframe ? MTL::TriangleFillModeLines : MTL::TriangleFillModeFill;
+        p.depthBias = desc.raster.depthBias;
+        p.biasConstant = desc.raster.depthBiasConstant;
+        p.biasSlope = desc.raster.depthBiasSlope;
+        p.bindings = shader->bindings;
+        return pipelines.add(std::move(p));
+    }
 
     void MtlDevice::destroy(rhi::PipelineId id)
     {
@@ -597,7 +1026,29 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             p.state->release();
     }
 
-    rhi::ComputePipelineId MtlDevice::create_pipeline(const rhi::ComputePipelineDesc&) { return {}; }
+    rhi::ComputePipelineId MtlDevice::create_pipeline(const rhi::ComputePipelineDesc& desc)
+    {
+        const MtlShader* shader = shaders.get(desc.shader);
+        if (!shader || !shader->kernel)
+            return {};
+        NS::Error* error = nullptr;
+        MtlComputePipeline p;
+        p.state = device->newComputePipelineState(shader->kernel, &error);
+        if (!p.state)
+            throw std::runtime_error(std::format("[metal] compute pipeline {} failed: {}", desc.label ? desc.label : "",
+                                                 error ? ns_string(error->localizedDescription()) : "unknown error"));
+        const u32 threads = shader->localSize[0] * shader->localSize[1] * shader->localSize[2];
+        if (threads > p.state->maxTotalThreadsPerThreadgroup())
+        {
+            const NS::UInteger limit = p.state->maxTotalThreadsPerThreadgroup();
+            p.state->release();
+            throw std::runtime_error(std::format("[metal] compute pipeline {} needs {} threads per group, the GPU allows {}",
+                                                 desc.label ? desc.label : "", threads, limit));
+        }
+        p.bindings = shader->bindings;
+        std::copy(std::begin(shader->localSize), std::end(shader->localSize), std::begin(p.localSize));
+        return computePipelines.add(std::move(p));
+    }
 
     void MtlDevice::destroy(rhi::ComputePipelineId id)
     {

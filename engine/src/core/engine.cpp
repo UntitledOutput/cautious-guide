@@ -1,7 +1,7 @@
 #include "core/engine.hpp"
 
 #include "core/profiler.hpp"
-
+#include "debug/debug_ui.hpp"
 #include "fx/paint.hpp"
 #include "fx/particle.hpp"
 #include "graphics/gltf_loader.hpp"
@@ -62,8 +62,9 @@ Engine::Engine(EngineConfiguration cfg)
                 });
         });
 
-    _systems.add(core::Phase::FixedUpdate, core::order::physics, "physics",
-                 [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
+    _systems.add(
+        core::Phase::FixedUpdate, core::order::physics, "physics",
+        [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
 
     regen_world();
 }
@@ -110,6 +111,7 @@ int Engine::start(GameCtrl& game)
         std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
         _window->poll_events(*_input);
+        _actions->consume_tick();
         _actions->update(*_input);
         if (_input->key_press(SDL_SCANCODE_F9))
         {
@@ -129,7 +131,6 @@ int Engine::start(GameCtrl& game)
             scene::store_previous_transforms(*_world);
             game.on_fixed_update(*this, tick_step);
             _systems.run(core::Phase::FixedUpdate, *this, float(tick_step));
-            _actions->consume_tick();
             acc -= tick_step;
         }
         profiler.count("fixed_ticks", double(ticks));
@@ -137,6 +138,8 @@ int Engine::start(GameCtrl& game)
         _physics->flush_events();
 
         stage.emplace("update");
+        _renderMgr->update_shaders(float(frame));
+        debug::draw_shader_errors(*this);
         game.on_update(*this, frame);
         _systems.run(core::Phase::Update, *this, float(frame));
         stage.emplace("render");

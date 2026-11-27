@@ -205,7 +205,9 @@ namespace graphics::gl
                               GLsizeiptr(size ? size : b.size - offset));
     }
 
-    void GlCommandBuffer::bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler)
+    void GlCommandBuffer::bind_sampler(u32, rhi::SamplerId) {}
+
+    void GlCommandBuffer::bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler, u32)
     {
         const GlTexture& t = dev.texture(texture);
         glBindTextureUnit(slot, t.name);

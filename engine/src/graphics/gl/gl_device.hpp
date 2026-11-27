@@ -104,7 +104,8 @@ namespace graphics::gl
 
         void bind_uniform_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size) override;
         void bind_storage_buffer(u32 slot, rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size) override;
-        void bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler) override;
+        void bind_texture(u32 slot, rhi::TextureId texture, rhi::SamplerId sampler, u32 samplerSlot) override;
+        void bind_sampler(u32 slot, rhi::SamplerId sampler) override;
         void bind_storage_image(u32 slot, rhi::TextureId texture, Access access) override;
 
         void set_vertex_buffer(rhi::BufferId buffer, std::uint64_t offset) override;

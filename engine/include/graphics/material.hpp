@@ -5,6 +5,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace graphics
@@ -20,13 +21,22 @@ namespace graphics
 
     constexpr u32 no_slot = UINT32_MAX;
 
+    struct TextureBinding
+    {
+        u32 texture = 0;
+        u32 slot = 0;
+        u32 samplerSlot = no_slot;
+        std::string sampler;
+    };
+
     struct ShaderLayout
     {
         std::unordered_map<std::string, ShaderParamInfo> params;
         std::unordered_map<std::string, u32> samplers;
         std::unordered_map<std::string, u32> images;
         std::unordered_map<std::string, u32> storageBlocks;
-        std::vector<u32> textureSlots;
+        std::vector<TextureBinding> textureBindings;
+        std::vector<std::pair<std::string, u32>> samplerBindings;
         u32 blockSize = 0;
         u32 localSize[3] = {1, 1, 1};
         u32 paramSlot = no_slot;
@@ -54,6 +64,7 @@ namespace graphics
         friend RenderMgr;
         rhi::ShaderId id;
         rhi::ComputePipelineId compute;
+        std::string program;
     };
 
     struct Material
