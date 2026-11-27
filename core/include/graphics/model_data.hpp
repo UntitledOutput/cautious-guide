@@ -1,12 +1,12 @@
 #pragma once
 
 #include "core/types.hpp"
-#include "graphics/material.hpp"
-#include "graphics/render_types.hpp"
+#include "graphics/render_state.hpp"
 #include "math/matrix.hpp"
 #include "math/quaternion.hpp"
 #include "math/vector.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>

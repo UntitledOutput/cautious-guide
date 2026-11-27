@@ -16,8 +16,16 @@ Window::Window(const WindowDescription& desc)
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
 
+    int minor_version = 5;
+
+    // macos only supports 4.1, so we limit it to 4.1
+#ifdef __MACOSX__
+    minor_version = 1;
+#endif
+
+
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor_version);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -43,8 +51,8 @@ Window::Window(const WindowDescription& desc)
     if (!_window || !_context)
     {
         auto error_message = SDL_GetError();
-        destroy();
         throw std::runtime_error(error_message);
+        destroy();
     }
 
     if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress))
@@ -60,7 +68,7 @@ Window::Window(const WindowDescription& desc)
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui_ImplSDL2_InitForOpenGL(_window, _context);
-    ImGui_ImplOpenGL3_Init("#version 460");
+    ImGui_ImplOpenGL3_Init(("#version 4"+ std::to_string(minor_version) + "0").c_str());
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
