@@ -6,9 +6,15 @@ layout(std140) uniform Params
     int extendRadius;
 };
 
-layout(rg8) readonly uniform image2D paintTex;
+layout(r32ui) readonly uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rg8) writeonly uniform image2D displayTex;
+
+vec4 load_paint(ivec2 p)
+{
+    uint bits = imageLoad(paintTex, p).r;
+    return vec4(float(bits & 0xFFu), float((bits >> 8) & 0xFFu), 0.0, 0.0) / 255.0;
+}
 
 void main()
 {
@@ -19,7 +25,7 @@ void main()
 
     if (imageLoad(positionTex, px).w >= 0.5)
     {
-        imageStore(displayTex, px, imageLoad(paintTex, px));
+        imageStore(displayTex, px, load_paint(px));
         return;
     }
 
@@ -37,7 +43,7 @@ void main()
             if (dist < best)
             {
                 best = dist;
-                value = imageLoad(paintTex, q);
+                value = load_paint(q);
             }
         }
     }

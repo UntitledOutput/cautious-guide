@@ -15,7 +15,7 @@ namespace ui
 {
     namespace
     {
-        constexpr u32 gl_rgba = 0x1908;
+        constexpr graphics::PixelFormat rgba = graphics::PixelFormat::RGBA8;
 
         math::vec4 to_vec4(const bflyt::Color& c)
         {
@@ -252,7 +252,7 @@ namespace ui
         for (const auto& sheet : res->font.sheets)
         {
             res->sheets.push_back(r.create_texture(
-                {res->font.sheetWidth, res->font.sheetHeight, sheet, gl_rgba, res->font.srgb, false}));
+                {res->font.sheetWidth, res->font.sheetHeight, sheet, rgba, res->font.srgb, false}));
             owned.push_back(res->sheets.back());
         }
         res->font.sheets.clear();
@@ -328,7 +328,7 @@ namespace ui
             std::cout << "ui: missing texture " << file << "\n";
             return r.white_texture();
         }
-        owned.push_back(r.create_texture({int(img.width), int(img.height), img.rgba, gl_rgba, img.srgb, false}));
+        owned.push_back(r.create_texture({int(img.width), int(img.height), img.rgba, rgba, img.srgb, false}));
         return owned.back();
     }
 

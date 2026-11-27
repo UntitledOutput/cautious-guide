@@ -13,7 +13,17 @@
     "libzip",
     {
       "name": "imgui",
-      "features": [ "opengl3-binding", "docking-experimental" ]
+      "features": [
+        "docking-experimental",
+        {
+          "name": "opengl3-binding",
+          "platform": "!osx"
+        },
+        {
+          "name": "metal-binding",
+          "platform": "osx"
+        }
+      ]
     }
   ]
 }

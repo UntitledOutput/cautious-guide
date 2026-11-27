@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.hpp"
+#include "graphics/pixel_format.hpp"
 #include "math/vector.hpp"
 
 #include <cstdint>
@@ -16,25 +17,25 @@ namespace graphics
     {
         int width;
         int height;
-        std::vector<u32> colorFormats;
-        u32 depthFormat = 0;
+        std::vector<PixelFormat> colorFormats;
+        PixelFormat depthFormat = PixelFormat::None;
         math::vec4 clearColor{};
     };
 
     class GpuRenderTarget
     {
     public:
-        explicit GpuRenderTarget(u32 _fbo);
-        ~GpuRenderTarget();
+        GpuRenderTarget() = default;
+        ~GpuRenderTarget() = default;
         GpuRenderTarget(const GpuRenderTarget&) = delete;
         GpuRenderTarget& operator=(const GpuRenderTarget&) = delete;
 
-        GpuRenderTarget(GpuRenderTarget&& o) noexcept;
-        GpuRenderTarget& operator=(GpuRenderTarget&& o) noexcept;
+        GpuRenderTarget(GpuRenderTarget&& o) noexcept = default;
+        GpuRenderTarget& operator=(GpuRenderTarget&& o) noexcept = default;
 
     private:
         friend RenderMgr;
-        u32 fbo;
+        bool alive = false;
         int width = 0, height = 0;
         std::vector<u32> colors;
         u32 depth = UINT32_MAX;

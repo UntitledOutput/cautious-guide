@@ -37,10 +37,10 @@ graphics::TextureHandle load_env_texture(Engine& engine, const std::string& name
     {
         if (t.name != name || t.mips.empty())
             continue;
-        const u32 fmt = t.format == graphics::TextureFormat::R8     ? 0x1903u
-                        : t.format == graphics::TextureFormat::RG8  ? 0x8227u
-                        : t.format == graphics::TextureFormat::RGB8 ? 0x1907u
-                                                                    : 0x1908u;
+        const graphics::PixelFormat fmt = t.format == graphics::TextureFormat::R8     ? graphics::PixelFormat::R8
+                                          : t.format == graphics::TextureFormat::RG8  ? graphics::PixelFormat::RG8
+                                          : t.format == graphics::TextureFormat::RGB8 ? graphics::PixelFormat::RGB8
+                                                                                      : graphics::PixelFormat::RGBA8;
         const graphics::TextureHandle h =
             engine.renderer().create_texture({int(t.width), int(t.height), t.mips[0], fmt, false});
         resources.textures.push_back(h);
@@ -162,14 +162,13 @@ void update_scene_fx(Engine& engine, math::vec3 focus)
 
 void update_sun_shadows(Engine& engine, math::vec3 focus)
 {
-    constexpr u32 depth32f = 0x8CAC;
     auto& r = engine.renderer();
     engine.world().view<SunShadow>().each(
         [&](ecs::Entity, SunShadow& s)
         {
             if (s.target == graphics::invalid_handle)
             {
-                s.target = r.create_render_target({s.size, s.size, {}, depth32f});
+                s.target = r.create_render_target({s.size, s.size, {}, graphics::PixelFormat::Depth32F});
                 r.set_global_texture("shadowMap", r.render_target_depth(s.target));
             }
 

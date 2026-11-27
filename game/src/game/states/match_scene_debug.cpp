@@ -39,7 +39,7 @@ void MatchScene::draw_tweak_window(SplatGame& game_, Engine& engine)
 
     const int texCount = int(engine.renderer().texture_count());
     ImGui::SliderInt("texture index", &debugImage, 0, std::max(0, texCount - 1));
-    if (const u32 tex = engine.renderer().native_texture(u32(debugImage)))
+    if (const std::uint64_t tex = engine.renderer().imgui_texture(u32(debugImage)))
         ImGui::Image(ImTextureRef(ImTextureID(tex)), ImVec2(100, 100));
 
     if (auto* fc = w.try_get<FreeCam>(camEntity))

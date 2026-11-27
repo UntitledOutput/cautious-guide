@@ -75,8 +75,11 @@ uniform sampler2D uBloom;
 uniform sampler2D uDof;
 uniform sampler2D uDepth;
 uniform sampler2D ccCurve;
-uniform vec4 uPost;
-uniform float uDofLevel;
+layout(std140) uniform Params
+{
+    vec4 uPost;
+    float uDofLevel;
+};
 uniform sampler2D uExposure;
 
 vec3 tonemap(vec3 c)

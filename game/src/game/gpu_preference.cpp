@@ -11,20 +11,20 @@
 #include <cstdlib>
 #include <string>
 
+int gpu_preference_level(std::string choice)
+{
+    std::transform(choice.begin(), choice.end(), choice.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    for (const char* high : {"dgpu", "nvidia", "amd", "discrete", "dedicated", "high", "high_performance"})
+        if (choice == high)
+            return 2;
+    for (const char* low : {"igpu", "intel", "integrated", "low", "power_saving"})
+        if (choice == low)
+            return 1;
+    return 0;
+}
+
 namespace
 {
-    int preference_of(std::string choice)
-    {
-        std::transform(choice.begin(), choice.end(), choice.begin(),
-                       [](unsigned char c) { return char(std::tolower(c)); });
-        for (const char* high : {"dgpu", "nvidia", "amd", "discrete", "dedicated", "high", "high_performance"})
-            if (choice == high)
-                return 2;
-        for (const char* low : {"igpu", "intel", "integrated", "low", "power_saving"})
-            if (choice == low)
-                return 1;
-        return 0;
-    }
 
 #ifdef _WIN32
     std::wstring with_preference(const std::wstring& current, int preference)
@@ -66,11 +66,11 @@ bool apply_gpu_preference(const std::string& choice)
     wchar_t stored[512]{};
     DWORD size = sizeof(stored) - sizeof(wchar_t);
     DWORD type = 0;
-    const bool had = RegQueryValueExW(key, exe, nullptr, &type, reinterpret_cast<BYTE*>(stored), &size) ==
-                         ERROR_SUCCESS &&
-                     type == REG_SZ;
+    const bool had =
+        RegQueryValueExW(key, exe, nullptr, &type, reinterpret_cast<BYTE*>(stored), &size) == ERROR_SUCCESS &&
+        type == REG_SZ;
     const std::wstring current = had ? std::wstring(stored) : std::wstring();
-    const std::wstring wanted = with_preference(current, preference_of(choice));
+    const std::wstring wanted = with_preference(current, gpu_preference_level(choice));
 
     bool changed = false;
     if (wanted.empty())

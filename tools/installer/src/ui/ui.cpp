@@ -2,13 +2,13 @@
 
 #include <imgui.h>
 
-#include "glad/glad.h"
-
 
 UIWindow::UIWindow(UIScreen &screen) {
     currentScreen = &screen;
 
-    window = std::make_unique<Window>(currentScreen->window_desc());
+    WindowDescription desc = currentScreen->window_desc();
+    desc.api = WindowApi::SdlRenderer;
+    window = std::make_unique<Window>(desc);
 }
 
 void UIWindow::draw() {
@@ -48,9 +48,6 @@ bool UIWindowFactory::update(input::Input &input) {
 
         if (_window->should_close())
             return false;
-        if (_window->was_resized())
-            glViewport(0, 0, _window->framebuffer_width(), _window->framebuffer_height());
-
         ui_window->draw();
 
         _window->render_ui();

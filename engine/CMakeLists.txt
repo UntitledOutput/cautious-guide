@@ -1,4 +1,23 @@
-find_package(OpenGL REQUIRED)
+if (APPLE)
+    set(gambit_rhi_gl_default OFF)
+    set(gambit_rhi_metal_default ON)
+else()
+    set(gambit_rhi_gl_default ON)
+    set(gambit_rhi_metal_default OFF)
+endif()
+option(GAMBIT_RHI_GL "Build the OpenGL 4.5 renderer backend" ${gambit_rhi_gl_default})
+option(GAMBIT_RHI_METAL "Build the Metal renderer backend" ${gambit_rhi_metal_default})
+
+if (APPLE AND GAMBIT_RHI_GL)
+    message(FATAL_ERROR "GAMBIT_RHI_GL can't be used on macOS: the renderer needs OpenGL 4.5 and macOS stops at 4.1")
+endif()
+if (NOT APPLE AND GAMBIT_RHI_METAL)
+    message(FATAL_ERROR "GAMBIT_RHI_METAL is only available on macOS")
+endif()
+if (NOT GAMBIT_RHI_GL AND NOT GAMBIT_RHI_METAL)
+    message(FATAL_ERROR "enable at least one renderer backend (GAMBIT_RHI_GL or GAMBIT_RHI_METAL)")
+endif()
+
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
 find_package(unofficial-enet CONFIG REQUIRED)
@@ -8,6 +27,8 @@ file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp
 )
+
+list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/src/graphics/(gl|mtl)/")
 
 add_library(engine STATIC ${ENGINE_SOURCES})
 
@@ -27,9 +48,40 @@ target_link_libraries(engine
         engine_platform
         formats
     PRIVATE
-        OpenGL::GL
         unofficial::enet::enet
 )
+
+if (GAMBIT_RHI_GL)
+    find_package(OpenGL REQUIRED)
+    file(GLOB GAMBIT_GL_SOURCES CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/gl/*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/gl/*.hpp
+    )
+    target_sources(engine PRIVATE ${GAMBIT_GL_SOURCES})
+    target_link_libraries(engine PRIVATE glad OpenGL::GL)
+    target_compile_definitions(engine PRIVATE GAMBIT_RHI_GL=1)
+    list(APPEND ENGINE_SOURCES ${GAMBIT_GL_SOURCES})
+endif()
+
+if (GAMBIT_RHI_METAL)
+    include(${PROJECT_SOURCE_DIR}/cmake/metal_cpp.cmake)
+    file(GLOB GAMBIT_METAL_SOURCES CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/mtl/*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/mtl/*.hpp
+    )
+    file(GLOB GAMBIT_METAL_OBJCXX_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics/mtl/*.mm)
+    set_source_files_properties(${GAMBIT_METAL_OBJCXX_SOURCES} PROPERTIES
+        LANGUAGE CXX
+        COMPILE_OPTIONS "-xobjective-c++"
+    )
+    target_sources(engine PRIVATE ${GAMBIT_METAL_SOURCES} ${GAMBIT_METAL_OBJCXX_SOURCES})
+    target_link_libraries(engine PRIVATE metal_cpp)
+    target_compile_definitions(engine PRIVATE GAMBIT_RHI_METAL=1)
+    set_source_files_properties(${GAMBIT_METAL_SOURCES} ${GAMBIT_METAL_OBJCXX_SOURCES} PROPERTIES
+        SKIP_PRECOMPILE_HEADERS ON
+    )
+    list(APPEND ENGINE_SOURCES ${GAMBIT_METAL_SOURCES} ${GAMBIT_METAL_OBJCXX_SOURCES})
+endif()
 
 if (WIN32)
     target_link_libraries(engine PUBLIC ws2_32)

@@ -283,10 +283,10 @@ namespace
         if (light.ccHasCurves)
         {
             const std::vector<byte> lut = light.cc_lut();
-            const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, 0x1908u, false, false});
+            const graphics::TextureHandle curveTex = r.create_texture({256, 1, lut, graphics::PixelFormat::RGBA8, false, false});
             r.set_global_texture("ccCurve", curveTex);
             const std::vector<byte> lmapLut = light.lmap_lut();
-            const graphics::TextureHandle lmapTex = r.create_texture({64, 2, lmapLut, 0x1908u, false, false});
+            const graphics::TextureHandle lmapTex = r.create_texture({64, 2, lmapLut, graphics::PixelFormat::RGBA8, false, false});
             r.set_global_texture("lmapLut", lmapTex);
             res.textures.push_back(curveTex);
             res.textures.push_back(lmapTex);

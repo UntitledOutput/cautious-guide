@@ -2,8 +2,6 @@
 
 #include "scene/transform.hpp"
 
-#include <glad/glad.h>
-
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -29,14 +27,16 @@ namespace fx
         const int size = globalPaintTextureSize;
         PaintableObject p;
 
-        p.bakeTarget = renderer.create_render_target({size, size, {GL_RGBA32F, GL_RGBA16F}});
+        p.bakeTarget = renderer.create_render_target(
+            {size, size, {graphics::PixelFormat::RGBA32F, graphics::PixelFormat::RGBA16F}});
 
         p.geometry = model.collision;
 
-        const std::vector<byte> blank(size_t(size) * size * 2, 0);
-        const graphics::TextureDescriptor paintDesc{size, size, blank, GL_RG, false, false, true, true};
-        p.paintTexture = renderer.create_texture(paintDesc);
-        p.displayTexture = renderer.create_texture(paintDesc);
+        const std::vector<byte> blank(size_t(size) * size * 4, 0);
+        p.paintTexture =
+            renderer.create_texture({size, size, blank, graphics::PixelFormat::R32Uint, false, false, true, true});
+        p.displayTexture =
+            renderer.create_texture({size, size, blank, graphics::PixelFormat::RG8, false, false, true, true});
 
         for (const auto& part : model.parts)
         {
@@ -72,8 +72,8 @@ namespace fx
         const size_t texels = size_t(globalPaintTextureSize) * size_t(globalPaintTextureSize);
         std::vector<byte> paint(texels * 2);
         std::vector<float> positions(texels * 4);
-        renderer.read_texture(p.displayTexture, GL_RG, GL_UNSIGNED_BYTE, paint);
-        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 0), GL_RGBA, GL_FLOAT,
+        renderer.read_texture(p.displayTexture, paint);
+        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 0),
                               {reinterpret_cast<byte*>(positions.data()), positions.size() * sizeof(float)});
 
         for (size_t i = 0; i < texels; ++i)
@@ -119,7 +119,7 @@ namespace fx
                 }
         }
 
-        stampAtlas = renderer.create_texture({w, h, atlas, GL_RGBA, false, false, true, true});
+        stampAtlas = renderer.create_texture({w, h, atlas, graphics::PixelFormat::RGBA8, false, false, true, true});
     }
 
     int PaintMgr::stamp_index(std::string_view name) const
@@ -155,10 +155,10 @@ namespace fx
         queue_probes(world, physics);
     }
 
-    void PaintMgr::ensure_buffer(graphics::BufferHandle& buffer, size_t bytes)
+    void PaintMgr::ensure_buffer(graphics::BufferHandle& buffer, size_t bytes, graphics::BufferUsage usage)
     {
         if (buffer == graphics::invalid_handle)
-            buffer = renderer.create_buffer({std::max<size_t>(bytes, 256), graphics::BufferUsage::Storage, {}});
+            buffer = renderer.create_buffer({std::max<size_t>(bytes, 256), usage, {}});
         else if (renderer.buffer_size(buffer) < bytes)
             renderer.resize_buffer(buffer, bytes * 2);
     }
@@ -343,7 +343,7 @@ namespace fx
 
         const size_t bytes = queryStaging.size() * sizeof(math::vec2);
         ensure_buffer(slot.queryBuffer, bytes);
-        ensure_buffer(slot.resultBuffer, bytes);
+        ensure_buffer(slot.resultBuffer, bytes, graphics::BufferUsage::Storage | graphics::BufferUsage::Readback);
         renderer.update_buffer(slot.queryBuffer, 0, {reinterpret_cast<const byte*>(queryStaging.data()), bytes});
 
         for (size_t i = 0; i < queries.size();)

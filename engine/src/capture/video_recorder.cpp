@@ -1,7 +1,5 @@
 #include "capture/video_recorder.hpp"
 
-#include <glad/glad.h>
-
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -31,6 +29,11 @@ namespace graphics
             lastError = "invalid capture size";
             return false;
         }
+        if (!readback)
+        {
+            lastError = "the renderer can't capture video";
+            return false;
+        }
 
         const std::string quality =
             encoder == "libx264" ? " -preset veryfast -crf " + std::to_string(crf) : " -cq " + std::to_string(crf);
@@ -48,15 +51,9 @@ namespace graphics
             return false;
         }
 
+        readback->begin(w, h, slotCount);
         for (Slot& s : slots)
-        {
-            glGenBuffers(1, &s.pbo);
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, s.pbo);
-            glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(w) * h * 4, nullptr, GL_STREAM_READ);
-            s.fence = nullptr;
             s.used = false;
-        }
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         next = 0;
         lastError.clear();
 
@@ -65,14 +62,11 @@ namespace graphics
         return true;
     }
 
-    void VideoRecorder::collect(Slot& s)
+    void VideoRecorder::collect(int index)
     {
+        Slot& s = slots[size_t(index)];
         if (!s.used)
             return;
-
-        glClientWaitSync(static_cast<GLsync>(s.fence), GL_SYNC_FLUSH_COMMANDS_BIT, GLuint64(1000000000));
-        glDeleteSync(static_cast<GLsync>(s.fence));
-        s.fence = nullptr;
         s.used = false;
 
         std::vector<std::uint8_t> buffer;
@@ -86,11 +80,8 @@ namespace graphics
         }
         buffer.resize(size_t(w) * size_t(h) * 4);
 
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, s.pbo);
-        if (const void* data = glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY))
+        if (readback->collect(index, buffer))
         {
-            std::memcpy(buffer.data(), data, buffer.size());
-            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
             {
                 std::lock_guard lock(mutex);
                 frames.push_back(std::move(buffer));
@@ -104,16 +95,9 @@ namespace graphics
         if (!pipe)
             return;
 
-        Slot& s = slots[size_t(next)];
-        collect(s);
-
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, s.pbo);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadBuffer(GL_BACK);
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        s.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-        s.used = true;
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        collect(next);
+        readback->capture(next);
+        slots[size_t(next)].used = true;
 
         next = (next + 1) % slotCount;
     }
@@ -149,13 +133,9 @@ namespace graphics
             return;
 
         for (int i = 0; i < slotCount; ++i)
-            collect(slots[size_t((next + i) % slotCount)]);
-        for (Slot& s : slots)
-        {
-            glDeleteBuffers(1, &s.pbo);
-            s.pbo = 0;
-        }
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            collect((next + i) % slotCount);
+        if (readback)
+            readback->end();
 
         {
             std::lock_guard lock(mutex);

@@ -4,12 +4,15 @@
 
 #include <SDL.h>
 
+#include <algorithm>
+#include <cctype>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 static std::string as_dir(std::string p)
 {
@@ -73,6 +76,27 @@ static void load_config(SplatGame& game)
     }
 }
 
+static graphics::rhi::Backend parse_backend(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (name == "gl" || name == "opengl")
+        return graphics::rhi::Backend::OpenGL;
+    if (name == "metal" || name == "mtl")
+        return graphics::rhi::Backend::Metal;
+    if (name.empty() || name == "auto")
+        return graphics::rhi::Backend::Auto;
+    throw std::runtime_error("unknown renderer '" + name + "' (use auto, gl or metal)");
+}
+
+static std::string renderer_choice(int argc, char* argv[])
+{
+    constexpr std::string_view flag = "--renderer=";
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view arg = argv[i]; arg.starts_with(flag))
+            return std::string(arg.substr(flag.size()));
+    return config_value("renderer", "auto");
+}
+
 #if defined(_MSC_VER) && !defined(NDEBUG)
 extern "C" __declspec(dllimport) int __stdcall IsDebuggerPresent();
 
@@ -89,12 +113,16 @@ int main(int argc, char* argv[])
     std::signal(SIGABRT, break_on_abort);
 #endif
 
-    if (apply_gpu_preference(config_value("gpu", "dgpu")))
+    const std::string gpu = config_value("gpu", "dgpu");
+    if (apply_gpu_preference(gpu))
         return 0;
 
     try
     {
-        Engine engine({.window = {.title = "Splat1"}, .filesystem = load_fs_config()});
+        graphics::RenderConfiguration renderer;
+        renderer.backend = parse_backend(renderer_choice(argc, argv));
+        renderer.gpuPreference = gpu_preference_level(gpu);
+        Engine engine({.window = {.title = "Splat1"}, .renderer = renderer, .filesystem = load_fs_config()});
         SplatGame game;
         load_config(game);
         return engine.start(game);
