@@ -7,13 +7,17 @@ in vec4 vColor;
 uniform sampler2D uTexture0;
 uniform sampler2D uTexture1;
 uniform sampler2D uTexture2;
-uniform vec4 uBlack;
-uniform vec4 uWhite;
-uniform int uTextureCount;
-uniform ivec2 uColorCombine;
-uniform ivec2 uAlphaCombine;
-uniform int uShade;
-uniform vec2 uAlphaTest;
+layout(std140) uniform Params
+{
+    vec2 uHalfCanvas;
+    vec2 uAlphaTest;
+    vec4 uBlack;
+    vec4 uWhite;
+    ivec2 uColorCombine;
+    ivec2 uAlphaCombine;
+    int uTextureCount;
+    int uShade;
+};
 
 out vec4 FragColor;
 

@@ -9,7 +9,14 @@ namespace input
 }
 
 struct SDL_Window;
-typedef void* SDL_GLContext;
+struct SDL_Renderer;
+
+enum class WindowApi : u8
+{
+    OpenGL,
+    Metal,
+    SdlRenderer
+};
 
 struct WindowDescription
 {
@@ -19,6 +26,8 @@ struct WindowDescription
 
     bool vsync = true;
     bool resizable = true;
+
+    WindowApi api = WindowApi::OpenGL;
 };
 
 class Window
@@ -31,6 +40,7 @@ public:
     Window& operator=(const Window&) = delete;
 
     void poll_events(input::Input& in);
+    void begin_ui_frame();
     void render_ui();
     void present();
 
@@ -44,16 +54,19 @@ public:
 
     SDL_Window* get_handle() const { return _window; }
 
+    WindowApi api() const { return _api; }
+
 private:
     SDL_Window* _window = nullptr;
-    SDL_GLContext _context = nullptr;
+    SDL_Renderer* _renderer = nullptr;
+    WindowApi _api = WindowApi::OpenGL;
 
     bool _should_close = false;
-    ;
     bool _resized = false;
 
     int fb_width = 0;
     int fb_height = 0;
 
+    void update_drawable_size();
     void destroy();
 };

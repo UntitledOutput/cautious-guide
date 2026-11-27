@@ -1,5 +1,4 @@
 find_package(SDL2 CONFIG REQUIRED)
-find_package(OpenGL REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 
 file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS
@@ -18,12 +17,9 @@ target_include_directories(engine_platform
 target_link_libraries(engine_platform
     PUBLIC
         engine_core
-        glad
         imgui_sdl2
         imgui::imgui
         $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>
-    PRIVATE
-        OpenGL::GL
 )
 
 if (WIN32)

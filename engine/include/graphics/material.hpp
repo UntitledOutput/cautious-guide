@@ -1,6 +1,7 @@
 #pragma once
 #include "core/types.hpp"
 #include "graphics/render_state.hpp"
+#include "graphics/rhi/rhi_types.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -17,32 +18,42 @@ namespace graphics
         u32 type;
     };
 
+    constexpr u32 no_slot = UINT32_MAX;
+
     struct ShaderLayout
     {
         std::unordered_map<std::string, ShaderParamInfo> params;
         std::unordered_map<std::string, u32> samplers;
         std::unordered_map<std::string, u32> images;
         std::unordered_map<std::string, u32> storageBlocks;
+        std::vector<u32> textureSlots;
         u32 blockSize = 0;
         u32 localSize[3] = {1, 1, 1};
+        u32 paramSlot = no_slot;
+        u32 cameraSlot = no_slot;
+        u32 objectSlot = no_slot;
+        u32 sceneSlot = no_slot;
+        u32 jointSlot = no_slot;
+        u32 instanceSlot = no_slot;
     };
 
     class GpuShader
     {
     public:
-        explicit GpuShader(u32 handle);
-        ~GpuShader();
+        GpuShader() = default;
+        ~GpuShader() = default;
         GpuShader(const GpuShader&) = delete;
         GpuShader& operator=(const GpuShader&) = delete;
 
-        GpuShader(GpuShader&& o) noexcept;
-        GpuShader& operator=(GpuShader&& o) noexcept;
+        GpuShader(GpuShader&& o) noexcept = default;
+        GpuShader& operator=(GpuShader&& o) noexcept = default;
 
         ShaderLayout layout;
 
     private:
         friend RenderMgr;
-        u32 handle;
+        rhi::ShaderId id;
+        rhi::ComputePipelineId compute;
     };
 
     struct Material

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.hpp"
+#include "graphics/pixel_format.hpp"
 #include "graphics/render_state.hpp"
 #include "graphics/render_target.hpp"
 #include "graphics/vertex.hpp"
@@ -68,14 +69,13 @@ namespace graphics
         int width;
         int height;
         std::span<const byte> data;
-        u32 format;
+        PixelFormat format;
         bool sRGB;
 
         bool generate_mips = true;
         bool has_data = true;
 
         bool is_storage = false;
-        u32 internalFormat = 0;
     };
 
     struct DispatchSize

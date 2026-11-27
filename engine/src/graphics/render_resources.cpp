@@ -1,12 +1,11 @@
-#include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
-
-#include <glad/glad.h>
+#include "graphics/render_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <span>
 #include <stdexcept>
@@ -15,20 +14,261 @@
 #include <vector>
 
 using namespace graphics;
-using namespace graphics::gl;
+using namespace graphics::detail;
+
+rhi::VertexLayout graphics::detail::mesh_layout(VertexFormat fmt)
+{
+    rhi::VertexLayout l;
+    l.stride = sizeof(Vertex);
+    for (u8 loc = 0; loc < std::size(attribs); ++loc)
+    {
+        const AttribInfo& a = attribs[loc];
+        if ((fmt & a.flag) == a.flag)
+            l.attributes.push_back({loc, a.format, a.offset});
+    }
+    return l;
+}
+
+rhi::VertexLayout graphics::detail::ui_layout()
+{
+    rhi::VertexLayout l;
+    l.stride = sizeof(UiVertex);
+    l.attributes.push_back({0, rhi::VertexAttribFormat::Float2, u32(offsetof(UiVertex, position))});
+    for (u8 t = 0; t < ui_max_textures; ++t)
+        l.attributes.push_back(
+            {u8(1 + t), rhi::VertexAttribFormat::Float2, u32(offsetof(UiVertex, uv) + sizeof(math::vec2) * t)});
+    l.attributes.push_back({u8(1 + ui_max_textures), rhi::VertexAttribFormat::Float4, u32(offsetof(UiVertex, color))});
+    return l;
+}
+
+bool RenderMgr::PipelineKey::operator==(const PipelineKey& o) const
+{
+    return shader == o.shader && layout == o.layout && format == o.format && state.blend == o.state.blend &&
+           state.depthWrite == o.state.depthWrite && state.cullBack == o.state.cullBack &&
+           state.wireframe == o.state.wireframe && state.decal == o.state.decal && depthTest == o.depthTest &&
+           src == o.src && dst == o.dst && op == o.op && colors == o.colors && colorCount == o.colorCount &&
+           depth == o.depth;
+}
+
+size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
+{
+    size_t h = std::hash<u32>{}(k.shader);
+    const auto mix = [&](size_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+    mix(size_t(k.layout));
+    mix(size_t(k.format));
+    mix(size_t(k.state.blend) | size_t(k.state.depthWrite) << 1 | size_t(k.state.cullBack) << 2 |
+        size_t(k.state.wireframe) << 3 | size_t(k.state.decal) << 4 | size_t(k.depthTest) << 5);
+    mix(size_t(k.src) | size_t(k.dst) << 8 | size_t(k.op) << 16);
+    for (u8 i = 0; i < k.colorCount; ++i)
+        mix(size_t(k.colors[i]));
+    mix(size_t(k.colorCount) | size_t(k.depth) << 8);
+    return h;
+}
+
+RenderMgr::PipelineKey RenderMgr::key_for(ShaderHandle shader, LayoutKind layout, VertexFormat fmt,
+                                          const RenderState& state, bool depthTest) const
+{
+    PipelineKey k;
+    k.shader = shader;
+    k.layout = layout;
+    k.format = layout == LayoutKind::Mesh ? fmt : VertexFormat::None;
+    k.state.blend = state.blend;
+    k.state.depthWrite = state.depthWrite;
+    k.state.cullBack = state.cullBack;
+    k.state.wireframe = state.wireframe;
+    k.state.decal = state.decal;
+    k.depthTest = depthTest;
+    k.colors = passFormats.colors;
+    k.colorCount = passFormats.colorCount;
+    k.depth = passFormats.depth;
+    return k;
+}
+
+rhi::PipelineId RenderMgr::pipeline(const PipelineKey& key)
+{
+    if (auto it = pipelines.find(key); it != pipelines.end())
+        return it->second;
+
+    const GpuShader& s = shaders[key.shader];
+    rhi::PipelineId id;
+    if (s.id)
+    {
+        rhi::GraphicsPipelineDesc d;
+        d.shader = s.id;
+        if (key.layout == LayoutKind::Mesh)
+            d.vertex = mesh_layout(key.format);
+        else if (key.layout == LayoutKind::Ui)
+            d.vertex = ui_layout();
+        d.raster.cull = key.state.cullBack ? rhi::CullMode::Back : rhi::CullMode::None;
+        d.raster.wireframe = key.state.wireframe;
+        d.raster.depthBias = key.state.decal;
+        d.raster.depthBiasConstant = -4.0f;
+        d.raster.depthBiasSlope = -1.0f;
+        d.depth.test = key.depthTest && key.depth != PixelFormat::None;
+        d.depth.write = key.state.depthWrite && key.depth != PixelFormat::None;
+        d.depth.compare = rhi::CompareOp::Less;
+        d.blend.enabled = key.state.blend;
+        d.blend.src = key.src;
+        d.blend.dst = key.dst;
+        d.blend.op = key.op;
+        d.colorFormats = key.colors;
+        d.colorCount = key.colorCount;
+        d.depthFormat = key.depth;
+        id = device->create_pipeline(d);
+    }
+    pipelines.emplace(key, id);
+    return id;
+}
+
+void RenderMgr::destroy_pipelines(ShaderHandle h)
+{
+    for (auto it = pipelines.begin(); it != pipelines.end();)
+    {
+        if (it->first.shader != h)
+        {
+            ++it;
+            continue;
+        }
+        if (it->second)
+            device->destroy(it->second);
+        it = pipelines.erase(it);
+    }
+}
+
+rhi::SamplerId RenderMgr::sampler(const rhi::SamplerDesc& desc)
+{
+    for (const auto& [d, id] : samplers)
+        if (d == desc)
+            return id;
+    const rhi::SamplerId id = device->create_sampler(desc);
+    samplers.emplace_back(desc, id);
+    return id;
+}
+
+TextureHandle RenderMgr::make_texture(const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc)
+{
+    GpuTexture t;
+    t.id = device->create_texture(desc);
+    t.sampler = sampler(samplerDesc);
+    t.format = desc.format;
+    t.type = desc.type;
+    t.width = int(desc.width);
+    t.height = int(desc.height);
+    t.mips = desc.mipLevels;
+    return store_texture(std::move(t));
+}
+
+void RenderMgr::replace_texture(TextureHandle h, const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc)
+{
+    GpuTexture& t = textures[h];
+    if (t.id)
+        device->destroy(t.id);
+    t.id = device->create_texture(desc);
+    t.sampler = sampler(samplerDesc);
+    t.format = desc.format;
+    t.type = desc.type;
+    t.width = int(desc.width);
+    t.height = int(desc.height);
+    t.mips = desc.mipLevels;
+}
+
+void RenderMgr::bind_named_texture(const ShaderLayout& layout, std::string_view name, TextureHandle t)
+{
+    const auto it = layout.samplers.find(std::string(name));
+    if (it == layout.samplers.end())
+        return;
+    const GpuTexture& tex = textures[t];
+    device->commands().bind_texture(layout.textureSlots[it->second], tex.id, tex.sampler);
+}
+
+void RenderMgr::bind_params(const ShaderLayout& layout, std::span<const byte> params)
+{
+    if (layout.paramSlot == no_slot || params.empty())
+        return;
+    const rhi::TransientAlloc a = device->allocate_transient(params.size(), rhi::BufferUsage::Uniform);
+    std::memcpy(a.cpu, params.data(), params.size());
+    device->commands().bind_uniform_buffer(layout.paramSlot, a.buffer, a.offset, params.size());
+}
+
+ShaderLayout RenderMgr::make_layout(const rhi::ShaderReflection& reflection, bool compute) const
+{
+    ShaderLayout l;
+    const auto has_block = [&](std::string_view name)
+    {
+        return std::any_of(reflection.bindings.begin(), reflection.bindings.end(), [&](const rhi::ShaderBinding& b)
+                           { return b.kind == rhi::BindingKind::UniformBuffer && b.name == name; });
+    };
+    const std::string_view paramBlock = !compute && has_block("Material") ? "Material" : "Params";
+
+    for (const rhi::ShaderBinding& b : reflection.bindings)
+    {
+        switch (b.kind)
+        {
+            case rhi::BindingKind::UniformBuffer:
+                if (b.name == paramBlock)
+                {
+                    l.paramSlot = b.slot;
+                    l.blockSize = b.size;
+                    for (const rhi::ShaderParam& p : b.members)
+                        l.params[p.name] = {p.offset, p.size, u32(p.type)};
+                }
+                else if (b.name == "Camera")
+                    l.cameraSlot = b.slot;
+                else if (b.name == "Object")
+                    l.objectSlot = b.slot;
+                else if (b.name == "Scene")
+                    l.sceneSlot = b.slot;
+                break;
+            case rhi::BindingKind::StorageBuffer:
+                l.storageBlocks[b.name] = b.slot;
+                if (b.name == "Joints")
+                    l.jointSlot = b.slot;
+                else if (b.name == "Instances")
+                    l.instanceSlot = b.slot;
+                break;
+            case rhi::BindingKind::Texture:
+                l.samplers[b.name] = u32(l.textureSlots.size());
+                l.textureSlots.push_back(b.slot);
+                break;
+            case rhi::BindingKind::StorageImage:
+                l.images[b.name] = b.slot;
+                break;
+        }
+    }
+    for (int i = 0; i < 3; ++i)
+        l.localSize[i] = reflection.localSize[i];
+    return l;
+}
+
+rhi::ShaderDesc RenderMgr::shader_desc(const ShaderDescriptor& d) const
+{
+    rhi::ShaderDesc desc;
+    desc.kind = rhi::ShaderCodeKind::GlslSource;
+    desc.stages.push_back({rhi::ShaderStage::Vertex, d.vertexSource});
+    desc.stages.push_back({rhi::ShaderStage::Fragment, d.fragmentSource});
+    return desc;
+}
+
+rhi::ShaderDesc RenderMgr::shader_desc(const ComputeShaderDescriptor& d) const
+{
+    rhi::ShaderDesc desc;
+    desc.kind = rhi::ShaderCodeKind::GlslSource;
+    desc.stages.push_back({rhi::ShaderStage::Compute, d.computeSource});
+    return desc;
+}
 
 ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
 {
-    u32* _shaders = new u32[2];
-    _shaders[0] = make_shader(GL_VERTEX_SHADER, descriptor.vertexSource.c_str());
-    _shaders[1] = make_shader(GL_FRAGMENT_SHADER, descriptor.fragmentSource.c_str());
-
-    GpuShader shader(make_program(_shaders, 2));
-    shader.layout = reflect(shader.handle, "Material", material_binding);
+    rhi::ShaderReflection reflection;
+    GpuShader shader;
+    shader.id = device->create_shader(shader_desc(descriptor), reflection);
+    shader.layout = make_layout(reflection, false);
     if (shader.layout.blockSize > materialStride)
+    {
+        device->destroy(shader.id);
         throw std::runtime_error("material block is bigger than the material stride");
+    }
     shaders.push_back(std::move(shader));
-
     return ShaderHandle(shaders.size() - 1);
 }
 
@@ -43,9 +283,16 @@ MaterialHandle RenderMgr::create_material(const ShaderHandle& handle)
     if (index >= materialCap)
     {
         const u32 cap = materialCap ? materialCap * 2 : 256;
-        materialBuffer = materialBuffer
-                             ? grow_buffer(materialBuffer, materialCap * materialStride, cap * materialStride)
-                             : make_buffer(cap * materialStride);
+        const rhi::BufferId grown = device->create_buffer(
+            {std::uint64_t(cap) * materialStride,
+             rhi::BufferUsage::Uniform | rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc,
+             rhi::MemoryHint::GpuOnly, "materials"});
+        if (materialBuffer)
+        {
+            device->commands().copy_buffer(materialBuffer, 0, grown, 0, std::uint64_t(materialCap) * materialStride);
+            device->destroy(materialBuffer);
+        }
+        materialBuffer = grown;
         materialCap = cap;
     }
 
@@ -85,6 +332,7 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
         throw std::runtime_error("mesh has no vertices or indices");
 
     FormatPool& pool = get_pool(descriptor.format);
+    rhi::CommandBuffer& cmd = device->commands();
 
     const u32 vtxCount = u32(descriptor.vertices.size());
     const u32 idxCount = u32(descriptor.indices.size());
@@ -93,26 +341,29 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
     const bool vtxReuse = acquire_range(pool.freeVertices, vtxCount, baseVtx);
     const bool idxReuse = acquire_range(pool.freeIndices, idxCount, firstIdx);
 
+    const auto grow = [&](rhi::BufferId& buf, rhi::BufferUsage usage, std::uint64_t used, std::uint64_t bytes)
+    {
+        const rhi::BufferId grown = device->create_buffer(
+            {bytes, usage | rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc, rhi::MemoryHint::GpuOnly});
+        cmd.copy_buffer(buf, 0, grown, 0, used);
+        device->destroy(buf);
+        buf = grown;
+    };
+
     if (!vtxReuse && pool.vertexCt + vtxCount > pool.vertexCap)
     {
         const u32 cap = grow_cap(pool.vertexCap, pool.vertexCt + vtxCount);
-        pool.vbo = grow_buffer(pool.vbo, int(pool.vertexCt) * sizeof(Vertex), GLsizeiptr(cap) * sizeof(Vertex));
+        grow(pool.vbo, rhi::BufferUsage::Vertex, std::uint64_t(pool.vertexCt) * sizeof(Vertex),
+             std::uint64_t(cap) * sizeof(Vertex));
         pool.vertexCap = cap;
-
-        glBindVertexArray(pool.vao);
-        glBindVertexBuffer(0, pool.vbo, 0, sizeof(Vertex));
-        glBindVertexArray(0);
     }
 
     if (!idxReuse && pool.indexCt + idxCount > pool.indexCap)
     {
         const u32 cap = grow_cap(pool.indexCap, pool.indexCt + idxCount);
-        pool.ibo = grow_buffer(pool.ibo, GLsizeiptr(pool.indexCt) * sizeof(u32), GLsizeiptr(cap) * sizeof(u32));
+        grow(pool.ibo, rhi::BufferUsage::Index, std::uint64_t(pool.indexCt) * sizeof(u32),
+             std::uint64_t(cap) * sizeof(u32));
         pool.indexCap = cap;
-
-        glBindVertexArray(pool.vao);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pool.ibo);
-        glBindVertexArray(0);
     }
 
     if (!vtxReuse)
@@ -126,10 +377,11 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
         pool.indexCt += idxCount;
     }
 
-    upload(pool.vbo, GLintptr(baseVtx) * sizeof(Vertex), GLsizeiptr(descriptor.vertices.size_bytes()),
-           descriptor.vertices.data());
-    upload(pool.ibo, GLintptr(firstIdx) * sizeof(u32), GLsizeiptr(descriptor.indices.size_bytes()),
-           descriptor.indices.data());
+    device->update_buffer(
+        pool.vbo, std::uint64_t(baseVtx) * sizeof(Vertex),
+        {reinterpret_cast<const byte*>(descriptor.vertices.data()), descriptor.vertices.size_bytes()});
+    device->update_buffer(pool.ibo, std::uint64_t(firstIdx) * sizeof(u32),
+                          {reinterpret_cast<const byte*>(descriptor.indices.data()), descriptor.indices.size_bytes()});
 
     math::vec3 bmin = descriptor.vertices[0].position;
     math::vec3 bmax = bmin;
@@ -152,60 +404,66 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
     return MeshHandle(meshes.size() - 1);
 }
 
-TextureHandle RenderMgr::create_texture(const TextureDescriptor& descriptor)
+TextureHandle RenderMgr::create_texture(const TextureDescriptor& d)
 {
-    GLenum internal = 0;
-    GpuTexture tex(make_texture(descriptor, internal));
-    tex.format = internal;
-    return store_texture(std::move(tex));
+    const PixelFormat format = with_srgb(d.format, d.sRGB);
+    if (d.is_storage && is_srgb(format))
+        throw std::runtime_error("sRGB formats can't be used as storage images");
+
+    const bool mips = !d.is_storage && d.generate_mips;
+    rhi::TextureDesc desc;
+    desc.format = format;
+    desc.width = u32(std::max(d.width, 1));
+    desc.height = u32(std::max(d.height, 1));
+    desc.mipLevels = mips ? 1 + u32(std::floor(std::log2(float(std::max(desc.width, desc.height))))) : 1;
+    desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst | rhi::TextureUsage::TransferSrc;
+    if (d.is_storage)
+        desc.usage = desc.usage | rhi::TextureUsage::Storage;
+
+    const TextureHandle h = make_texture(desc, texture_sampler(mips));
+    if (d.has_data && !d.data.empty())
+    {
+        device->upload_texture(textures[h].id, 0, 0, d.data);
+        if (mips)
+            device->commands().generate_mipmaps(textures[h].id);
+    }
+    return h;
 }
 
 RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor& descriptor)
 {
-    if (descriptor.colorFormats.empty() && !descriptor.depthFormat)
+    if (descriptor.colorFormats.empty() && descriptor.depthFormat == PixelFormat::None)
         throw std::runtime_error("render target has no attachments");
+    if (descriptor.colorFormats.size() > rhi::max_color_attachments)
+        throw std::runtime_error("render target has too many color attachments");
 
-    u32 fbo = 0;
-    glGenFramebuffers(1, &fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-
-    GpuRenderTarget target(fbo);
+    GpuRenderTarget target;
+    target.alive = true;
     target.width = descriptor.width;
     target.height = descriptor.height;
     target.clearColor = descriptor.clearColor;
 
-    std::vector<GLenum> drawBuffers;
-    for (u32 i = 0; i < descriptor.colorFormats.size(); ++i)
+    const rhi::TextureUsage usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled |
+                                    rhi::TextureUsage::TransferSrc | rhi::TextureUsage::TransferDst;
+    for (PixelFormat f : descriptor.colorFormats)
     {
-        GpuTexture tex(make_attachment(descriptor.width, descriptor.height, descriptor.colorFormats[i]));
-        tex.format = descriptor.colorFormats[i];
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, tex.handle, 0);
-        drawBuffers.push_back(GL_COLOR_ATTACHMENT0 + i);
-
-        target.colors.push_back(store_texture(std::move(tex)));
+        rhi::TextureDesc d;
+        d.format = f;
+        d.width = u32(std::max(descriptor.width, 1));
+        d.height = u32(std::max(descriptor.height, 1));
+        d.usage = usage;
+        target.colors.push_back(make_texture(d, attachment_sampler()));
     }
 
-    if (descriptor.depthFormat)
+    if (descriptor.depthFormat != PixelFormat::None)
     {
-        GpuTexture tex(make_attachment(descriptor.width, descriptor.height, descriptor.depthFormat));
-        tex.format = descriptor.depthFormat;
-        const bool stencil =
-            descriptor.depthFormat == GL_DEPTH24_STENCIL8 || descriptor.depthFormat == GL_DEPTH32F_STENCIL8;
-        glFramebufferTexture2D(GL_FRAMEBUFFER, stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT,
-                               GL_TEXTURE_2D, tex.handle, 0);
-
-        target.depth = store_texture(std::move(tex));
+        rhi::TextureDesc d;
+        d.format = descriptor.depthFormat;
+        d.width = u32(std::max(descriptor.width, 1));
+        d.height = u32(std::max(descriptor.height, 1));
+        d.usage = usage;
+        target.depth = make_texture(d, attachment_sampler());
     }
-
-    if (drawBuffers.empty())
-        glDrawBuffer(GL_NONE);
-    else
-        glDrawBuffers(GLsizei(drawBuffers.size()), drawBuffers.data());
-
-    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE)
-        throw std::runtime_error(std::format("render target is incomplete (0x{:x})", status));
 
     if (!freeTargets.empty())
     {
@@ -218,6 +476,26 @@ RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor&
     return RenderTargetHandle(targets.size() - 1);
 }
 
+namespace
+{
+    rhi::BufferDesc buffer_desc(const BufferDescriptor& d)
+    {
+        rhi::BufferUsage usage = rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc;
+        if ((d.usage & BufferUsage::Storage) == BufferUsage::Storage)
+            usage = usage | rhi::BufferUsage::Storage;
+        if ((d.usage & BufferUsage::Vertex) == BufferUsage::Vertex)
+            usage = usage | rhi::BufferUsage::Vertex;
+        if ((d.usage & BufferUsage::Index) == BufferUsage::Index)
+            usage = usage | rhi::BufferUsage::Index;
+        if ((d.usage & BufferUsage::Indirect) == BufferUsage::Indirect)
+            usage = usage | rhi::BufferUsage::Indirect;
+        const rhi::MemoryHint memory = (d.usage & BufferUsage::Readback) == BufferUsage::Readback
+                                           ? rhi::MemoryHint::Readback
+                                           : rhi::MemoryHint::GpuOnly;
+        return {d.size, usage, memory, nullptr};
+    }
+}
+
 BufferHandle RenderMgr::create_buffer(const BufferDescriptor& d)
 {
     if (d.size == 0)
@@ -226,13 +504,9 @@ BufferHandle RenderMgr::create_buffer(const BufferDescriptor& d)
         throw std::runtime_error("buffer initial data is bigger than the buffer");
 
     GpuBuffer b;
-    b.handle = make_buffer(GLsizeiptr(d.size));
+    b.id = device->create_buffer(buffer_desc(d), d.initialData);
     b.size = d.size;
     b.usage = d.usage;
-
-    glClearBufferData(GL_COPY_WRITE_BUFFER, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, nullptr);
-    if (!d.initialData.empty())
-        upload(b.handle, 0, GLsizeiptr(d.initialData.size()), d.initialData.data());
 
     if (!freeBuffers.empty())
     {
@@ -251,7 +525,7 @@ void RenderMgr::update_buffer(BufferHandle h, size_t offset, std::span<const byt
         throw std::runtime_error("buffer doesn't exist");
     if (offset + data.size() > buffers[h].size)
         throw std::runtime_error("buffer update out of range");
-    upload(buffers[h].handle, GLintptr(offset), GLsizeiptr(data.size()), data.data());
+    device->update_buffer(buffers[h].id, offset, data);
 }
 
 void RenderMgr::resize_buffer(BufferHandle h, size_t newSize)
@@ -260,11 +534,10 @@ void RenderMgr::resize_buffer(BufferHandle h, size_t newSize)
     if (newSize == b.size)
         return;
 
-    const size_t keep = std::min(b.size, newSize);
-    b.handle = grow_buffer(b.handle, GLsizeiptr(keep), GLsizeiptr(newSize));
-    if (newSize > keep)
-        glClearBufferSubData(GL_COPY_WRITE_BUFFER, GL_R8UI, GLintptr(keep), GLsizeiptr(newSize - keep), GL_RED_INTEGER,
-                             GL_UNSIGNED_BYTE, nullptr);
+    const rhi::BufferId grown = device->create_buffer(buffer_desc({newSize, b.usage, {}}));
+    device->commands().copy_buffer(b.id, 0, grown, 0, std::min(b.size, newSize));
+    device->destroy(b.id);
+    b.id = grown;
     b.size = newSize;
 }
 
@@ -273,23 +546,22 @@ void RenderMgr::read_buffer(BufferHandle h, size_t offset, std::span<byte> out)
     const GpuBuffer& b = buffers.at(h);
     if (offset + out.size() > b.size)
         throw std::runtime_error("buffer read out of range");
-
-    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-    glBindBuffer(GL_COPY_READ_BUFFER, b.handle);
-    glGetBufferSubData(GL_COPY_READ_BUFFER, GLintptr(offset), GLsizeiptr(out.size()), out.data());
+    device->read_buffer(b.id, offset, out);
 }
 
 bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor, std::string* error)
 {
-    GpuShader fresh(0);
+    GpuShader fresh;
     try
     {
-        u32 stages[2] = {make_shader(GL_VERTEX_SHADER, descriptor.vertexSource.c_str()),
-                         make_shader(GL_FRAGMENT_SHADER, descriptor.fragmentSource.c_str())};
-        fresh = GpuShader(make_program(stages, 2));
-        fresh.layout = reflect(fresh.handle, "Material", material_binding);
+        rhi::ShaderReflection reflection;
+        fresh.id = device->create_shader(shader_desc(descriptor), reflection);
+        fresh.layout = make_layout(reflection, false);
         if (fresh.layout.blockSize > materialStride)
+        {
+            device->destroy(fresh.id);
             throw std::runtime_error("material block is bigger than the material stride");
+        }
     }
     catch (const std::exception& e)
     {
@@ -321,55 +593,43 @@ bool RenderMgr::reload_shader(ShaderHandle h, const ShaderDescriptor& descriptor
         m.dirty = true;
     }
 
+    destroy_pipelines(h);
+    if (shaders[h].id)
+        device->destroy(shaders[h].id);
     shaders[h] = std::move(fresh);
     return true;
 }
 
 TextureHandle RenderMgr::create_cubemap(int size)
 {
-    const int levels = 1 + int(std::floor(std::log2(float(size))));
-    u32 tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
-    glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA16F, size, size);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    for (GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, wrap, GL_CLAMP_TO_EDGE);
-
-    GpuTexture t(tex);
-    t.format = GL_RGBA16F;
-    t.target = GL_TEXTURE_CUBE_MAP;
-    t.size = size;
-    return store_texture(std::move(t));
+    const u32 levels = 1 + u32(std::floor(std::log2(float(std::max(size, 1)))));
+    rhi::TextureDesc d;
+    d.type = rhi::TextureType::Cube;
+    d.format = PixelFormat::RGBA16F;
+    d.width = d.height = u32(std::max(size, 1));
+    d.mipLevels = levels;
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::RenderTarget | rhi::TextureUsage::TransferDst |
+              rhi::TextureUsage::TransferSrc;
+    const TextureHandle h = make_texture(d, linear_clamp_sampler(true));
+    textures[h].size = size;
+    return h;
 }
 
 TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<byte>> faceLevels)
 {
-    const int levels = int(faceLevels.size() / 6);
-    u32 tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
-    glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA8, size, size);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    for (int level = 0; level < levels; ++level)
-    {
-        const int s = std::max(size >> level, 1);
-        for (int f = 0; f < 6; ++f)
-            glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, level, 0, 0, s, s, GL_RGBA, GL_UNSIGNED_BYTE,
-                            faceLevels[size_t(level) * 6 + f].data());
-    }
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, levels - 1);
-    for (GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, wrap, GL_CLAMP_TO_EDGE);
-
-    GpuTexture t(tex);
-    t.format = GL_RGBA8;
-    t.target = GL_TEXTURE_CUBE_MAP;
-    t.size = size;
-    return store_texture(std::move(t));
+    const u32 levels = u32(faceLevels.size() / 6);
+    rhi::TextureDesc d;
+    d.type = rhi::TextureType::Cube;
+    d.format = PixelFormat::RGBA8;
+    d.width = d.height = u32(std::max(size, 1));
+    d.mipLevels = std::max<u32>(levels, 1);
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst | rhi::TextureUsage::TransferSrc;
+    const TextureHandle h = make_texture(d, linear_clamp_sampler(true));
+    for (u32 level = 0; level < levels; ++level)
+        for (u32 f = 0; f < 6; ++f)
+            device->upload_texture(textures[h].id, f, level, faceLevels[size_t(level) * 6 + f]);
+    textures[h].size = size;
+    return h;
 }
 
 void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
@@ -408,9 +668,8 @@ void RenderMgr::destroy_texture(TextureHandle h)
     if (!texture_alive(h) || builtin_texture(h))
         return;
 
-    glDeleteTextures(1, &textures[h].handle);
-    textures[h].handle = 0;
-    textures[h].size = 0;
+    device->destroy(textures[h].id);
+    textures[h] = GpuTexture{};
     freeTextures.push_back(h);
 
     std::erase_if(globalTextures, [h](const auto& entry) { return entry.second == h; });
@@ -426,7 +685,7 @@ void RenderMgr::destroy_texture(TextureHandle h)
 
 void RenderMgr::destroy_render_target(RenderTargetHandle h)
 {
-    if (h >= targets.size() || targets[h].fbo == 0)
+    if (h >= targets.size() || !targets[h].alive)
         return;
 
     GpuRenderTarget& t = targets[h];
@@ -434,16 +693,16 @@ void RenderMgr::destroy_render_target(RenderTargetHandle h)
         destroy_texture(c);
     if (t.depth != invalid_handle)
         destroy_texture(t.depth);
-    t = GpuRenderTarget(0);
+    t = GpuRenderTarget{};
     freeTargets.push_back(h);
 }
 
 void RenderMgr::destroy_buffer(BufferHandle h)
 {
-    if (h >= buffers.size() || buffers[h].handle == 0)
+    if (h >= buffers.size() || !buffers[h].id)
         return;
 
-    glDeleteBuffers(1, &buffers[h].handle);
+    device->destroy(buffers[h].id);
     buffers[h] = GpuBuffer{};
     freeBuffers.push_back(h);
 }
@@ -510,8 +769,8 @@ void RenderMgr::release_range(std::vector<PoolRange>& ranges, u32& end, u32 firs
         return;
     }
 
-    auto it = std::lower_bound(ranges.begin(), ranges.end(), first,
-                               [](const PoolRange& r, u32 v) { return r.first < v; });
+    auto it =
+        std::lower_bound(ranges.begin(), ranges.end(), first, [](const PoolRange& r, u32 v) { return r.first < v; });
     it = ranges.insert(it, PoolRange{first, count});
 
     if (auto next = std::next(it); next != ranges.end() && it->first + it->count == next->first)
@@ -530,12 +789,9 @@ void RenderMgr::release_range(std::vector<PoolRange>& ranges, u32& end, u32 firs
     }
 }
 
-void RenderMgr::read_texture(TextureHandle h, u32 format, u32 type, std::span<byte> out)
+void RenderMgr::read_texture(TextureHandle h, std::span<byte> out)
 {
     if (!texture_alive(h))
         return;
-    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glBindTexture(textures[h].target, textures[h].handle);
-    glGetTexImage(textures[h].target, 0, format, type, out.data());
+    device->read_texture(textures[h].id, 0, 0, out);
 }

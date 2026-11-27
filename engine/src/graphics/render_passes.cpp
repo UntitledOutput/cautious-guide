@@ -1,14 +1,10 @@
 #include "core/profiler.hpp"
-#include "graphics/gl_internal.hpp"
 #include "graphics/render.hpp"
-
-#include <glad/glad.h>
 
 #include <functional>
 #include <vector>
 
 using namespace graphics;
-using namespace graphics::gl;
 
 void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                                 const std::function<void()>& submit)
@@ -17,7 +13,8 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     if (cubeCaptureTarget == invalid_handle || cubeCaptureSize != size)
     {
         destroy_render_target(cubeCaptureTarget);
-        cubeCaptureTarget = create_render_target({size, size, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F, {0, 0, 0, 1}});
+        cubeCaptureTarget =
+            create_render_target({size, size, {PixelFormat::RGBA16F}, PixelFormat::Depth32F, {0, 0, 0, 1}});
         cubeCaptureSize = size;
     }
 
@@ -42,7 +39,7 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     set_global_texture("envCube", blackCube);
     set_global_texture("envCubeInk", blackCube);
     const math::mat4 proj = math::perspective(math::radians(90.0f), 1.0f, zNear, zFar);
-    const u32 src = textures[targets[cubeCaptureTarget].colors[0]].handle;
+    const TextureHandle src = targets[cubeCaptureTarget].colors[0];
     cullOffscreen = true;
     for (int f = 0; f < 6; ++f)
     {
@@ -60,11 +57,15 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
         flush();
         --offscreenDepth;
 
-        glCopyImageSubData(src, GL_TEXTURE_2D, 0, 0, 0, 0, textures[cube].handle, GL_TEXTURE_CUBE_MAP, 0, 0, 0, f, size,
-                           size, 1);
+        rhi::TextureRegion from, to;
+        from.texture = textures[src].id;
+        from.width = u32(size);
+        from.height = u32(size);
+        to.texture = textures[cube].id;
+        to.slice = u32(f);
+        device->commands().copy_texture(from, to);
     }
     cullOffscreen = false;
-
 
     camera_ = saved;
     const auto restore = [&](const char* name, TextureHandle h)
@@ -80,8 +81,7 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     jointStaging = std::move(pendingJoints);
     dispatches = std::move(pendingDispatches);
 
-    glBindTexture(GL_TEXTURE_CUBE_MAP, textures[cube].handle);
-    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    device->commands().generate_mipmaps(textures[cube].id);
 }
 
 void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& lightView,

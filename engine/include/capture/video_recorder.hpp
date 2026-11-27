@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <deque>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -15,6 +16,16 @@ namespace graphics
     class VideoRecorder
     {
     public:
+        class Readback
+        {
+        public:
+            virtual ~Readback() = default;
+            virtual void begin(int width, int height, int slots) = 0;
+            virtual void capture(int slot) = 0;
+            virtual bool collect(int slot, std::span<std::uint8_t> out) = 0;
+            virtual void end() = 0;
+        };
+
         VideoRecorder() = default;
         ~VideoRecorder();
         VideoRecorder(const VideoRecorder&) = delete;
@@ -33,19 +44,20 @@ namespace graphics
 
         size_t queued() const;
 
+        void set_readback(Readback* r) { readback = r; }
+
     private:
         static constexpr int slotCount = 3;
 
         struct Slot
         {
-            unsigned pbo = 0;
-            void* fence = nullptr;
             bool used = false;
         };
 
-        void collect(Slot& slot);
+        void collect(int index);
         void writer_loop();
 
+        Readback* readback = nullptr;
         std::FILE* pipe = nullptr;
         int w = 0;
         int h = 0;
