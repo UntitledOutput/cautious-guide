@@ -213,8 +213,10 @@ void LobbyScene::update_lobby_input(SplatGame& game, Engine& engine)
 {
     if (const int dir = vertical_input(engine))
         select_mode(game, selected + dir);
+
     if (!confirm_pressed(engine))
         return;
+
     const ModeInfo& mode = battle_modes()[size_t(selected)];
     if (!mode_unlocked(mode, game.profile))
     {

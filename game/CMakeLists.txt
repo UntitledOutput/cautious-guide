@@ -27,6 +27,20 @@ add_custom_target(copy_runtime
 )
 add_dependencies(game copy_runtime)
 
+include(${PROJECT_SOURCE_DIR}/cmake/shaders.cmake)
+gambit_compile_shaders(game_shaders
+    MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/runtime_dir/assets/shaders/programs.json"
+    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/runtime_dir/assets/shaders"
+    OUTPUT_DIR "${GAMBIT_SHADER_OUTPUT_DIR}"
+)
+add_custom_target(copy_shaders
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${GAMBIT_SHADER_OUTPUT_DIR}"
+        "$<TARGET_FILE_DIR:game>/assets/shaders/compiled"
+)
+add_dependencies(copy_shaders game_shaders copy_runtime)
+add_dependencies(game copy_shaders)
+
 set_target_properties(game PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/runtime_dir"
 )

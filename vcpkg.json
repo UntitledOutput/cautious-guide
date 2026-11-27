@@ -11,6 +11,9 @@
     "curl",
     "picosha2",
     "libzip",
+    "glslang",
+    "spirv-cross",
+    "nlohmann-json",
     {
       "name": "imgui",
       "features": [

@@ -1,0 +1,20 @@
+{
+  "programs": {
+    "basic": { "vert": "basic.vert", "frag": "basic.frag" },
+    "shadow": { "vert": "basic.vert" },
+    "debug": { "vert": "basic.vert", "frag": "debug.frag" },
+    "paint_bake": { "vert": "paint_bake.vert", "frag": "paint_bake.frag" },
+    "paint_splat": { "comp": "paint_splat.comp" },
+    "paint_extend": { "comp": "paint_extend.comp" },
+    "paint_query": { "comp": "paint_query.comp" },
+    "particle_emit": { "comp": "particle_emit.comp" },
+    "particle_update": { "comp": "particle_update.comp" },
+    "particle": { "vert": "particle.vert", "frag": "particle.frag" },
+    "post_bright": { "vert": "post.vert", "frag": "post_bright.frag" },
+    "post_blur": { "vert": "post.vert", "frag": "post_blur.frag" },
+    "post_composite": { "vert": "post.vert", "frag": "post_composite.frag" },
+    "post_lum": { "vert": "post.vert", "frag": "post_lum.frag" },
+    "post_adapt": { "vert": "post.vert", "frag": "post_adapt.frag" },
+    "ui": { "vert": "ui.vert", "frag": "ui.frag" }
+  }
+}

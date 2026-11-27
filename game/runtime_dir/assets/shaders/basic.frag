@@ -157,25 +157,29 @@ layout(std140) uniform Scene
     vec4 envParams;
 };
 
-uniform sampler2D _a0;
-uniform sampler2D _n0;
-uniform sampler2D _s0;
-uniform sampler2D _e0;
-uniform sampler2D _b0;
-uniform sampler2D _g0;
-uniform sampler2D _g1;
-uniform sampler2D _g2;
-uniform sampler2D _g3;
-uniform sampler2D _g4;
-uniform sampler2D _stain;
-uniform sampler2D paintMap;
-uniform sampler2D colorBuffer;
-uniform samplerCube envCube;
-uniform samplerCube envCubeInk;
-uniform sampler2D shadowMap;
-uniform sampler2D cloudMap;
-uniform sampler2D ccCurve;
-uniform sampler2D lmapLut;
+uniform texture2D _a0;
+uniform texture2D _n0;
+uniform texture2D _s0;
+uniform texture2D _e0;
+uniform texture2D _b0;
+uniform texture2D _g0;
+uniform texture2D _g1;
+uniform texture2D _g2;
+uniform texture2D _g3;
+uniform texture2D _g4;
+uniform texture2D _stain;
+uniform texture2D paintMap;
+uniform texture2D colorBuffer;
+uniform textureCube envCube;
+uniform textureCube envCubeInk;
+uniform texture2D shadowMap;
+uniform texture2D cloudMap;
+uniform texture2D ccCurve;
+uniform texture2D lmapLut;
+uniform sampler sRepeat;
+uniform sampler sClamp;
+uniform sampler sCube;
+uniform sampler sShadow;
 
 const float EXPOSURE = 1.0;
 const float NORMAL_Y_SIGN = -1.0;
@@ -194,9 +198,9 @@ const float CHARA_INK_GLOW = 0.25;
 const float CHARA_INK_FRESNEL_SCALE = 0.02;
 const float CHARA_INK_FRESNEL_POWER = 0.2;
 
-vec2 sample_paint(sampler2D tex, vec2 uv)
+vec2 sample_paint(texture2D tex, vec2 uv)
 {
-    ivec2 size = textureSize(tex, 0);
+    ivec2 size = textureSize(sampler2D(tex, sRepeat), 0);
     vec2 p = uv * vec2(size) - 0.5;
     ivec2 i0 = ivec2(floor(p));
     vec2 f = fract(p);
@@ -207,7 +211,7 @@ vec2 sample_paint(sampler2D tex, vec2 uv)
     float teamCoverage[4] = float[4](0.0, 0.0, 0.0, 0.0);
     for (int i = 0; i < 4; ++i)
     {
-        vec2 t = texelFetch(tex, clamp(i0 + offsets[i], ivec2(0), size - 1), 0).rg;
+        vec2 t = texelFetch(sampler2D(tex, sRepeat), clamp(i0 + offsets[i], ivec2(0), size - 1), 0).rg;
         teamCoverage[int(t.g * 3.0 + 0.5)] += weights[i] * t.r;
     }
 
@@ -231,7 +235,7 @@ float sample_shadow(vec3 wp, float NdotL)
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
-            lit += p.z - bias > texture(shadowMap, p.xy + vec2(x, y) * shadowParams.z).r ? 0.0 : 1.0;
+            lit += p.z - bias > texture(sampler2D(shadowMap, sShadow), p.xy + vec2(x, y) * shadowParams.z).r ? 0.0 : 1.0;
     float edgeDist = min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y));
     return mix(1.0, mix(1.0, lit / 9.0, shadowParams.w), smoothstep(0.0, 0.1, edgeDist));
 }
@@ -247,7 +251,7 @@ float proj_shadow(int i, vec3 wp)
     vec2 uv = vec2(dot(projShadowUvA[i].xyz, p), dot(projShadowUvB[i].xyz, p));
     if (projShadowUvB[i].w == 0.0 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))))
         return 1.0;
-    return mix(1.0, texture(cloudMap, uv).r, projShadowUvA[i].w);
+    return mix(1.0, texture(sampler2D(cloudMap, sRepeat), uv).r, projShadowUvA[i].w);
 }
 
 float cloud_shadow(vec3 wp)
@@ -316,7 +320,7 @@ vec3 color_correct(vec3 linearColor)
     if (postParams.y != 0.0)
     {
         vec3 lc = clamp(c, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0;
-        c = vec3(texture(ccCurve, vec2(lc.r, 0.5)).r, texture(ccCurve, vec2(lc.g, 0.5)).g, texture(ccCurve, vec2(lc.b, 0.5)).b);
+        c = vec3(texture(sampler2D(ccCurve, sRepeat), vec2(lc.r, 0.5)).r, texture(sampler2D(ccCurve, sRepeat), vec2(lc.g, 0.5)).g, texture(sampler2D(ccCurve, sRepeat), vec2(lc.b, 0.5)).b);
     }
     c = pow(max(c, vec3(0.0)), vec3(1.0 / max(ccParams.z, 1e-3)));
     return pow(clamp(c, 0.0, 1.0), vec3(2.2));
@@ -368,11 +372,11 @@ vec4 sample_g(int idx, vec2 uv)
 {
     switch (idx)
     {
-        case 0: return texture(_g0, uv);
-        case 1: return texture(_g1, uv);
-        case 2: return texture(_g2, uv);
-        case 3: return texture(_g3, uv);
-        case 4: return texture(_g4, uv);
+        case 0: return texture(sampler2D(_g0, sRepeat), uv);
+        case 1: return texture(sampler2D(_g1, sRepeat), uv);
+        case 2: return texture(sampler2D(_g2, sRepeat), uv);
+        case 3: return texture(sampler2D(_g3, sRepeat), uv);
+        case 4: return texture(sampler2D(_g4, sRepeat), uv);
     }
     return vec4(1.0);
 }
@@ -395,7 +399,7 @@ float ink_height(vec2 uv)
 
 vec3 ink_normal(vec3 N, vec3 p, vec2 uv)
 {
-    vec2 texel = 0.8 / vec2(textureSize(paintMap, 0));
+    vec2 texel = 0.8 / vec2(textureSize(sampler2D(paintMap, sRepeat), 0));
     float h = ink_height(uv);
     float dhu = ink_height(uv + vec2(texel.x, 0.0)) - h;
     float dhv = ink_height(uv + vec2(0.0, texel.y)) - h;
@@ -456,7 +460,7 @@ float sun_lut(float nl, float type, bool chara)
 {
     float h = nl * 0.5 + 0.5;
     float x = type > 1.5 ? h : type > 0.5 ? h * h : clamp(nl, 0.0, 1.0);
-    return textureLod(lmapLut, vec2((x * 63.0 + 0.5) / 64.0, chara ? 0.75 : 0.25), 0.0).r;
+    return textureLod(sampler2D(lmapLut, sRepeat), vec2((x * 63.0 + 0.5) / 64.0, chara ? 0.75 : 0.25), 0.0).r;
 }
 
 vec3 irradiance(vec3 N, vec3 V, vec3 up, vec3 sky, vec3 ground, float shadow, bool chara)
@@ -494,7 +498,7 @@ void main()
     if (tex_mtx0_r0.x != 0.0 || tex_mtx0_r0.y != 0.0)
         uv0 = vec2(dot(tex_mtx0_r0.xyz, vec3(vUV, 1.0)), dot(tex_mtx0_r1.xyz, vec3(vUV, 1.0)));
 
-    vec4 albedo = texture(_a0, uv0);
+    vec4 albedo = texture(sampler2D(_a0, sRepeat), uv0);
     if (use_eye_color != 0)
     {
         albedo.rgb = mix(eye_color.rgb, albedo.rgb, albedo.a);
@@ -519,7 +523,7 @@ void main()
     if (chara && two_color_complement_paint_intensity > 0.0)
     {
         float health = 1.0 - two_color_complement_paint_intensity;
-        if (texture(_stain, vUV1).r > health)
+        if (texture(sampler2D(_stain, sRepeat), vUV1).r > health)
             albedo.rgb = two_color_complement_color;
     }
 
@@ -543,7 +547,7 @@ void main()
     vec3 N = Ngeo;
     if (enable_normal_map != 0)
     {
-        vec2 nxy = texture(_n0, uv0).rg * 2.0 - 1.0;
+        vec2 nxy = texture(sampler2D(_n0, sRepeat), uv0).rg * 2.0 - 1.0;
         nxy.y *= NORMAL_Y_SIGN;
         nxy *= normal_map_weight;
         vec3 nt = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
@@ -552,7 +556,7 @@ void main()
     if (chara)
         N = normalize(mix(N, Ngeo, CHARA_INK_FLATTEN * charaInk));
 
-    vec4 spm = enable_specular_mask != 0 ? texture(_s0, uv0) : vec4(1.0);
+    vec4 spm = enable_specular_mask != 0 ? texture(sampler2D(_s0, sRepeat), uv0) : vec4(1.0);
     vec3 specMask = spm.rgb;
     vec3 specColor = enable_specular != 0 ? specular_color * specular_intensity * specMask : vec3(0.0);
     float roughness = specular_roughness;
@@ -574,7 +578,7 @@ void main()
     {
         emission = emission_color * emission_intensity;
         if (enable_emission_map != 0)
-            emission *= tex_idx_emission >= 0 ? sample_g(tex_idx_emission, uv0).rgb : texture(_e0, uv0).rgb;
+            emission *= tex_idx_emission >= 0 ? sample_g(tex_idx_emission, uv0).rgb : texture(sampler2D(_e0, sRepeat), uv0).rgb;
         if (gambit_enable_albedo_emission != 0)
             emission *= pow(albedo.rgb, vec3(albedo_emission_power));
         emission *= lightScales.y;
@@ -616,7 +620,7 @@ void main()
     {
         if (bake_shadow_type >= 0)
         {
-            vec2 sa = texture(_b0, vUV1).rg;
+            vec2 sa = texture(sampler2D(_b0, sRepeat), vUV1).rg;
             float ao = bake_shadow_type == 1 ? 1.0 : sa.r;
             float sh = bake_shadow_type == 1 ? sa.r : (bake_shadow_type == 2 ? sa.g : 1.0);
             bakeAO = 1.0 - (1.0 - ao) * ao_density * gsys_bake_opacity;
@@ -625,7 +629,7 @@ void main()
         if (bake_light_type == 0)
         {
             vec2 rawUV = (vUV1 - gsys_bake_st0.zw) / max(abs(gsys_bake_st0.xy), vec2(1e-6)) * sign(gsys_bake_st0.xy);
-            vec4 bl = texture(_g0, rawUV * gsys_bake_st1.xy + gsys_bake_st1.zw);
+            vec4 bl = texture(sampler2D(_g0, sRepeat), rawUV * gsys_bake_st1.xy + gsys_bake_st1.zw);
             bakeLight = bl.rgb * bl.a * gsys_bake_light_scale * BAKE_INDIRECT_SCALE * lightScales.x;
         }
     }
@@ -650,17 +654,17 @@ void main()
 
     vec3 R = reflect(-V, N);
     vec3 env = mix(groundColor.rgb, skyColor.rgb * 1.4, smoothstep(-0.2, 0.4, R.y));
-    int envLevels = textureQueryLevels(envCube);
+    int envLevels = textureQueryLevels(samplerCube(envCube, sCube));
     if (envLevels > 1)
     {
         float lod = roughness * float(min(envLevels - 1, 6));
-        env = decode_env(textureLod(envCube, env_dir(R), lod+1), envParams.x);
-        if (ink > 0.0 && textureQueryLevels(envCubeInk) > 1)
-            env = mix(env, decode_env(textureLod(envCubeInk, env_dir(R), lod), envParams.y), ink);
+        env = decode_env(textureLod(samplerCube(envCube, sCube), env_dir(R), lod+1), envParams.x);
+        if (ink > 0.0 && textureQueryLevels(samplerCube(envCubeInk, sCube)) > 1)
+            env = mix(env, decode_env(textureLod(samplerCube(envCubeInk, sCube), env_dir(R), lod), envParams.y), ink);
     }
-    if (chara && charaInk > 0.0 && envLevels > 1 && textureQueryLevels(envCubeInk) > 1)
-        env = mix(env, decode_env(textureLod(envCubeInk, env_dir(R), roughness * float(min(envLevels - 1, 6))), envParams.y), charaInk);
-    if (ink > 0.0 && textureQueryLevels(envCubeInk) <= 1)
+    if (chara && charaInk > 0.0 && envLevels > 1 && textureQueryLevels(samplerCube(envCubeInk, sCube)) > 1)
+        env = mix(env, decode_env(textureLod(samplerCube(envCubeInk, sCube), env_dir(R), roughness * float(min(envLevels - 1, 6))), envParams.y), charaInk);
+    if (ink > 0.0 && textureQueryLevels(samplerCube(envCubeInk, sCube)) <= 1)
         env += ink * ink_highlights(R, roughness);
     float Fa = f0 + (max(1.0 - roughness, f0) - f0) * pow(1.0 - NdotV, 5.0);
     vec3 envSpec = env * Fa * specColor * (1.0 - roughness * 0.7) * bakeAO;
@@ -717,8 +721,8 @@ void main()
         mat3 v = mat3(view);
         float strength = refraction_intensity > 0.0 ? refraction_intensity : REFRACTION_STRENGTH;
         vec2 offset = ((v * N).xy - (v * Ngeo).xy) * strength;
-        vec2 screenUV = gl_FragCoord.xy / vec2(textureSize(colorBuffer, 0));
-        vec3 behind = texture(colorBuffer, screenUV + offset).rgb;
+        vec2 screenUV = gl_FragCoord.xy / vec2(textureSize(sampler2D(colorBuffer, sClamp), 0));
+        vec3 behind = texture(sampler2D(colorBuffer, sClamp), screenUV + offset).rgb;
         if (color_buffer_as_albedo != 0)
             diffuseLit = behind * albedo_tex_color;
         else

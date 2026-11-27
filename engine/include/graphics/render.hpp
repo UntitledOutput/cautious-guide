@@ -24,6 +24,11 @@
 
 class Window;
 
+namespace shaderc
+{
+    struct Program;
+}
+
 namespace graphics
 {
     struct RenderConfiguration
@@ -188,6 +193,18 @@ namespace graphics
         bool reload_compute_shader(ComputeShaderHandle h, const ComputeShaderDescriptor& descriptor,
                                    std::string* error = nullptr);
 
+        struct ShaderError
+        {
+            std::string program;
+            std::string log;
+        };
+
+        void update_shaders(float dt);
+
+        const std::vector<ShaderError>& shader_errors() const { return shaderErrors; }
+
+        bool shader_hot_reload() const;
+
         void set_ui_shader(ShaderHandle s) { uiShader = s; }
 
         void set_ui_canvas(math::vec2 size) { uiCanvas = size; }
@@ -312,8 +329,10 @@ namespace graphics
         TextureHandle make_texture(const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc);
         void replace_texture(TextureHandle h, const rhi::TextureDesc& desc, const rhi::SamplerDesc& samplerDesc);
         ShaderLayout make_layout(const rhi::ShaderReflection& reflection, bool compute) const;
-        rhi::ShaderDesc shader_desc(const ShaderDescriptor& d) const;
-        rhi::ShaderDesc shader_desc(const ComputeShaderDescriptor& d) const;
+        class ShaderWatcher;
+        bool build_shader(const shaderc::Program& program, bool compute, GpuShader& out, std::string* error);
+        void install_shader(ShaderHandle h, GpuShader&& fresh);
+        void install_compute_shader(ComputeShaderHandle h, GpuShader&& fresh);
         void destroy_pipelines(ShaderHandle h);
         rhi::PipelineId pipeline(const PipelineKey& key);
         PipelineKey key_for(ShaderHandle shader, LayoutKind layout, VertexFormat fmt, const RenderState& state,
@@ -322,6 +341,9 @@ namespace graphics
         void end_pass();
         void bind_frame(const ShaderLayout& layout, const FrameData& fd);
         void bind_named_texture(const ShaderLayout& layout, std::string_view name, TextureHandle t);
+        void bind_texture_index(const ShaderLayout& layout, u32 index, TextureHandle t, rhi::SamplerId override);
+        void bind_named_samplers(const ShaderLayout& layout);
+        rhi::SamplerId named_sampler(const std::string& name);
         void bind_params(const ShaderLayout& layout, std::span<const byte> params);
         void ensure_backbuffer(int w, int h);
         void capture_video();
@@ -330,6 +352,8 @@ namespace graphics
         Window& window;
         std::unique_ptr<GpuTimerAdapter> gpuTimer;
         std::unique_ptr<VideoReadback> videoReadback;
+        std::unique_ptr<ShaderWatcher> shaderWatcher;
+        std::vector<ShaderError> shaderErrors;
 
         int offscreenDepth = 0;
 

@@ -2,6 +2,8 @@
 
 #include "core/profiler.hpp"
 #include "graphics/render_internal.hpp"
+#include "graphics/shader_library.hpp"
+#include "graphics/shader_watcher.hpp"
 #include "platform/window.hpp"
 
 #include <stb_image_write.h>
@@ -174,6 +176,9 @@ RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(wi
     const std::vector<byte> zero(pixel_size(PixelFormat::RGBA16F), 0);
     for (u32 f = 0; f < 6; ++f)
         device->upload_texture(textures[blackCube].id, f, 0, zero);
+
+    if (can_compile_shaders())
+        shaderWatcher = std::make_unique<ShaderWatcher>();
 
     gpuTimer = std::make_unique<GpuTimerAdapter>(*device);
     prof::Profiler::get().set_gpu_timer(gpuTimer.get());
@@ -513,6 +518,7 @@ void RenderMgr::flush()
         if (material.shader != curShader)
         {
             bind_frame(shader.layout, fd);
+            bind_named_samplers(shader.layout);
             curShader = material.shader;
             curMaterial = UINT32_MAX;
             curInstances = {};
@@ -523,10 +529,7 @@ void RenderMgr::flush()
                 cmd.bind_uniform_buffer(shader.layout.paramSlot, materialBuffer, material.gpuOffset,
                                         material.params.size());
             for (u32 unit = 0; unit < material.textures.size(); ++unit)
-            {
-                const GpuTexture& t = textures[material.textures[unit]];
-                cmd.bind_texture(shader.layout.textureSlots[unit], t.id, t.sampler);
-            }
+                bind_texture_index(shader.layout, unit, material.textures[unit], {});
             curMaterial = dc.material;
         }
 

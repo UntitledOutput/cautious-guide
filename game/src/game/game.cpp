@@ -3,7 +3,6 @@
 #include "debug/debug_ui.hpp"
 #include "formats/bfres/bfres_file.hpp"
 #include "formats/sarc.hpp"
-#include "io/sarc_file_operator.hpp"
 #include "fx/particle.hpp"
 #include "game/actions.hpp"
 #include "game/map/map.hpp"
@@ -13,6 +12,7 @@
 #include "game/states/match_scene.hpp"
 #include "graphics/model.hpp"
 #include "graphics/primitive.hpp"
+#include "io/sarc_file_operator.hpp"
 #include "scene/transform.hpp"
 
 #include <algorithm>
@@ -41,33 +41,20 @@ void SplatGame::on_init(Engine& engine)
                                    { renderer->destroy_render_target(s.target); });
         });
 
-    auto shader_descriptor = graphics::ShaderDescriptor{};
-    shader_descriptor.vertexSource = engine.filesystem().read_file_str("assets/shaders/basic.vert");
-    shader_descriptor.fragmentSource = engine.filesystem().read_file_str("assets/shaders/basic.frag");
     currentGameState = (std::make_unique<BootState>());
 
-    defaultShader = engine.renderer().create_shader(shader_descriptor);
-    shaderWatcher.watch(engine, defaultShader, "assets/shaders/basic.vert", "assets/shaders/basic.frag");
+    defaultShader = engine.renderer().create_shader({"basic"});
 
     auto& rr = engine.renderer();
-    const auto shadowShader = rr.create_shader(
-        {engine.filesystem().read_file_str("assets/shaders/basic.vert"), "#version 440 core\nvoid main() {}\n"});
+    const auto shadowShader = rr.create_shader({"shadow"});
     const auto shadowMat = rr.create_material(shadowShader);
     rr.set_material_render_params(shadowMat, {.blend = false, .depthWrite = true, .cullBack = false});
     rr.set_shadow_material(shadowMat);
 
-    const auto postVert = engine.filesystem().read_file_str("assets/shaders/post.vert");
-    rr.set_post_shaders(
-        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_bright.frag")}),
-        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_blur.frag")}),
-        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_composite.frag")}));
-
-    rr.set_exposure_shaders(
-        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_lum.frag")}),
-        rr.create_shader({postVert, engine.filesystem().read_file_str("assets/shaders/post_adapt.frag")}));
-
-    rr.set_ui_shader(rr.create_shader({engine.filesystem().read_file_str("assets/shaders/ui.vert"),
-                                       engine.filesystem().read_file_str("assets/shaders/ui.frag")}));
+    rr.set_post_shaders(rr.create_shader({"post_bright"}), rr.create_shader({"post_blur"}),
+                        rr.create_shader({"post_composite"}));
+    rr.set_exposure_shaders(rr.create_shader({"post_lum"}), rr.create_shader({"post_adapt"}));
+    rr.set_ui_shader(rr.create_shader({"ui"}));
 
     engine.models().set_material_resolver(
         [&](const graphics::MaterialData& md, std::span<const graphics::TextureHandle> textures)
@@ -169,11 +156,10 @@ void SplatGame::on_init(Engine& engine)
     auto& fs = engine.filesystem();
 
     fx::PaintShaders paintShaders;
-    paintShaders.bake = r.create_shader(
-        {fs.read_file_str("assets/shaders/paint_bake.vert"), fs.read_file_str("assets/shaders/paint_bake.frag")});
-    paintShaders.splat = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_splat.comp")});
-    paintShaders.extend = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_extend.comp")});
-    paintShaders.query = r.create_compute_shader({fs.read_file_str("assets/shaders/paint_query.comp")});
+    paintShaders.bake = r.create_shader({"paint_bake"});
+    paintShaders.splat = r.create_compute_shader({"paint_splat"});
+    paintShaders.extend = r.create_compute_shader({"paint_extend"});
+    paintShaders.query = r.create_compute_shader({"paint_query"});
     paint = std::make_unique<fx::PaintMgr>(r, paintShaders);
     auto playerPack = static_cast<SarcArchive*>(fs.read_file_auto("G:/Pack/Player.pack"));
     const BfresModel stamps =
@@ -188,10 +174,9 @@ void SplatGame::on_init(Engine& engine)
     };
 
     fx::ParticleShaderContainer particleShaders;
-    particleShaders.emit = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_emit.comp")});
-    particleShaders.update = r.create_compute_shader({fs.read_file_str("assets/shaders/particle_update.comp")});
-    particleShaders.render = r.create_shader(
-        {fs.read_file_str("assets/shaders/particle.vert"), fs.read_file_str("assets/shaders/particle.frag")});
+    particleShaders.emit = r.create_compute_shader({"particle_emit"});
+    particleShaders.update = r.create_compute_shader({"particle_update"});
+    particleShaders.render = r.create_shader({"particle"});
     particles = std::make_unique<fx::ParticleMgr>(r, particleShaders);
 
     particles->onHit = [this, &engine](const fx::ParticleHit& h)
@@ -215,16 +200,11 @@ void SplatGame::on_init(Engine& engine)
             splatPoints.paint(ink->owner, ink->color, h.position, h.normal, radius * 0.6f);
         }
     };
-
-    shaderWatcher.watch(engine, paintShaders.bake, "assets/shaders/paint_bake.vert", "assets/shaders/paint_bake.frag");
-    shaderWatcher.watch_compute(engine, paintShaders.splat, "assets/shaders/paint_splat.comp");
-    shaderWatcher.watch_compute(engine, particleShaders.update, "assets/shaders/particle_update.comp");
 }
 
 void SplatGame::on_update(Engine& engine, double rawDt)
 {
     const double dt = std::min(rawDt, 0.1);
-    shaderWatcher.poll(engine, dt);
     if (cachedGameState)
     {
         currentGameState->on_exit(*this, engine);

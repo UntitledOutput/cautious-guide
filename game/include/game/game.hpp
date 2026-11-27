@@ -5,7 +5,6 @@
 #include "fx/particle.hpp"
 #include "game/collision_layers.hpp"
 #include "game/session.hpp"
-#include "game/shader_watcher.hpp"
 #include "game/splat_points.hpp"
 #include "game/states/game_state.hpp"
 #include "game/ui/screen_overlay.hpp"
@@ -66,7 +65,6 @@ struct SplatGame : GameCtrl
 private:
     std::mt19937 inkRng{1};
     ecs::CommandBuffer commandBuffer;
-    ShaderWatcher shaderWatcher;
 
     std::unique_ptr<GameState> currentGameState;
     std::unique_ptr<GameState> cachedGameState;

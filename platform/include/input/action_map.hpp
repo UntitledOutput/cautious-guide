@@ -49,7 +49,13 @@ namespace input
 
         bool down(ActionId id) const { return actions[id].down; }
 
-        bool pressed(ActionId id) const { return actions[id].latched; }
+        bool pressed(ActionId id) const {
+
+            if (actions[id].latched)
+                return true;
+
+            return actions[id].latched;
+        }
 
         float axis(ActionId id) const { return actions[id].value.x; }
 

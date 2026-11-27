@@ -21,15 +21,20 @@
   <component name="CMakeRunConfigurationManager">
     <generated>
       <config projectName="GambitPC" targetName="engine" />
-      <config projectName="GambitPC" targetName="formats" />
+      <config projectName="GambitPC" targetName="shaderc" />
       <config projectName="GambitPC" targetName="engine_core" />
       <config projectName="GambitPC" targetName="game" />
-      <config projectName="GambitPC" targetName="copy_runtime" />
       <config projectName="GambitPC" targetName="glad" />
-      <config projectName="GambitPC" targetName="imgui_sdl2" />
       <config projectName="GambitPC" targetName="installer" />
-      <config projectName="GambitPC" targetName="package_game" />
       <config projectName="GambitPC" targetName="engine_platform" />
+      <config projectName="GambitPC" targetName="copy_shaders" />
+      <config projectName="GambitPC" targetName="formats" />
+      <config projectName="GambitPC" targetName="gambit_shaderc" />
+      <config projectName="GambitPC" targetName="copy_runtime" />
+      <config projectName="GambitPC" targetName="gambit_shader_format" />
+      <config projectName="GambitPC" targetName="imgui_sdl2" />
+      <config projectName="GambitPC" targetName="game_shaders" />
+      <config projectName="GambitPC" targetName="package_game" />
     </generated>
   </component>
   <component name="CMakeSettings">
@@ -42,54 +47,41 @@
   <component name="ChangeListManager">
     <list default="true" id="16301759-794a-45bb-8a72-1c41f3b4fd99" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/CMakeLists.txt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/engine/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/capture/gif_recorder.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/capture/gif_recorder.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/capture/video_recorder.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/capture/video_recorder.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/core/profiler.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/core/profiler.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/fx/paint.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/fx/paint.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/debug/debug_ui.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/debug/debug_ui.hpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/include/graphics/material.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/material.hpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/include/graphics/render.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/render.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/graphics/render_target.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/render_target.hpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/include/graphics/render_types.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/render_types.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/include/graphics/texture.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/texture.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/capture/gif_recorder.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/capture/gif_recorder.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/capture/video_recorder.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/capture/video_recorder.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/graphics/rhi/rhi_device.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/rhi/rhi_device.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/include/graphics/rhi/rhi_types.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/include/graphics/rhi/rhi_types.hpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/core/engine.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/core/engine.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/core/profiler.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/core/profiler.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/fx/paint.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/fx/paint.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/gl_internal.cpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/gl_internal.hpp" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/model.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/model.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/debug/debug_ui.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/debug/debug_ui.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/gl/gl_command_buffer.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/gl/gl_command_buffer.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/gl/gl_device.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/gl/gl_device.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/gl/gl_device.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/gl/gl_device.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_command_buffer.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_command_buffer.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_device.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_device.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_device.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/mtl/mtl_device.hpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/graphics/render.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_compute.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_compute.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_passes.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_passes.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_post.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_post.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_resources.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_resources.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_target.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_target.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/engine/src/graphics/render_ui.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/render_ui.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/graphics/texture.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/graphics/texture.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/engine/src/io/texture_file_operator.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/engine/src/io/texture_file_operator.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/include/game/gpu_preference.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/include/game/gpu_preference.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/paint_extend.comp" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/paint_extend.comp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/paint_splat.comp" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/paint_splat.comp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_adapt.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_adapt.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_blur.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_blur.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_bright.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_bright.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_composite.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_composite.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_lum.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post_lum.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/ui.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/ui.frag" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/ui.vert" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/ui.vert" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/game/gpu_preference.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/gpu_preference.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/game/map/map.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/map/map.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/game/map/map_environment.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/map/map_environment.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/game/states/match_scene_debug.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/states/match_scene_debug.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/game/ui/layout.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/ui/layout.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/game/src/main.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/main.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/platform/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/platform/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/platform/include/platform/window.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/include/platform/window.hpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/platform/src/platform/window.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/src/platform/window.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/third_party/imgui_sdl2/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/third_party/imgui_sdl2/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tools/installer/src/ui/ui.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tools/installer/src/ui/ui.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/game/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/include/game/actions.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/include/game/actions.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/include/game/game.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/include/game/game.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/include/game/shader_watcher.hpp" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/basic.frag" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/basic.frag" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/basic.vert" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/basic.vert" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/particle.vert" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/particle.vert" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post.vert" beforeDir="false" afterPath="$PROJECT_DIR$/game/runtime_dir/assets/shaders/post.vert" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/src/game/game.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/game.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/src/game/shader_watcher.cpp" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/game/src/game/states/lobby_scene.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/game/src/game/states/lobby_scene.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/platform/include/input/action_map.hpp" beforeDir="false" afterPath="$PROJECT_DIR$/platform/include/input/action_map.hpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/tests/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/window_tests.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tests/window_tests.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/vcpkg.json" beforeDir="false" afterPath="$PROJECT_DIR$/vcpkg.json" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -105,6 +97,8 @@
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
   <component name="HighlightingSettingsPerFile">
+    <setting file="file:///Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1/__atomic/cxx_atomic_impl.h" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/game/CMakeLists.txt" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/tools/installer/include/application.hpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/tools/installer/include/ui/home/home_screen.hpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/tools/installer/src/application.cpp" root0="FORCE_HIGHLIGHTING" />
@@ -114,61 +108,61 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="2.556859544017634E-23" />
-      <entry key="MS500" value="3.373644939816011E-5" />
-      <entry key="S2" value="0.14338523291376337" />
-      <entry key="S5" value="1.470167818189675" />
-      <entry key="S10" value="3.83547620986326" />
-      <entry key="S30" value="7.665316732369044" />
-      <entry key="S60" value="9.171600487300882" />
-      <entry key="M2" value="10.065337855678727" />
-      <entry key="M5" value="12.66346016252952" />
-      <entry key="M10" value="27.140430723604894" />
-      <entry key="M15" value="50.37284262680158" />
-      <entry key="M30" value="141.58459076969766" />
-      <entry key="H1" value="361.33946288092255" />
-      <entry key="H2" value="778.5421937604963" />
-      <entry key="H4" value="1289.6348468754127" />
-      <entry key="D1" value="2104.1474418741836" />
-      <entry key="W1" value="2302.7205794792785" />
+      <entry key="MS100" value="1.0297699374388731" />
+      <entry key="MS500" value="1.4951872838329456" />
+      <entry key="S2" value="1.9166501466456876" />
+      <entry key="S5" value="2.5422877849868994" />
+      <entry key="S10" value="3.287405019443109" />
+      <entry key="S30" value="4.283908662951159" />
+      <entry key="S60" value="4.871962335489721" />
+      <entry key="M2" value="6.258976485350746" />
+      <entry key="M5" value="10.062564307237453" />
+      <entry key="M10" value="13.073374995598478" />
+      <entry key="M15" value="14.451792144681832" />
+      <entry key="M30" value="16.07861992851889" />
+      <entry key="H1" value="17.57471381186248" />
+      <entry key="H2" value="48.567096341155775" />
+      <entry key="H4" value="275.4054224464268" />
+      <entry key="D1" value="1626.775734624733" />
+      <entry key="W1" value="2234.0896174078925" />
     </decayedCancelled>
     <decayedSelected>
-      <entry key="MS100" value="1.0000000000110283" />
-      <entry key="MS500" value="1.0064343048224509" />
-      <entry key="S2" value="1.2838083541716343" />
-      <entry key="S5" value="1.6772860129588054" />
-      <entry key="S10" value="2.157059049989687" />
-      <entry key="S30" value="3.0668073270710132" />
-      <entry key="S60" value="3.4734287500071512" />
-      <entry key="M2" value="3.7302573196204776" />
-      <entry key="M5" value="4.455554488969357" />
-      <entry key="M10" value="8.146790071695193" />
-      <entry key="M15" value="13.743432223786195" />
-      <entry key="M30" value="33.40544364120108" />
-      <entry key="H1" value="73.23109127437085" />
-      <entry key="H2" value="139.8659891758187" />
-      <entry key="H4" value="216.62542075277824" />
-      <entry key="D1" value="334.6691959737584" />
-      <entry key="W1" value="362.9838038015901" />
+      <entry key="MS100" value="6.288768868411005E-17" />
+      <entry key="MS500" value="5.750599558569246E-4" />
+      <entry key="S2" value="0.1548560872229886" />
+      <entry key="S5" value="0.47421066022881553" />
+      <entry key="S10" value="0.6886295522481262" />
+      <entry key="S30" value="0.8832714236021528" />
+      <entry key="S60" value="0.9706681293878021" />
+      <entry key="M2" value="1.3769313452798633" />
+      <entry key="M5" value="2.994129995906933" />
+      <entry key="M10" value="4.449914856967343" />
+      <entry key="M15" value="5.145791058271133" />
+      <entry key="M30" value="5.9855862499597645" />
+      <entry key="H1" value="6.585405701466645" />
+      <entry key="H2" value="12.311270095465662" />
+      <entry key="H4" value="50.14325688234119" />
+      <entry key="D1" value="262.86300064459766" />
+      <entry key="W1" value="356.325605940266" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.027393928791434548" />
-      <entry key="MS500" value="0.49016601087733125" />
-      <entry key="S2" value="1.195464184251454" />
-      <entry key="S5" value="2.968941175883945" />
-      <entry key="S10" value="5.8394519315235405" />
-      <entry key="S30" value="10.642450290675786" />
-      <entry key="S60" value="12.591853701811843" />
-      <entry key="M2" value="13.766356755527976" />
-      <entry key="M5" value="17.10366157233903" />
-      <entry key="M10" value="35.2698981983903" />
-      <entry key="M15" value="64.09497912396695" />
-      <entry key="M30" value="174.9618047394673" />
-      <entry key="H1" value="434.53603840549806" />
-      <entry key="H2" value="918.3716542830826" />
-      <entry key="H4" value="1506.2303199834655" />
-      <entry key="D1" value="2438.808577794394" />
-      <entry key="W1" value="2665.7031256430946" />
+      <entry key="MS100" value="0.054866191682445234" />
+      <entry key="MS500" value="0.7106476362211638" />
+      <entry key="S2" value="1.6442109200076207" />
+      <entry key="S5" value="2.647958241184013" />
+      <entry key="S10" value="3.682816459086608" />
+      <entry key="S30" value="5.024953359500088" />
+      <entry key="S60" value="5.762311240096343" />
+      <entry key="M2" value="7.588622842992159" />
+      <entry key="M5" value="13.030234649129007" />
+      <entry key="M10" value="17.506962616481122" />
+      <entry key="M15" value="19.585734209135158" />
+      <entry key="M30" value="22.057706139008978" />
+      <entry key="H1" value="24.156650183532662" />
+      <entry key="H2" value="60.87515716466506" />
+      <entry key="H4" value="325.54180899806187" />
+      <entry key="D1" value="1889.6324231675296" />
+      <entry key="W1" value="2590.413991633603" />
     </decayedShown>
   </component>
   <component name="ProjectApplicationVersion">
@@ -194,7 +188,7 @@
   </component>
   <component name="PropertiesComponent"><![CDATA[{
   "keyToString": {
-    "CMake Application.game.executor": "Run",
+    "CMake Application.game.executor": "Debug",
     "CMake Application.installer.executor": "Run",
     "CidrDebugProfileConversion": "true",
     "CidrDebugProfileConversion262": "true",
@@ -254,6 +248,11 @@
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
     </configuration>
+    <configuration name="copy_shaders" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="copy_shaders" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
     <configuration name="engine" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="engine" CONFIG_NAME="Debug">
       <method v="2">
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
@@ -284,12 +283,27 @@
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
     </configuration>
+    <configuration name="gambit_shader_format" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="gambit_shader_format" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="gambit_shaderc" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="gambit_shaderc" CONFIG_NAME="Debug">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
     <configuration name="game" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="game" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="game">
       <method v="2">
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
     </configuration>
     <configuration name="game" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="game" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="game">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
+    <configuration name="game_shaders" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="game_shaders" CONFIG_NAME="Debug">
       <method v="2">
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
@@ -324,17 +338,27 @@
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
     </configuration>
+    <configuration name="shaderc" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="GambitPC" TARGET_NAME="shaderc" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="GambitPC" RUN_TARGET_NAME="shaderc">
+      <method v="2">
+        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+      </method>
+    </configuration>
     <list>
+      <item itemvalue="CMake Application.game_shaders" />
       <item itemvalue="CMake Application.engine_core" />
       <item itemvalue="CMake Application.formats" />
       <item itemvalue="CMake Application.copy_runtime" />
+      <item itemvalue="CMake Application.copy_shaders" />
       <item itemvalue="CMake Application.package_game" />
       <item itemvalue="CMake Application.engine_platform" />
       <item itemvalue="CMake Application.engine" />
+      <item itemvalue="CMake Application.gambit_shader_format" />
+      <item itemvalue="CMake Application.gambit_shaderc" />
       <item itemvalue="CMake Application.game" />
       <item itemvalue="CMake Application.glad" />
       <item itemvalue="CMake Application.imgui_sdl2" />
       <item itemvalue="CMake Application.installer" />
+      <item itemvalue="CMake Application.shaderc" />
     </list>
   </component>
   <component name="SelectedDebugProfileService"><![CDATA[{

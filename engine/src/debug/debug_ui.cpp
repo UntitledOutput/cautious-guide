@@ -272,12 +272,8 @@ void debug::draw(Engine& engine, PrimitiveType type, math::mat4 matrix)
 {
     if (debugMaterial == UINT32_MAX)
     {
-        graphics::ShaderDescriptor sd;
-        sd.vertexSource = engine.filesystem().read_file_str("assets/shaders/basic.vert");
-        sd.fragmentSource = engine.filesystem().read_file_str("assets/shaders/debug.frag");
-
         auto& r = engine.renderer();
-        debugMaterial = r.create_material(r.create_shader(sd));
+        debugMaterial = r.create_material(r.create_shader({"debug"}));
         r.set_material_render_params(debugMaterial,
                                      {.blend = false, .depthWrite = false, .cullBack = false, .wireframe = true});
     }
@@ -288,4 +284,20 @@ void debug::draw(Engine& engine, PrimitiveType type, math::mat4 matrix)
 
     graphics::submit_model(engine.renderer(), engine.models().get(model), matrix,
                            std::span<const graphics::MaterialHandle>{&debugMaterial, 1});
+}
+
+void debug::draw_shader_errors(Engine& engine)
+{
+    const auto& errors = engine.renderer().shader_errors();
+    if (errors.empty())
+        return;
+    ImGui::SetNextWindowSize(ImVec2(640, 320), ImGuiCond_FirstUseEver);
+    ImGui::Begin("Shader errors");
+    ImGui::TextDisabled("the last working version of each shader stays active");
+    for (const auto& e : errors)
+    {
+        ImGui::SeparatorText(e.program.c_str());
+        ImGui::TextUnformatted(e.log.c_str());
+    }
+    ImGui::End();
 }

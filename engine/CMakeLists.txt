@@ -18,6 +18,9 @@ if (NOT GAMBIT_RHI_GL AND NOT GAMBIT_RHI_METAL)
     message(FATAL_ERROR "enable at least one renderer backend (GAMBIT_RHI_GL or GAMBIT_RHI_METAL)")
 endif()
 
+option(GAMBIT_SHADER_HOT_RELOAD "Link the shader compiler into non-Release builds for hot reload" ON)
+set(GAMBIT_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders" CACHE INTERNAL "")
+
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIRS "tiny_gltf.h")
 find_package(unofficial-enet CONFIG REQUIRED)
@@ -49,7 +52,16 @@ target_link_libraries(engine
         formats
     PRIVATE
         unofficial::enet::enet
+        gambit_shader_format
 )
+
+target_compile_definitions(engine PRIVATE
+    $<$<NOT:$<CONFIG:Release>>:GAMBIT_SHADER_OUTPUT_DIR="${GAMBIT_SHADER_OUTPUT_DIR}">
+)
+if (GAMBIT_SHADER_HOT_RELOAD)
+    target_link_libraries(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:gambit_shaderc>)
+    target_compile_definitions(engine PRIVATE $<$<NOT:$<CONFIG:Release>>:GAMBIT_SHADER_HOT_RELOAD=1>)
+endif()
 
 if (GAMBIT_RHI_GL)
     find_package(OpenGL REQUIRED)

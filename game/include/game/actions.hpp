@@ -49,6 +49,7 @@ struct SplatActions
         m.bind(jump, {S::PadButton, SDL_CONTROLLER_BUTTON_X});
 
         m.bind(ui_press, {S::Key, SDL_SCANCODE_RETURN});
+        m.bind(ui_press, {S::Key, SDL_SCANCODE_SPACE});
         m.bind(ui_press, {S::PadButton, SDL_CONTROLLER_BUTTON_A});
     }
 };

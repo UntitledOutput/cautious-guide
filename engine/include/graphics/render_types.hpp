@@ -55,13 +55,12 @@ namespace graphics
 
     struct ShaderDescriptor
     {
-        std::string vertexSource;
-        std::string fragmentSource;
+        std::string program;
     };
 
     struct ComputeShaderDescriptor
     {
-        std::string computeSource;
+        std::string program;
     };
 
     struct TextureDescriptor

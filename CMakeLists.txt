@@ -23,6 +23,7 @@ set(GAMBIT_PCH_HEADERS
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_sdl2)
 
+add_subdirectory(tools/shaderc)
 add_subdirectory(core)
 add_subdirectory(platform)
 add_subdirectory(formats)

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -21,8 +22,21 @@ namespace
     class SmokeGame final : public GameCtrl
     {
     public:
+        void on_init(Engine& engine) override
+        {
+            shader = engine.renderer().create_shader({"post_blur"});
+            hotReload = engine.renderer().shader_hot_reload();
+        }
+
         void on_update(Engine& engine, double) override
         {
+            if (frame == 5 && hotReload)
+            {
+                const auto path = std::filesystem::path(GAMBIT_TEST_SHADER_SOURCE) / "post_blur.frag";
+                std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now());
+            }
+            if (frame == 55)
+                errors = engine.renderer().shader_errors().size();
             ImGui::Begin("rhi smoke test");
             ImGui::Text("frame %d", frame);
             ImGui::End();
@@ -46,6 +60,9 @@ namespace
         }
 
         int frame = 0;
+        graphics::ShaderHandle shader = graphics::invalid_handle;
+        bool hotReload = false;
+        size_t errors = 0;
         bool readOk = false;
         bool resizedReadOk = false;
         int resizedWidth = 0;
@@ -76,5 +93,7 @@ TEST_CASE("engine: window, swapchain, imgui and resize")
     CHECK(int(game.clearPixel[2]) == doctest::Approx(97).epsilon(0.05));
     CHECK(game.clearPixel[3] == 255);
     CHECK(game.resizedReadOk);
+    CHECK(game.shader != graphics::invalid_handle);
+    CHECK(game.errors == 0);
     CHECK(game.resizedWidth > 0);
 }
