@@ -9,6 +9,8 @@
 
 namespace graphics
 {
+    class RenderMgr;
+
     class GifRecorder
     {
     public:
@@ -17,8 +19,8 @@ namespace graphics
         GifRecorder(const GifRecorder&) = delete;
         GifRecorder& operator=(const GifRecorder&) = delete;
 
-        void capture(double dt, int srcW, int srcH);
-        void capture_frame(int srcW, int srcH);
+        void capture(double dt, RenderMgr& renderer);
+        void capture_frame(RenderMgr& renderer);
 
         double frame_interval() const { return interval; }
 
@@ -27,12 +29,8 @@ namespace graphics
         bool enabled = true;
 
     private:
-        void ensure_gl();
-
         int outW, outH, delayCs;
         double interval, acc = 0.0;
-
-        unsigned int fbo = 0, tex = 0;
 
         std::vector<std::vector<std::uint8_t>> ring;
         size_t head = 0, count = 0;

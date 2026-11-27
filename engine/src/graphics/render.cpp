@@ -1,13 +1,15 @@
 #include "graphics/render.hpp"
 
 #include "core/profiler.hpp"
-#include "graphics/gl_internal.hpp"
-
-#include <glad/glad.h>
+#include "graphics/render_internal.hpp"
+#include "graphics/shader_library.hpp"
+#include "graphics/shader_watcher.hpp"
+#include "platform/window.hpp"
 
 #include <stb_image_write.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -16,10 +18,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <cmath>
+#include <vector>
 
 using namespace graphics;
-using namespace graphics::gl;
+using namespace graphics::detail;
 
 namespace
 {
@@ -50,74 +52,149 @@ namespace
         }
         return true;
     }
-}
 
-GpuShader::~GpuShader() { glDeleteProgram(handle); }
-
-GpuShader::GpuShader(GpuShader&& o) noexcept : layout(std::move(o.layout)), handle(std::exchange(o.handle, 0)) {}
-
-GpuShader& GpuShader::operator=(GpuShader&& o) noexcept
-{
-    if (this != &o)
+    struct ObjectData
     {
-        glDeleteProgram(handle);
-        handle = std::exchange(o.handle, 0);
-        layout = std::move(o.layout);
-    }
-    return *this;
+        math::mat4 model;
+        u32 jointOffset;
+        u32 jointCount;
+        u32 pad[2];
+    };
+
+    constexpr math::vec4 main_clear{0.1f, 0.1f, 0.12f, 1.0f};
 }
 
-GpuShader::GpuShader(u32 handle) : handle(handle) {}
+class RenderMgr::GpuTimerAdapter final : public prof::GpuTimer
+{
+public:
+    explicit GpuTimerAdapter(rhi::Device& d) : device(d) {}
 
-RenderMgr::RenderMgr(const RenderConfiguration& cfg)
+    u32 create() override { return device.create_timestamp(); }
+
+    void stamp(u32 query) override { device.commands().write_timestamp(query); }
+
+    std::uint64_t read(u32 query) override
+    {
+        std::uint64_t ns = 0;
+        device.timestamp_value(query, ns);
+        return ns;
+    }
+
+    void destroy(u32 query) override { device.destroy_timestamp(query); }
+
+private:
+    rhi::Device& device;
+};
+
+class RenderMgr::VideoReadback final : public VideoRecorder::Readback
+{
+public:
+    explicit VideoReadback(RenderMgr& r) : renderer(r) {}
+
+    void begin(int width, int height, int slots) override
+    {
+        end();
+        renderer.videoW = width;
+        renderer.videoH = height;
+        for (int i = 0; i < slots && i < int(renderer.videoSlots.size()); ++i)
+        {
+            renderer.videoSlots[size_t(i)].buffer = renderer.device->create_buffer(
+                {std::uint64_t(width) * std::uint64_t(height) * 4, rhi::BufferUsage::TransferDst,
+                 rhi::MemoryHint::Readback, "video readback"});
+            renderer.videoSlots[size_t(i)].used = false;
+        }
+    }
+
+    void capture(int slot) override
+    {
+        VideoSlot& s = renderer.videoSlots[size_t(slot)];
+        if (!s.buffer || renderer.backbuffer == invalid_handle)
+            return;
+        const GpuRenderTarget& bb = renderer.targets[renderer.backbuffer];
+        rhi::TextureRegion region;
+        region.texture = renderer.textures[bb.colors[0]].id;
+        region.width = u32(std::min(renderer.videoW, bb.width));
+        region.height = u32(std::min(renderer.videoH, bb.height));
+        renderer.device->commands().copy_texture_to_buffer(region, s.buffer, 0);
+        s.used = true;
+    }
+
+    bool collect(int slot, std::span<std::uint8_t> out) override
+    {
+        VideoSlot& s = renderer.videoSlots[size_t(slot)];
+        if (!s.buffer || !s.used)
+            return false;
+        renderer.device->read_buffer(s.buffer, 0, {reinterpret_cast<byte*>(out.data()), out.size()});
+        s.used = false;
+        return true;
+    }
+
+    void end() override
+    {
+        for (VideoSlot& s : renderer.videoSlots)
+        {
+            if (s.buffer)
+                renderer.device->destroy(s.buffer);
+            s = {};
+        }
+    }
+
+private:
+    RenderMgr& renderer;
+};
+
+RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(win), cfg(config)
 {
     drawCalls.reserve(1024);
 
-    GLint align = 0;
-    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &align);
-    materialStride = std::max<u32>(1024, u32(align));
+    rhi::DeviceDesc dd;
+    dd.backend = cfg.backend;
+    dd.window = window.get_handle();
+    dd.gpuPreference = cfg.gpuPreference;
+    dd.vsync = cfg.vsync;
+    dd.framesInFlight = cfg.framesInFlight;
+#ifndef NDEBUG
+    dd.debug = true;
+#endif
+    device = rhi::Device::create(dd);
 
-    cameraBuffer = make_buffer(sizeof(CameraData));
-    glBindBufferBase(GL_UNIFORM_BUFFER, camera_binding, cameraBuffer);
-
-    sceneBuffer = make_buffer(sizeof(SceneLighting));
-    glBindBufferBase(GL_UNIFORM_BUFFER, scene_binding, sceneBuffer);
+    const rhi::DeviceCaps& caps = device->caps();
+    materialStride = std::max<u32>(1024, caps.uniformAlignment);
+    maxGroups = {caps.maxComputeGroups[0], caps.maxComputeGroups[1], caps.maxComputeGroups[2]};
 
     auto solid = [&](byte r, byte g, byte b)
     {
         const byte px[4] = {r, g, b, 255};
-        return create_texture({1, 1, px, GL_RGBA});
+        return create_texture({1, 1, px, PixelFormat::RGBA8, false});
     };
     whiteTexture = solid(255, 255, 255);
     blackTexture = solid(0, 0, 0);
     normalTexture = solid(128, 128, 255);
-    sceneColorTexture = create_texture({1, 1, {}, GL_RGBA, true, false, false});
-    glEnable(GL_FRAMEBUFFER_SRGB);
+    sceneColorTexture = create_texture({1, 1, {}, PixelFormat::RGBA8, true, false, false});
 
-    GLint g[3];
-    for (GLuint i = 0; i < 3; ++i)
-        glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, i, &g[i]);
-    maxGroups = {u32(g[0]), u32(g[1]), u32(g[2])};
-
-    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     blackCube = create_cubemap(1);
-    const float zero[4] = {0, 0, 0, 0};
-    glClearTexImage(textures[blackCube].handle, 0, GL_RGBA, GL_FLOAT, zero);
+    const std::vector<byte> zero(pixel_size(PixelFormat::RGBA16F), 0);
+    for (u32 f = 0; f < 6; ++f)
+        device->upload_texture(textures[blackCube].id, f, 0, zero);
+
+    if (can_compile_shaders())
+        shaderWatcher = std::make_unique<ShaderWatcher>();
+
+    gpuTimer = std::make_unique<GpuTimerAdapter>(*device);
+    prof::Profiler::get().set_gpu_timer(gpuTimer.get());
+    videoReadback = std::make_unique<VideoReadback>(*this);
+    video.set_readback(videoReadback.get());
+
+    ensure_backbuffer(window.framebuffer_width(), window.framebuffer_height());
+    device->imgui_new_frame();
 }
 
 RenderMgr::~RenderMgr()
 {
-    for (auto& entry : pools)
-    {
-        FormatPool& pool = entry.second;
-        glDeleteVertexArrays(1, &pool.vao);
-        glDeleteBuffers(1, &pool.vbo);
-        glDeleteBuffers(1, &pool.ibo);
-    }
-
-    for (GpuBuffer& b : buffers)
-        glDeleteBuffers(1, &b.handle);
-    glDeleteBuffers(1, &computeParamsBuffer);
+    video.stop();
+    video.set_readback(nullptr);
+    prof::Profiler::get().set_gpu_timer(nullptr);
+    device->wait_idle();
 }
 
 u32 RenderMgr::push_joints(std::span<const math::mat4> joints)
@@ -139,7 +216,7 @@ void RenderMgr::submit_draw_call(const DrawCall& drawCall)
         return;
     if (!meshes[drawCall.mesh].alive || !materials[drawCall.material].alive)
         return;
-    if (drawCall.instanceBuffer != invalid_handle && buffers[drawCall.instanceBuffer].handle == 0)
+    if (drawCall.instanceBuffer != invalid_handle && !buffers[drawCall.instanceBuffer].id)
         return;
 
     drawCalls.push_back(drawCall);
@@ -147,26 +224,36 @@ void RenderMgr::submit_draw_call(const DrawCall& drawCall)
 
 void RenderMgr::screenshot(std::string filename)
 {
-    GLint viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-
-    int x = viewport[0];
-    int y = viewport[1];
-    int width = viewport[2];
-    int height = viewport[3];
-
-    char* data = (char*)malloc((size_t)(width * height * 3));
-
-    if (!data)
+    if (backbuffer == invalid_handle)
         return;
+    const int width = backbufferW, height = backbufferH;
+    std::vector<byte> rgba(size_t(width) * size_t(height) * 4);
+    read_texture(targets[backbuffer].colors[0], rgba);
 
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(x, y, width, height, GL_RGB, GL_UNSIGNED_BYTE, data);
+    std::vector<byte> rgb(size_t(width) * size_t(height) * 3);
+    for (size_t i = 0, n = size_t(width) * size_t(height); i < n; ++i)
+        std::memcpy(&rgb[i * 3], &rgba[i * 4], 3);
 
     stbi_flip_vertically_on_write(1);
-    stbi_write_png(filename.c_str(), width, height, 3, data, 0);
+    stbi_write_png(filename.c_str(), width, height, 3, rgb.data(), 0);
+}
 
-    free(data);
+bool RenderMgr::read_backbuffer_scaled(int width, int height, std::span<byte> rgba)
+{
+    if (backbuffer == invalid_handle || width <= 0 || height <= 0 || rgba.size() < size_t(width) * height * 4)
+        return false;
+    if (scaledCapture == invalid_handle || targets[scaledCapture].width != width ||
+        targets[scaledCapture].height != height)
+    {
+        destroy_render_target(scaledCapture);
+        scaledCapture = create_render_target({width, height, {PixelFormat::RGBA8Srgb}});
+    }
+    rhi::TextureRegion src, dst;
+    src.texture = textures[targets[backbuffer].colors[0]].id;
+    dst.texture = textures[targets[scaledCapture].colors[0]].id;
+    device->commands().blit_texture(src, dst, rhi::Filter::Linear);
+    read_texture(targets[scaledCapture].colors[0], rgba);
+    return true;
 }
 
 int RenderMgr::material_int(MaterialHandle h, std::string_view name) const
@@ -218,6 +305,65 @@ void RenderMgr::cull_draw_calls()
         culledLastFrame = u32(before - drawCalls.size());
 }
 
+void RenderMgr::ensure_backbuffer(int w, int h)
+{
+    w = std::max(w, 1);
+    h = std::max(h, 1);
+    if (backbuffer != invalid_handle && w == backbufferW && h == backbufferH)
+        return;
+    destroy_render_target(backbuffer);
+    backbuffer = create_render_target({w, h, {PixelFormat::RGBA8Srgb}, PixelFormat::Depth24Stencil8, main_clear});
+    backbufferW = w;
+    backbufferH = h;
+    device->resize(u32(w), u32(h));
+}
+
+void RenderMgr::begin_pass(RenderTargetHandle target, rhi::LoadOp load)
+{
+    end_pass();
+    const GpuRenderTarget& t = targets[target];
+    rhi::RenderPassDesc pass;
+    passFormats = {};
+    for (u32 c = 0; c < t.colors.size(); ++c)
+    {
+        rhi::ColorAttachment& a = pass.colors[c];
+        a.texture = textures[t.colors[c]].id;
+        a.load = load;
+        a.clear = t.clearColor;
+        passFormats.colors[c] = textures[t.colors[c]].format;
+    }
+    pass.colorCount = u8(t.colors.size());
+    passFormats.colorCount = pass.colorCount;
+    if (t.depth != invalid_handle)
+    {
+        pass.depth.texture = textures[t.depth].id;
+        pass.depth.load = load == rhi::LoadOp::DontCare ? rhi::LoadOp::Clear : load;
+        passFormats.depth = textures[t.depth].format;
+    }
+    device->commands().begin_render_pass(pass);
+    passTarget = target;
+    passOpen = true;
+}
+
+void RenderMgr::end_pass()
+{
+    if (!passOpen)
+        return;
+    device->commands().end_render_pass();
+    passOpen = false;
+}
+
+void RenderMgr::bind_frame(const ShaderLayout& layout, const FrameData& fd)
+{
+    rhi::CommandBuffer& cmd = device->commands();
+    if (layout.cameraSlot != no_slot)
+        cmd.bind_uniform_buffer(layout.cameraSlot, fd.camera.buffer, fd.camera.offset, sizeof(CameraData));
+    if (layout.sceneSlot != no_slot)
+        cmd.bind_uniform_buffer(layout.sceneSlot, fd.scene.buffer, fd.scene.offset, sizeof(SceneLighting));
+    if (layout.jointSlot != no_slot && fd.jointBytes)
+        cmd.bind_storage_buffer(layout.jointSlot, fd.joints.buffer, fd.joints.offset, fd.jointBytes);
+}
+
 void RenderMgr::flush()
 {
     prof::Scope flushScope(offscreenDepth > 0 ? "offscreen_flush" : "flush");
@@ -226,13 +372,17 @@ void RenderMgr::flush()
     std::optional<prof::Scope> prepareScope;
     prepareScope.emplace("prepare");
     lighting_.postParams.x = (post_.enabled && postComposite != invalid_handle) ? 1.0f : 0.0f;
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    upload(cameraBuffer, 0, sizeof(CameraData), &camera_);
-    upload(sceneBuffer, 0, sizeof(SceneLighting), &lighting_);
+    rhi::CommandBuffer& cmd = device->commands();
+    if (offscreenDepth == 0)
+        ensure_backbuffer(window.framebuffer_width(), window.framebuffer_height());
+
+    FrameData fd;
+    fd.camera = device->allocate_transient(sizeof(CameraData), rhi::BufferUsage::Uniform);
+    std::memcpy(fd.camera.cpu, &camera_, sizeof(CameraData));
+    fd.scene = device->allocate_transient(sizeof(SceneLighting), rhi::BufferUsage::Uniform);
+    std::memcpy(fd.scene.cpu, &lighting_, sizeof(SceneLighting));
+
     upload_materials();
     cull_draw_calls();
     std::sort(drawCalls.begin(), drawCalls.end(),
@@ -255,38 +405,26 @@ void RenderMgr::flush()
               });
 
     const u32 count = u32(drawCalls.size());
-    if (count > objectCap)
+    fd.objectStride = u32(align_up(sizeof(ObjectData), device->caps().uniformAlignment));
+    if (count > 0)
     {
-        if (objectBuffer)
-            glDeleteBuffers(1, &objectBuffer);
-        objectCap = grow_cap(std::max(objectCap, 256u), count);
-        objectBuffer = make_buffer(GLsizeiptr(objectCap) * materialStride);
+        fd.objects = device->allocate_transient(std::uint64_t(count) * fd.objectStride, rhi::BufferUsage::Uniform);
+        byte* dst = static_cast<byte*>(fd.objects.cpu);
+        for (u32 i = 0; i < count; ++i)
+        {
+            const ObjectData od{drawCalls[i].model, drawCalls[i].jointOffset, drawCalls[i].jointCount, {}};
+            std::memcpy(dst + size_t(i) * fd.objectStride, &od, sizeof(od));
+        }
     }
-
-    objectStaging.resize(size_t(count) * materialStride);
-    for (u32 i = 0; i < count; ++i)
-    {
-        const ObjectData od{drawCalls[i].model, drawCalls[i].jointOffset, drawCalls[i].jointCount, {}};
-        std::memcpy(objectStaging.data() + size_t(i) * materialStride, &od, sizeof(od));
-    }
-    upload(objectBuffer, 0, GLsizeiptr(objectStaging.size()), objectStaging.data());
 
     if (!jointStaging.empty())
     {
-        const u32 needed = u32(jointStaging.size());
-        if (needed > jointCap)
-        {
-            if (jointBuffer)
-                glDeleteBuffers(1, &jointBuffer);
-            jointCap = grow_cap(std::max(jointCap, 1024u), needed);
-            jointBuffer = make_buffer(GLsizeiptr(jointCap) * sizeof(math::mat4));
-        }
-        upload(jointBuffer, 0, GLsizeiptr(needed) * sizeof(math::mat4), jointStaging.data());
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, joint_binding, jointBuffer);
+        fd.jointBytes = jointStaging.size() * sizeof(math::mat4);
+        fd.joints = device->allocate_transient(fd.jointBytes, rhi::BufferUsage::Storage);
+        std::memcpy(fd.joints.cpu, jointStaging.data(), fd.jointBytes);
     }
 
-    GLint windowViewport[4];
-    glGetIntegerv(GL_VIEWPORT, windowViewport);
+    const int vw = backbufferW, vh = backbufferH;
 
     profiler.count(counterPrefix + "draw_calls", double(count));
     profiler.count(counterPrefix + "joint_matrices", double(jointStaging.size()));
@@ -306,19 +444,20 @@ void RenderMgr::flush()
     drawScope.emplace("draws");
     drawGpuScope.emplace(offscreenDepth > 0 ? "offscreen_draws" : "scene_draws");
 
-    postActive = post_.enabled && postComposite != invalid_handle && windowViewport[2] > 0 && windowViewport[3] > 0;
+    postActive = post_.enabled && postComposite != invalid_handle && vw > 0 && vh > 0;
     if (postActive)
-        ensure_post_targets(windowViewport[2], windowViewport[3]);
+        ensure_post_targets(vw, vh);
 
-    u32 curProgram = 0;
-    u32 curVao = 0;
+    const RenderTargetHandle mainTarget = postActive ? hdrTarget : backbuffer;
+    rhi::PipelineId curPipeline;
+    u32 curShader = invalid_handle;
     u32 curMaterial = UINT32_MAX;
-    u32 curTarget = invalid_handle;
-    RenderState curState{};
-    bool firstState = true;
+    u32 curTarget = UINT32_MAX;
+    bool fresh = true;
     bool dispatched = false;
     bool sceneCopied = false;
     bool mainBound = false;
+    rhi::BufferId curInstances;
 
     for (u32 i = 0; i < count; ++i)
     {
@@ -327,6 +466,7 @@ void RenderMgr::flush()
 
         if (dc.target == invalid_handle && !dispatched)
         {
+            end_pass();
             drawGpuScope.reset();
             {
                 prof::GpuScope dispatchGpu("dispatches");
@@ -334,90 +474,83 @@ void RenderMgr::flush()
             }
             drawGpuScope.emplace("scene_draws");
             dispatched = true;
-            curProgram = 0;
-            bind_main_target(windowViewport);
+            begin_pass(mainTarget, rhi::LoadOp::Clear);
             mainBound = true;
             curTarget = invalid_handle;
-            firstState = true;
+            fresh = true;
         }
 
         if (dc.target != curTarget)
         {
-            const GpuRenderTarget& t = targets[dc.target];
-            glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-            glViewport(0, 0, t.width, t.height);
-
-            glDepthMask(GL_TRUE);
-            for (u32 c = 0; c < t.colors.size(); ++c)
-                glClearBufferfv(GL_COLOR, GLint(c), &t.clearColor.x);
-            if (t.depth != invalid_handle)
-            {
-                const float one = 1.0f;
-                glClearBufferfv(GL_DEPTH, 0, &one);
-            }
-
-            firstState = true;
+            begin_pass(dc.target, rhi::LoadOp::Clear);
             curTarget = dc.target;
+            fresh = true;
         }
 
         if (dc.target == invalid_handle && !sceneCopied && materials[dc.material].state.sceneColor)
         {
-            if (postActive)
-                copy_scene_color(0, 0, postW, postH, GL_RGBA16F);
-            else
-                copy_scene_color(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3],
-                                 GL_SRGB8_ALPHA8);
+            copy_scene_color(mainTarget);
+            begin_pass(mainTarget, rhi::LoadOp::Load);
             sceneCopied = true;
+            fresh = true;
+        }
+
+        if (fresh)
+        {
+            curPipeline = {};
+            curShader = invalid_handle;
             curMaterial = UINT32_MAX;
+            curInstances = {};
+            fresh = false;
         }
 
-        Material& material = materials[dc.material];
-        u32 program = shaders[material.shader].handle;
-        if (program != curProgram)
+        const Material& material = materials[dc.material];
+        const GpuShader& shader = shaders[material.shader];
+        const rhi::PipelineId pso =
+            pipeline(key_for(material.shader, LayoutKind::Mesh, mesh.fmt, material.state, true));
+        if (!pso)
+            continue;
+        if (pso != curPipeline)
         {
-            glUseProgram(program);
-            curProgram = program;
+            cmd.set_pipeline(pso);
+            curPipeline = pso;
         }
-        if (dc.material != curMaterial || firstState)
+        if (material.shader != curShader)
         {
-            const Material& m = materials[dc.material];
-
-            if (!m.params.empty())
-                glBindBufferRange(GL_UNIFORM_BUFFER, material_binding, materialBuffer, m.gpuOffset, m.params.size());
-
-            for (u32 unit = 0; unit < m.textures.size(); ++unit)
-            {
-                const GpuTexture& t = textures[m.textures[unit]];
-                glActiveTexture(GL_TEXTURE0 + unit);
-                glBindTexture(t.target, t.handle);
-            }
-
+            bind_frame(shader.layout, fd);
+            bind_named_samplers(shader.layout);
+            curShader = material.shader;
+            curMaterial = UINT32_MAX;
+            curInstances = {};
+        }
+        if (dc.material != curMaterial)
+        {
+            if (!material.params.empty() && shader.layout.paramSlot != no_slot)
+                cmd.bind_uniform_buffer(shader.layout.paramSlot, materialBuffer, material.gpuOffset,
+                                        material.params.size());
+            for (u32 unit = 0; unit < material.textures.size(); ++unit)
+                bind_texture_index(shader.layout, unit, material.textures[unit], {});
             curMaterial = dc.material;
-
-            apply_state(m.state, curState, firstState);
-            firstState = false;
         }
 
-        const u32 vao = pools.at(mesh.fmt).vao;
-        if (vao != curVao)
+        if (shader.layout.objectSlot != no_slot)
+            cmd.bind_uniform_buffer(shader.layout.objectSlot, fd.objects.buffer,
+                                    fd.objects.offset + std::uint64_t(i) * fd.objectStride, sizeof(ObjectData));
+
+        if (dc.instanceBuffer != invalid_handle && shader.layout.instanceSlot != no_slot &&
+            buffers[dc.instanceBuffer].id != curInstances)
         {
-            glBindVertexArray(vao);
-            curVao = vao;
+            curInstances = buffers[dc.instanceBuffer].id;
+            cmd.bind_storage_buffer(shader.layout.instanceSlot, curInstances, 0, 0);
         }
 
-        glBindBufferRange(GL_UNIFORM_BUFFER, object_binding, objectBuffer, GLintptr(i) * materialStride,
-                          sizeof(ObjectData));
-
-        if (dc.instanceBuffer != invalid_handle)
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, instance_binding, buffers[dc.instanceBuffer].handle);
-
-        glDrawElementsInstancedBaseVertexBaseInstance(
-            GL_TRIANGLES, GLsizei(mesh.idx), GL_UNSIGNED_INT,
-            reinterpret_cast<const void*>(std::uintptr_t(mesh.first_idx) * sizeof(u32)), GLsizei(dc.instanceCount),
-            GLint(mesh.base_vtx), 0);
+        const FormatPool& pool = pools.at(mesh.fmt);
+        cmd.set_vertex_buffer(pool.vbo, 0);
+        cmd.set_index_buffer(pool.ibo, rhi::IndexType::U32);
+        cmd.draw_indexed(mesh.idx, dc.instanceCount, mesh.first_idx, int(mesh.base_vtx));
     }
 
-    glBindVertexArray(0);
+    end_pass();
     drawGpuScope.reset();
     drawScope.reset();
 
@@ -425,12 +558,12 @@ void RenderMgr::flush()
     {
         prof::Scope postScope("post");
         prof::GpuScope postGpu("post");
-        run_post(windowViewport);
+        run_post(fd);
     }
-    else if (curTarget != invalid_handle)
+    else if (offscreenDepth == 0 && !mainBound)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
+        begin_pass(backbuffer, rhi::LoadOp::Clear);
+        end_pass();
     }
 
     if (offscreenDepth == 0)
@@ -438,7 +571,7 @@ void RenderMgr::flush()
         prof::Scope uiScope("ui");
         prof::GpuScope uiGpu("ui");
         profiler.count("main.ui_batches", double(uiBatches.size()));
-        render_ui(windowViewport);
+        render_ui(fd);
     }
 
     if (!dispatched)
@@ -455,46 +588,48 @@ void RenderMgr::flush()
     }
     if (!pendingScreenshot.empty())
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(windowViewport[0], windowViewport[1], windowViewport[2], windowViewport[3]);
         screenshot(pendingScreenshot);
         pendingScreenshot.clear();
     }
 
     if (video.recording())
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         video.capture();
-    }
-
-    frameFences.emplace_back(frameSerial, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
-    ++frameSerial;
-    while (frameFences.size() > 8)
-    {
-        glDeleteSync(static_cast<GLsync>(frameFences.front().second));
-        frameFences.erase(frameFences.begin());
-    }
 
     drawCalls.clear();
     jointStaging.clear();
 }
 
+void RenderMgr::render_imgui()
+{
+    const rhi::TextureId swap = device->swapchain_texture();
+    if (swap && backbuffer != invalid_handle)
+    {
+        rhi::TextureRegion src, dst;
+        src.texture = textures[targets[backbuffer].colors[0]].id;
+        dst.texture = swap;
+        device->commands().blit_texture(src, dst, rhi::Filter::Nearest);
+    }
+    device->imgui_render(swap);
+}
+
+void RenderMgr::present()
+{
+    device->present();
+    device->imgui_new_frame();
+}
+
+std::uint64_t RenderMgr::imgui_texture(TextureHandle h) const
+{
+    if (!texture_alive(h))
+        return 0;
+    return device->imgui_texture(textures[h].id);
+}
+
 bool RenderMgr::frame_complete(std::uint64_t serial)
 {
-    if (serial >= frameSerial)
+    if (serial >= device->frame_serial())
         return false;
-    while (!frameFences.empty() && frameFences.front().first <= serial)
-    {
-        auto [s, sync] = frameFences.front();
-        const GLenum state = glClientWaitSync(static_cast<GLsync>(sync), 0, 0);
-        if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED)
-            return false;
-        glDeleteSync(static_cast<GLsync>(sync));
-        frameFences.erase(frameFences.begin());
-        if (s == serial)
-            return true;
-    }
-    return true;
+    return device->completed_serial() >= serial;
 }
 
 TextureHandle RenderMgr::default_texture(std::string_view sampler) const
@@ -523,31 +658,14 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
     FormatPool pool;
     pool.vertexCap = initial_vertex_cap;
     pool.indexCap = initial_index_cap;
-    pool.vbo = make_buffer(GLsizeiptr(pool.vertexCap) * sizeof(Vertex));
-    pool.ibo = make_buffer(GLsizeiptr(pool.indexCap) * sizeof(u32));
-
-    glGenVertexArrays(1, &pool.vao);
-    glBindVertexArray(pool.vao);
-
-    for (GLuint loc = 0; loc < std::size(attribs); ++loc)
-    {
-        const AttribInfo& a = attribs[loc];
-        if (!((fmt & a.flag) == a.flag))
-            continue;
-
-        glEnableVertexAttribArray(loc);
-        if (a.is_int)
-            glVertexAttribIFormat(loc, a.components, GL_UNSIGNED_SHORT, a.offset);
-        else
-            glVertexAttribFormat(loc, a.components, GL_FLOAT, GL_FALSE, a.offset);
-        glVertexAttribBinding(loc, 0);
-    }
-
-    glBindVertexBuffer(0, pool.vbo, 0, sizeof(Vertex));
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pool.ibo);
-
-    glBindVertexArray(0);
-
+    pool.vbo =
+        device->create_buffer({std::uint64_t(pool.vertexCap) * sizeof(Vertex),
+                               rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc,
+                               rhi::MemoryHint::GpuOnly, "vertex pool"});
+    pool.ibo =
+        device->create_buffer({std::uint64_t(pool.indexCap) * sizeof(u32),
+                               rhi::BufferUsage::Index | rhi::BufferUsage::TransferDst | rhi::BufferUsage::TransferSrc,
+                               rhi::MemoryHint::GpuOnly, "index pool"});
     return pools.emplace(fmt, pool).first->second;
 }
 
@@ -558,7 +676,7 @@ void RenderMgr::upload_materials()
     {
         if (!m.dirty || m.params.empty())
             continue;
-        upload(materialBuffer, m.gpuOffset, GLsizeiptr(m.params.size()), m.params.data());
+        device->update_buffer(materialBuffer, m.gpuOffset, m.params);
         m.dirty = false;
         uploaded += 1.0;
     }

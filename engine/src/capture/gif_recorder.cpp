@@ -1,6 +1,6 @@
 #include "capture/gif_recorder.hpp"
 
-#include <glad/glad.h>
+#include "graphics/render.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -41,27 +41,6 @@ namespace graphics
             if (job.thread.joinable())
                 job.thread.join();
         jobs.clear();
-        if (fbo)
-            glDeleteFramebuffers(1, &fbo);
-        if (tex)
-            glDeleteTextures(1, &tex);
-    }
-
-    void GifRecorder::ensure_gl()
-    {
-        if (fbo)
-            return;
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, outW, outH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glBindTexture(GL_TEXTURE_2D, 0);
-
-        glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
     void GifRecorder::save(std::string path)
@@ -105,7 +84,7 @@ namespace graphics
         jobs.push_back(Job{std::move(worker), std::move(done)});
     }
 
-    void GifRecorder::capture(double dt, int srcW, int srcH)
+    void GifRecorder::capture(double dt, RenderMgr& renderer)
     {
         if (!enabled)
             return;
@@ -117,24 +96,16 @@ namespace graphics
         if (acc > interval)
             acc = 0.0;
 
-        capture_frame(srcW, srcH);
+        capture_frame(renderer);
     }
 
-    void GifRecorder::capture_frame(int srcW, int srcH)
+    void GifRecorder::capture_frame(RenderMgr& renderer)
     {
-        if (!enabled || srcW <= 0 || srcH <= 0)
+        if (!enabled)
             return;
 
-        ensure_gl();
-
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-        glBlitFramebuffer(0, 0, srcW, srcH, 0, 0, outW, outH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, outW, outH, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!renderer.read_backbuffer_scaled(outW, outH, scratch))
+            return;
 
         auto& dst = ring[head];
         const size_t row = size_t(outW) * 4;

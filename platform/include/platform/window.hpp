@@ -28,8 +28,6 @@ struct WindowDescription
     bool resizable = true;
 
     WindowApi api = WindowApi::OpenGL;
-
-    std::string icon;
 };
 
 class Window

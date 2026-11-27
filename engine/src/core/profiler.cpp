@@ -1,7 +1,5 @@
 #include "core/profiler.hpp"
 
-#include <glad/glad.h>
-
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -86,7 +84,8 @@ namespace prof
             pop();
         while (!gpuOpen.empty())
             gpu_pop();
-        const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
+        const float ms =
+            std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
         push_capped(frameTimes, ms, history);
 
         for (auto& [path, series] : cpu)
@@ -141,18 +140,41 @@ namespace prof
             freeQueries.pop_back();
             return q;
         }
-        GLuint q = 0;
-        glGenQueries(1, &q);
-        return q;
+        return gpuTimer ? gpuTimer->create() : 0;
+    }
+
+    void Profiler::set_gpu_timer(GpuTimer* timer)
+    {
+        if (gpuTimer)
+        {
+            for (GpuFrame& f : gpuFrames)
+            {
+                for (const GpuScope& s : f.scopes)
+                {
+                    if (s.begin)
+                        gpuTimer->destroy(s.begin);
+                    if (s.end)
+                        gpuTimer->destroy(s.end);
+                }
+                f.scopes.clear();
+                f.pending = false;
+            }
+            for (u32 q : freeQueries)
+                gpuTimer->destroy(q);
+        }
+        freeQueries.clear();
+        gpuOpen.clear();
+        gpuStack.clear();
+        gpuTimer = timer;
     }
 
     void Profiler::gpu_push(std::string_view name)
     {
-        if (!enabled || !inFrame)
+        if (!enabled || !inFrame || !gpuTimer)
             return;
         std::string path = gpuStack.empty() ? std::string(name) : gpuStack.back() + "/" + std::string(name);
         const u32 q = acquire_query();
-        glQueryCounter(q, GL_TIMESTAMP);
+        gpuTimer->stamp(q);
         GpuFrame& slot = gpuFrames[frameIndex % gpu_latency];
         slot.scopes.push_back({path, q, 0});
         gpuOpen.push_back(u32(slot.scopes.size() - 1));
@@ -161,11 +183,11 @@ namespace prof
 
     void Profiler::gpu_pop()
     {
-        if (!enabled || !inFrame || gpuOpen.empty())
+        if (!enabled || !inFrame || gpuOpen.empty() || !gpuTimer)
             return;
         GpuFrame& slot = gpuFrames[frameIndex % gpu_latency];
         const u32 q = acquire_query();
-        glQueryCounter(q, GL_TIMESTAMP);
+        gpuTimer->stamp(q);
         slot.scopes[gpuOpen.back()].end = q;
         gpuOpen.pop_back();
         gpuStack.pop_back();
@@ -176,11 +198,10 @@ namespace prof
         std::unordered_map<std::string, float> totals, calls;
         for (const GpuScope& s : f.scopes)
         {
-            if (!s.begin || !s.end)
+            if (!s.begin || !s.end || !gpuTimer)
                 continue;
-            GLuint64 a = 0, b = 0;
-            glGetQueryObjectui64v(s.begin, GL_QUERY_RESULT, &a);
-            glGetQueryObjectui64v(s.end, GL_QUERY_RESULT, &b);
+            const std::uint64_t a = gpuTimer->read(s.begin);
+            const std::uint64_t b = gpuTimer->read(s.end);
             totals[s.path] += float(double(b - a) / 1.0e6);
             calls[s.path] += 1.0f;
             freeQueries.push_back(s.begin);

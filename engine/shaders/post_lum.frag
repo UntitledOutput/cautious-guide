@@ -4,9 +4,12 @@ in vec2 vUV;
 out vec4 FragColor;
 
 uniform sampler2D uSource;
-uniform int uFirst;
-uniform vec2 uDstSize;
-uniform vec4 uMeter;
+layout(std140) uniform Params
+{
+    vec4 uMeter;
+    vec2 uDstSize;
+    int uFirst;
+};
 
 void main()
 {

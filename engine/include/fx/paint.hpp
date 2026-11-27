@@ -111,7 +111,8 @@ namespace fx
         void flush_splats(ecs::World& world);
         void read_probe_results(ecs::World& world);
         void queue_probes(ecs::World& world, const physics::PhysicsWorld& physics);
-        void ensure_buffer(graphics::BufferHandle& buffer, size_t bytes);
+        void ensure_buffer(graphics::BufferHandle& buffer, size_t bytes,
+                           graphics::BufferUsage usage = graphics::BufferUsage::Storage);
 
         struct ProbeSlot
         {

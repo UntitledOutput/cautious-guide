@@ -1,7 +1,7 @@
 #include "core/engine.hpp"
 
 #include "core/profiler.hpp"
-
+#include "debug/debug_ui.hpp"
 #include "fx/paint.hpp"
 #include "fx/particle.hpp"
 #include "graphics/gltf_loader.hpp"
@@ -9,8 +9,6 @@
 #include "graphics/model_renderer.hpp"
 #include "graphics/render.hpp"
 #include "scene/transform_system.hpp"
-
-#include <glad/glad.h>
 
 #include <SDL.h>
 
@@ -22,33 +20,23 @@
 #include <string>
 #include <vector>
 
-static void APIENTRY gl_debug_callback(GLenum, GLenum, GLuint, GLenum severity, GLsizei, const GLchar* msg, const void*)
+static EngineConfiguration resolve_backend(EngineConfiguration cfg)
 {
-    if (severity == GL_DEBUG_SEVERITY_NOTIFICATION)
-        return;
-    std::fprintf(stderr, "[opengl] %s\n", msg);
-}
-
-static void enable_gl_dbg()
-{
-    if (!glDebugMessageCallback)
-        return;
-    glEnable(GL_DEBUG_OUTPUT);
-    glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
-    glDebugMessageCallback(gl_debug_callback, nullptr);
+    cfg.renderer.backend = graphics::rhi::Device::resolve(cfg.renderer.backend);
+    cfg.window.api = cfg.renderer.backend == graphics::rhi::Backend::Metal ? WindowApi::Metal : WindowApi::OpenGL;
+    cfg.renderer.vsync = cfg.window.vsync;
+    return cfg;
 }
 
 Engine::Engine(EngineConfiguration cfg)
-    : _cfg(std::move(cfg))
+    : _cfg(resolve_backend(std::move(cfg)))
     , _window(std::make_unique<Window>(_cfg.window))
-    , _renderMgr(std::make_unique<graphics::RenderMgr>(_cfg.renderer))
+    , _renderMgr(std::make_unique<graphics::RenderMgr>(_cfg.renderer, *_window))
     , _filesystem(std::make_unique<filesys::FilesystemOperator>(std::move(_cfg.filesystem)))
     , _input(std::make_unique<input::Input>())
     , _actions(std::make_unique<input::ActionMap>())
 {
-#ifndef NDEBUG
-    enable_gl_dbg();
-#endif
+    _window->begin_ui_frame();
     setup_file_operators();
 
     _models = std::make_unique<graphics::ModelCache>(*_renderMgr, *_filesystem);
@@ -74,8 +62,9 @@ Engine::Engine(EngineConfiguration cfg)
                 });
         });
 
-    _systems.add(core::Phase::FixedUpdate, core::order::physics, "physics",
-                 [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
+    _systems.add(
+        core::Phase::FixedUpdate, core::order::physics, "physics",
+        [](Engine& e, float dt) { e.physics().step(e.world(), dt); }, true);
 
     regen_world();
 }
@@ -94,8 +83,10 @@ int Engine::start(GameCtrl& game)
     constexpr bool capture_gif = false;
 
     prof::Profiler& profiler = prof::Profiler::get();
-    profiler.note("renderer", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
-    std::printf("GPU: %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    const char* backendName = _renderMgr->backend() == graphics::rhi::Backend::Metal ? "Metal" : "OpenGL";
+    profiler.note("renderer", _renderMgr->device_name());
+    profiler.note("backend", backendName);
+    std::printf("GPU: %s (%s)\n", _renderMgr->device_name().c_str(), backendName);
     profiler.note("tick_rate", std::to_string(_cfg.tick_rate));
 #ifdef NDEBUG
     profiler.note("build", "release");
@@ -120,6 +111,7 @@ int Engine::start(GameCtrl& game)
         std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
         _window->poll_events(*_input);
+        _actions->consume_tick();
         _actions->update(*_input);
         if (_input->key_press(SDL_SCANCODE_F9))
         {
@@ -131,8 +123,6 @@ int Engine::start(GameCtrl& game)
         }
         if (_window->should_close())
             _running = false;
-        if (_window->was_resized())
-            glViewport(0, 0, _window->framebuffer_width(), _window->framebuffer_height());
         stage.emplace("fixed_update");
         int ticks = 0;
         while (acc >= tick_step)
@@ -141,7 +131,6 @@ int Engine::start(GameCtrl& game)
             scene::store_previous_transforms(*_world);
             game.on_fixed_update(*this, tick_step);
             _systems.run(core::Phase::FixedUpdate, *this, float(tick_step));
-            _actions->consume_tick();
             acc -= tick_step;
         }
         profiler.count("fixed_ticks", double(ticks));
@@ -149,6 +138,8 @@ int Engine::start(GameCtrl& game)
         _physics->flush_events();
 
         stage.emplace("update");
+        _renderMgr->update_shaders(float(frame));
+        debug::draw_shader_errors(*this);
         game.on_update(*this, frame);
         _systems.run(core::Phase::Update, *this, float(frame));
         stage.emplace("render");
@@ -160,14 +151,14 @@ int Engine::start(GameCtrl& game)
         stage.emplace("imgui");
         {
             prof::GpuScope imguiGpu("imgui");
-            _window->render_ui();
+            _renderMgr->render_imgui();
         }
         gpuFrame.reset();
 
         if (capture_gif)
         {
             if (_frame_count < gif_frames)
-                _gif->capture_frame(_window->framebuffer_width(), _window->framebuffer_height());
+                _gif->capture_frame(*_renderMgr);
             if (_frame_count == gif_frames - 1)
             {
                 _gif->save("screenshot.gif");
@@ -176,7 +167,8 @@ int Engine::start(GameCtrl& game)
         }
 
         stage.emplace("present");
-        _window->present();
+        _renderMgr->present();
+        _window->begin_ui_frame();
         stage.reset();
         profiler.end_frame();
         _frame_count++;
