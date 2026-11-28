@@ -35,6 +35,8 @@ namespace fx
         constexpr float circle_filled = 0.85f;
         constexpr int tile_texels = 64;
         constexpr float tile_margin = 4.0f;
+        constexpr float block_margin = 1.0f;
+        constexpr u32 most_blocks = 65535;
 
         std::shared_ptr<const std::vector<PaintTile>> build_tiles(const graphics::CollisionGeometry& geo, int size)
         {
@@ -91,6 +93,61 @@ namespace fx
         }
     }
 
+    std::shared_ptr<const std::vector<PaintTile>> paint_blocks(const graphics::CollisionGeometry& geo, int size)
+    {
+        const int across = (size + paint_block_texels - 1) / paint_block_texels;
+        auto blocks = std::make_shared<std::vector<PaintTile>>(size_t(across) * size_t(across));
+        for (size_t t = 0; t + 2 < geo.indices.size(); t += 3)
+        {
+            const u32 ia = geo.indices[t], ib = geo.indices[t + 1], ic = geo.indices[t + 2];
+            const math::vec2 a = geo.uv1[ia] * float(size), b = geo.uv1[ib] * float(size),
+                             c = geo.uv1[ic] * float(size);
+            if (std::max({a.x, b.x, c.x}) < 0.0f || std::max({a.y, b.y, c.y}) < 0.0f)
+                continue;
+            const auto block = [&](float v)
+            { return std::clamp(int(std::floor(v / float(paint_block_texels))), 0, across - 1); };
+            const math::vec3 pa = geo.positions[ia], pb = geo.positions[ib], pc = geo.positions[ic];
+            const math::vec3 lo = vec_min(pa, vec_min(pb, pc)), hi = vec_max(pa, vec_max(pb, pc));
+            const math::vec2 ab = b - a, ac = c - a;
+            const float turn = ab.x * ac.y - ab.y * ac.x;
+            const bool flat = std::abs(turn) < 1e-4f;
+            const auto position = [&](float x, float y)
+            {
+                const float u = ((x - a.x) * ac.y - (y - a.y) * ac.x) / turn;
+                const float v = (ab.x * (y - a.y) - ab.y * (x - a.x)) / turn;
+                return pa + (pb - pa) * u + (pc - pa) * v;
+            };
+            const int lastX = block(std::max({a.x, b.x, c.x}) + block_margin);
+            const int lastY = block(std::max({a.y, b.y, c.y}) + block_margin);
+            for (int y = block(std::min({a.y, b.y, c.y}) - block_margin); y <= lastY; ++y)
+                for (int x = block(std::min({a.x, b.x, c.x}) - block_margin); x <= lastX; ++x)
+                {
+                    math::vec3 low = lo, high = hi;
+                    if (!flat)
+                    {
+                        const float x0 = float(x * paint_block_texels) - block_margin;
+                        const float y0 = float(y * paint_block_texels) - block_margin;
+                        const float x1 = x0 + float(paint_block_texels) + 2.0f * block_margin;
+                        const float y1 = y0 + float(paint_block_texels) + 2.0f * block_margin;
+                        const math::vec3 p0 = position(x0, y0), p1 = position(x1, y0);
+                        const math::vec3 p2 = position(x0, y1), p3 = position(x1, y1);
+                        low = vec_max(lo, vec_min(vec_min(p0, p1), vec_min(p2, p3)));
+                        high = vec_min(hi, vec_max(vec_max(p0, p1), vec_max(p2, p3)));
+                    }
+                    const math::vec3 slack{0.01f, 0.01f, 0.01f};
+                    low = low - slack;
+                    high = high + slack;
+                    if (low.x > high.x || low.y > high.y || low.z > high.z)
+                        continue;
+                    PaintTile& out = (*blocks)[size_t(y) * size_t(across) + size_t(x)];
+                    const bool empty = out.min.x > out.max.x;
+                    out.min = empty ? low : vec_min(out.min, low);
+                    out.max = empty ? high : vec_max(out.max, high);
+                }
+        }
+        return blocks;
+    }
+
     PaintShares paint_shares(float first, float second, float all, float whole)
     {
         if (all <= 0.0f)
@@ -127,7 +184,11 @@ namespace fx
         p.geometry = model.collision;
         const bool skinned = std::any_of(model.parts.begin(), model.parts.end(), [](const auto& part) { return part.skin >= 0; });
         if (p.geometry && !skinned && p.geometry->uv1.size() == p.geometry->positions.size())
+        {
             p.tiles = build_tiles(*p.geometry, size);
+            if (shaders.area != graphics::invalid_handle)
+                p.blocks = paint_blocks(*p.geometry, size);
+        }
 
         const std::vector<byte> blank(size_t(size) * size * 4, 0);
         p.paintTexture =
@@ -407,13 +468,27 @@ namespace fx
         {
             const PaintableObject& p = *q.paintable;
             const u32 across = u32((p.size + tile_texels - 1) / tile_texels);
+            const u32 blocksAcross = u32((p.size + paint_block_texels - 1) / paint_block_texels);
             const math::vec4 c = q.circle.centerRadius;
+            const math::vec3 center{c.x, c.y, c.z};
             const float reach = std::hypot(c.w, q.circle.normalHeight.w);
             firstJob.push_back(u32(jobs.size()));
+            const auto near = [&](const std::shared_ptr<const std::vector<PaintTile>>& bounds, u32 index)
+            {
+                return !bounds || ((*bounds)[index].min.x <= (*bounds)[index].max.x &&
+                                   within((*bounds)[index], center, reach));
+            };
+            constexpr u32 split = u32(tile_texels / paint_block_texels);
             for (u32 t = 0; t < across * across; ++t)
-                if (!p.tiles || ((*p.tiles)[t].min.x <= (*p.tiles)[t].max.x &&
-                                 within((*p.tiles)[t], {c.x, c.y, c.z}, reach)))
-                    jobs.push_back({t, u32(circles.size())});
+            {
+                if (!near(p.tiles, t))
+                    continue;
+                const u32 left = t % across * split, top = t / across * split;
+                for (u32 y = top; y < std::min(top + split, blocksAcross); ++y)
+                    for (u32 x = left; x < std::min(left + split, blocksAcross); ++x)
+                        if (near(p.blocks, y * blocksAcross + x))
+                            jobs.push_back({x | y << 16, u32(circles.size())});
+            }
             circles.push_back(q.circle);
             slot.owners.push_back(q.owner);
         }
@@ -436,7 +511,8 @@ namespace fx
             if (count > 0)
             {
                 auto d = renderer.make_dispatch(shaders.area);
-                d.groups = renderer.groups_for(shaders.area, count * u32(tile_texels), u32(tile_texels));
+                d.groups = renderer.groups_for(shaders.area, std::min(count, most_blocks) * u32(paint_block_texels),
+                                               u32(paint_block_texels));
                 renderer.set_dispatch_buffer(d, "Circles", slot.circleBuffer, graphics::Access::Read);
                 renderer.set_dispatch_buffer(d, "Jobs", slot.jobBuffer, graphics::Access::Read);
                 renderer.set_dispatch_buffer(d, "Areas", slot.areaBuffer, graphics::Access::ReadWrite);
@@ -690,7 +766,8 @@ namespace fx
                     const float scale = math::length(math::transform_dir(inside, {1, 0, 0}));
                     if (const float size = math::length(cross); size > 1e-8f)
                     {
-                        const float side = math::dot(cross, math::transform_dir(inside, hit->normal)) < 0.0f ? -1.0f : 1.0f;
+                        const bool behind = math::dot(cross, math::transform_dir(inside, hit->normal)) < 0.0f;
+                        const float side = behind ? -1.0f : 1.0f;
                         const math::vec3 n = cross * (side / size), center = at[a] * w.x + at[b] * w.y + at[c] * w.z;
                         areas.push_back({paintable,
                                          {{center.x, center.y, center.z, probe.radius * scale},
@@ -713,9 +790,9 @@ namespace fx
                   [](const Query& l, const Query& r) { return l.paintable < r.paintable; });
 
         ProbeSlot& slot = probeSlots[nextProbeSlot];
-        nextProbeSlot = (nextProbeSlot + 1) % u32(probeSlots.size());
         if (slot.count > 0)
-            consume_probe_slot(world, slot);
+            return;
+        nextProbeSlot = (nextProbeSlot + 1) % u32(probeSlots.size());
 
         queryStaging.clear();
         slot.owners.clear();

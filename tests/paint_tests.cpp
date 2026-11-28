@@ -87,7 +87,8 @@ namespace
         }
 
         void run(const std::vector<std::pair<std::string, std::pair<rhi::BufferId, size_t>>>& buffers,
-                 const std::vector<std::pair<std::string, rhi::TextureId>>& images, u32 groups)
+                 const std::vector<std::pair<std::string, rhi::TextureId>>& images, u32 groups,
+                 u32 groupsDown = 0)
         {
             rhi::CommandBuffer& cmd = dev.commands();
             cmd.begin_compute_pass("paint");
@@ -99,7 +100,7 @@ namespace
                 cmd.bind_storage_buffer(binding(name).slot, buffer.first, 0, buffer.second);
             for (const auto& [name, image] : images)
                 cmd.bind_storage_image(binding(name).slot, image, Access::ReadWrite);
-            cmd.dispatch(groups, groups, 1);
+            cmd.dispatch(groups, groupsDown ? groupsDown : groups, 1);
             cmd.end_compute_pass();
         }
     };
@@ -236,8 +237,9 @@ namespace
             const std::vector<math::vec4> circles{{x, 0.0f, 0.0f, radius},
                                                   {normalUp.x, normalUp.y, normalUp.z, 10.0f}};
             const auto areas = buffer(std::vector<u32>(3, 0));
-            pass.run({{"Circles", buffer(circles)}, {"Jobs", buffer(std::vector<u32>(2, 0))}, {"Areas", areas}},
-                     {{"paintTex", paint}, {"positionTex", position}, {"normalTex", normal}}, 8);
+            const std::vector<std::array<u32, 2>> blocks{{0, 0}, {1, 0}, {1 << 16, 0}, {1 | 1 << 16, 0}};
+            pass.run({{"Circles", buffer(circles)}, {"Jobs", buffer(blocks)}, {"Areas", areas}},
+                     {{"paintTex", paint}, {"positionTex", position}, {"normalTex", normal}}, u32(blocks.size()), 1);
             const std::vector<float> found = read(areas, area_scale * 64.0f);
             return fx::paint_shares(found[0], found[1], found[2], math::radians(180.0f));
         }
@@ -252,6 +254,36 @@ TEST_CASE("paint: shares never count less ground than the circle")
     CHECK(fx::paint_shares(5, 0, 5, 10).teams[0] == doctest::Approx(0.5f));
     CHECK(fx::paint_shares(5, 10, 20, 10).teams[0] == doctest::Approx(0.25f));
     CHECK(fx::paint_shares(5, 10, 20, 10).teams[1] == doctest::Approx(0.5f));
+}
+
+TEST_CASE("paint: every spot lies inside the bounds of its block, and the bounds stay tight")
+{
+    constexpr int size = 256;
+    graphics::CollisionGeometry geo;
+    geo.positions = {{0, 0, 0}, {400, 0, 0}, {0, 80, 400}, {-50, 7, 3}, {-40, 9, 3}, {-50, 7, 20}};
+    geo.uv1 = {{0.05f, 0.05f}, {0.9f, 0.1f}, {0.1f, 0.85f}, {0.9f, 0.9f}, {0.93f, 0.9f}, {0.9f, 0.96f}};
+    geo.indices = {0, 1, 2, 3, 4, 5};
+    const auto blocks = fx::paint_blocks(geo, size);
+    constexpr int across = size / fx::paint_block_texels, steps = 60;
+    REQUIRE(blocks->size() == size_t(across * across));
+    int outside = 0;
+    for (u32 t = 0; t < 6; t += 3)
+        for (int i = 0; i <= steps; ++i)
+            for (int j = 0; i + j <= steps; ++j)
+            {
+                const float u = float(i) / steps, v = float(j) / steps, w = 1.0f - u - v;
+                const math::vec2 uv = geo.uv1[t] * w + geo.uv1[t + 1] * u + geo.uv1[t + 2] * v;
+                const math::vec3 p = geo.positions[t] * w + geo.positions[t + 1] * u + geo.positions[t + 2] * v;
+                const int x = int(uv.x * size) / fx::paint_block_texels, y = int(uv.y * size) / fx::paint_block_texels;
+                const fx::PaintTile& block = (*blocks)[size_t(y * across + x)];
+                outside += p.x < block.min.x || p.y < block.min.y || p.z < block.min.z || p.x > block.max.x ||
+                           p.y > block.max.y || p.z > block.max.z;
+            }
+    CHECK(outside == 0);
+    float widest = 0.0f;
+    for (const fx::PaintTile& block : *blocks)
+        widest = std::max(widest, block.max.x - block.min.x);
+    CHECK(widest < 30.0f);
 }
 
 TEST_CASE("paint: gains are the floor that changed hands")

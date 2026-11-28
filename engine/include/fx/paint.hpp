@@ -86,6 +86,10 @@ namespace fx
         math::vec3 max{-1.0f, -1.0f, -1.0f};
     };
 
+    constexpr int paint_block_texels = 8;
+
+    std::shared_ptr<const std::vector<PaintTile>> paint_blocks(const graphics::CollisionGeometry& geometry, int size);
+
     struct PaintableObject
     {
         graphics::RenderTargetHandle bakeTarget = graphics::invalid_handle;
@@ -98,6 +102,7 @@ namespace fx
         std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
+        std::shared_ptr<const std::vector<PaintTile>> blocks;
         int size = 0;
         u32 revision = 0;
     };

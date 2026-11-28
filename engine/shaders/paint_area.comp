@@ -35,16 +35,11 @@ layout(rgba16f) readonly uniform image2D normalTex;
 
 #include "include/paint_surface.glsl"
 
-const int tile_texels = 64;
-
 void main()
 {
     ivec2 size = imageSize(paintTex);
-    uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
-    uvec2 job = jobs[jobOffset + gl_WorkGroupID.x / groups];
-    int across = (size.x + tile_texels - 1) / tile_texels;
-    ivec2 px = ivec2(int(job.x) % across, int(job.x) / across) * tile_texels +
-               ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
+    uvec2 job = jobs[jobOffset + gl_WorkGroupID.x];
+    ivec2 px = ivec2(uvec2(job.x & 0xffffu, job.x >> 16) * gl_WorkGroupSize.xy + gl_LocalInvocationID.xy);
     if (any(greaterThanEqual(px, size)))
         return;
 
