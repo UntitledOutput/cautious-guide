@@ -12,7 +12,7 @@ net::NetworkTransport::NetworkTransport() {
 }
 
 net::NetworkTransport::~NetworkTransport() {
-    disconnect();
+    shutdown();
     enet_host_destroy(client);
     enet_deinitialize();
 }
@@ -57,13 +57,36 @@ void net::NetworkTransport::connect(const std::string& address) {
 
 }
 
-void net::NetworkTransport::disconnect() {
-    if (peer) {
-        enet_peer_disconnect(peer, 0);
-        peer = nullptr;
+void net::NetworkTransport::shutdown()
+{
+    if (!client)
+        return;
+
+    for (auto& [id, p] : peers)
+        enet_peer_disconnect(p, 0);
+
+    ENetEvent event;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+    while (!peers.empty() && std::chrono::steady_clock::now() < deadline)
+    {
+        if (enet_host_service(client, &event, 10) <= 0)
+            continue;
+        if (event.type == ENET_EVENT_TYPE_RECEIVE)
+            enet_packet_destroy(event.packet);
+        else if (event.type == ENET_EVENT_TYPE_DISCONNECT)
+            peers.erase(PeerId(reinterpret_cast<uintptr_t>(event.peer->data)));
     }
+
+    for (auto& [id, p] : peers)
+        enet_peer_reset(p);
+    peers.clear();
+    peer = nullptr;
+
+    enet_host_destroy(client);
+    client = nullptr;
     _state = Disconnected;
 }
+
 
 void net::NetworkTransport::poll(std::vector<Event> &out) {
     if (client == nullptr)
@@ -79,6 +102,7 @@ void net::NetworkTransport::poll(std::vector<Event> &out) {
                 event.peer->data = reinterpret_cast<void*>(uintptr_t(id));
                 peers[id] = event.peer;
                 out.push_back({EventType::Connected, id});
+                enet_peer_timeout(event.peer, 0, 2000, 5000);
                 break;
             }
             case ENET_EVENT_TYPE_RECEIVE:
