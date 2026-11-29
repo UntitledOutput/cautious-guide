@@ -12,6 +12,11 @@
 
 namespace fx
 {
+    namespace
+    {
+        constexpr float coverage_floor_cos = 0.5f;
+    }
+
     PaintMgr::PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders)
         : renderer(_renderer)
         , shaders(_shaders)
@@ -22,10 +27,11 @@ namespace fx
         set_stamps({});
     }
 
-    PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model)
+    PaintableObject PaintMgr::create_paintable(const graphics::ModelAsset& model, int textureSize)
     {
-        const int size = globalPaintTextureSize;
+        const int size = textureSize > 0 ? textureSize : globalPaintTextureSize;
         PaintableObject p;
+        p.size = size;
 
         p.bakeTarget = renderer.create_render_target(
             {size, size, {graphics::PixelFormat::RGBA32F, graphics::PixelFormat::RGBA16F}});
@@ -66,24 +72,51 @@ namespace fx
     PaintCoverage PaintMgr::count_coverage(const PaintableObject& p)
     {
         PaintCoverage out;
-        if (p.bakeTarget == graphics::invalid_handle || p.displayTexture == graphics::invalid_handle)
+        if (p.bakeTarget == graphics::invalid_handle || p.paintTexture == graphics::invalid_handle)
             return out;
 
-        const size_t texels = size_t(globalPaintTextureSize) * size_t(globalPaintTextureSize);
-        std::vector<byte> paint(texels * 2);
+        const int side = p.size > 0 ? p.size : globalPaintTextureSize;
+        const size_t texels = size_t(side) * size_t(side);
+        std::vector<std::uint32_t> paint(texels);
         std::vector<float> positions(texels * 4);
-        renderer.read_texture(p.displayTexture, paint);
+        std::vector<std::uint16_t> normals(texels * 4);
+        renderer.read_texture(p.paintTexture, {reinterpret_cast<byte*>(paint.data()), paint.size() * sizeof(std::uint32_t)});
         renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 0),
                               {reinterpret_cast<byte*>(positions.data()), positions.size() * sizeof(float)});
+        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 1),
+                              {reinterpret_cast<byte*>(normals.data()), normals.size() * sizeof(std::uint16_t)});
+
+        const auto half_to_float = [](std::uint16_t h)
+        {
+            const std::uint32_t sign = std::uint32_t(h & 0x8000u) << 16;
+            const std::uint32_t exp = (h >> 10) & 0x1Fu;
+            const std::uint32_t man = h & 0x3FFu;
+            std::uint32_t bits;
+            if (exp == 0)
+                bits = sign;
+            else if (exp == 31)
+                bits = sign | 0x7F800000u | (man << 13);
+            else
+                bits = sign | ((exp + 112u) << 23) | (man << 13);
+            float f;
+            std::memcpy(&f, &bits, sizeof f);
+            return f;
+        };
 
         for (size_t i = 0; i < texels; ++i)
         {
             if (positions[i * 4 + 3] <= 0.0f)
                 continue;
-            ++out.paintable;
-            if (paint[i * 2] < 128)
+            const float y = positions[i * 4 + 1];
+            if (y < paintMinY || y > paintMaxY)
                 continue;
-            const int team = std::clamp(int(paint[i * 2 + 1] * 3.0f / 255.0f + 0.5f), 0, 3);
+            if (half_to_float(normals[i * 4 + 1]) < coverage_floor_cos)
+                continue;
+            ++out.paintable;
+            const std::uint32_t bits = paint[i];
+            if ((bits & 0xFFu) < 128u)
+                continue;
+            const int team = std::clamp(int(float((bits >> 8) & 0xFFu) * 3.0f / 255.0f + 0.5f), 0, 3);
             ++out.teams[size_t(team)];
         }
         return out;
@@ -131,6 +164,10 @@ namespace fx
     void PaintMgr::apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color,
                                float size, int stamp, math::vec3 direction, float heightRange)
     {
+        if (position.y < paintMinY || position.y > paintMaxY)
+            return;
+        if (heightRange <= 0.0f && layerHeight > 0.0f)
+            heightRange = layerHeight * 0.5f;
         math::vec4 stampData{0, 0, 0, -1};
         if (stamp >= 0 && stamp < int(stampAspects.size()))
         {
@@ -242,10 +279,10 @@ namespace fx
             renderer.resize_buffer(splatBuffer, bytes * 2);
         renderer.update_buffer(splatBuffer, 0, {reinterpret_cast<const byte*>(splatStaging.data()), bytes});
 
-        const u32 size = u32(globalPaintTextureSize);
         for (const Batch& b : batches)
         {
             const PaintableObject& p = *b.paintable;
+            const u32 size = u32(p.size > 0 ? p.size : globalPaintTextureSize);
             const graphics::TextureHandle position = renderer.render_target_texture(p.bakeTarget, 0);
             const graphics::TextureHandle normal = renderer.render_target_texture(p.bakeTarget, 1);
 

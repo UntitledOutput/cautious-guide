@@ -127,15 +127,13 @@ void main()
             team = color;
             coverage = min(1.0, coverage + f);
         }
-        else
+        else if (f >= 0.5 || f > coverage)
         {
-            coverage -= f;
-            if (coverage < 0.0)
-            {
-                team = color;
-                coverage = min(1.0, -coverage);
-            }
+            team = color;
+            coverage = max(f, 0.5);
         }
+        else
+            continue;
         changed = true;
     }
 
