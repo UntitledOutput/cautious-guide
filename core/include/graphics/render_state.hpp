@@ -24,6 +24,8 @@ namespace graphics
         Multiply
     };
 
+    constexpr u8 all_shadow_layers = 0xff;
+
     struct RenderState
     {
         bool blend = false, depthWrite = true, cullBack = true;
@@ -36,5 +38,7 @@ namespace graphics
         bool noDepthTest = false;
         bool additive = false;
         BlendMode blendMode = BlendMode::Alpha;
+        u8 shadowLayers = all_shadow_layers;
+        bool shadowOnly = false;
     };
 }

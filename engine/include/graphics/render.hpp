@@ -266,7 +266,9 @@ namespace graphics
         rhi::Backend backend() const { return device->backend(); }
 
         void render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
-                               const std::function<void()>& submit);
+                               const std::function<void()>& submit, const ShadowPassOptions& options = {});
+        void filter_texture(TextureHandle source, RenderTargetHandle target, ShaderHandle shader,
+                            const math::vec4& params);
         RenderTargetHandle create_render_target(const RenderTargetDescriptor& descriptor);
 
         TextureHandle render_target_texture(RenderTargetHandle h, u32 attachment = 0) const
@@ -446,6 +448,7 @@ namespace graphics
             std::array<PixelFormat, rhi::max_color_attachments> colors{};
             u8 colorCount = 0;
             PixelFormat depth = PixelFormat::None;
+            float biasConstant = 0.0f, biasSlope = 0.0f;
 
             bool operator==(const PipelineKey& o) const;
         };
@@ -617,6 +620,7 @@ namespace graphics
         bool cullFrozen = false;
         bool cullOffscreen = false;
         u32 cullPlaneCount = 6;
+        float passBiasConstant = 0.0f, passBiasSlope = 0.0f;
         u32 culledLastFrame = 0;
         Frustum frozenFrustum{};
 

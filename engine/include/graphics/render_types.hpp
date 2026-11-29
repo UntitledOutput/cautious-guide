@@ -128,6 +128,14 @@ namespace graphics
 
         bool castShadow = true;
         bool cull = true;
+        u8 shadowLayers = all_shadow_layers;
+    };
+
+    struct ShadowPassOptions
+    {
+        u8 layers = all_shadow_layers;
+        float biasConstant = 0.0f;
+        float biasSlope = 0.0f;
     };
 
     enum class UiWrap : u8

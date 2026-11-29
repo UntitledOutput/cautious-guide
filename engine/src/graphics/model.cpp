@@ -829,10 +829,15 @@ void graphics::submit_model(RenderMgr& r, const ModelAsset& model, const math::m
         if (part.materialSlot < overrides.size() && overrides[part.materialSlot] != invalid_material)
             mat = overrides[part.materialSlot];
 
+        const RenderState source = r.material_state(model.materials[part.materialSlot]);
+        if (source.shadowOnly && !r.shadow_pass())
+            continue;
+
         DrawCall dc{};
         dc.mesh = part.mesh;
         dc.material = mat;
         dc.castShadow = castShadow;
+        dc.shadowLayers = source.shadowLayers;
         if (part.skin >= 0)
         {
             const SkinData& skin = model.skins[size_t(part.skin)];
