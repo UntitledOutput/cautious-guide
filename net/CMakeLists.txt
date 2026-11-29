@@ -23,6 +23,10 @@ target_link_libraries(engine_net
         CURL::libcurl
 )
 
+if (WIN32)
+    target_link_libraries(engine_net PUBLIC ws2_32 winmm)
+endif()
+
 target_compile_features(engine_net PUBLIC cxx_std_20)
 
 target_precompile_headers(engine_net PRIVATE ${ENGINE_PCH_HEADERS})
