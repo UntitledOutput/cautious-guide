@@ -1,4 +1,5 @@
 find_package(unofficial-enet CONFIG REQUIRED)
+find_package(CURL REQUIRED)
 
 
 file(GLOB_RECURSE NET_SOURCES CONFIGURE_DEPENDS
@@ -19,6 +20,7 @@ target_link_libraries(engine_net
         engine_core
         PRIVATE
         unofficial::enet::enet
+        CURL::libcurl
 )
 
 target_compile_features(engine_net PUBLIC cxx_std_20)
