@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <span>
 #include <stdexcept>
@@ -77,6 +78,13 @@ namespace
             fmt |= VertexFormat::UV1;
             for (size_t i = 0; i < n; ++i)
                 verts[i].uv1 = m.uvs[1][i];
+        }
+
+        if (const auto& paint = paint_uvs(m); paint.size() == n)
+        {
+            fmt |= VertexFormat::UV2;
+            for (size_t i = 0; i < n; ++i)
+                verts[i].uv2 = paint[i];
         }
 
         if (m.joints.size() == n)
@@ -311,12 +319,170 @@ void ModelCache::release(ModelHandle h)
     asset.released = true;
 }
 
+const std::vector<math::vec2>& graphics::paint_uvs(const MeshData& mesh)
+{
+    return mesh.uvs[paint_uv_set].empty() ? mesh.uvs[1] : mesh.uvs[paint_uv_set];
+}
+
+namespace
+{
+    template <class F>
+    void raster_uv_triangles(const MeshData& mesh, int grid, F&& texel)
+    {
+        const auto& uv = mesh.uvs[1];
+        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+        {
+            const math::vec2 a = uv[mesh.indices[t]], b = uv[mesh.indices[t + 1]], c = uv[mesh.indices[t + 2]];
+            const float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            if (std::fabs(area) < 1e-12f)
+                continue;
+            const int x0 = std::max(0, int(std::floor(std::min({a.x, b.x, c.x}) * grid)));
+            const int x1 = std::min(grid, int(std::ceil(std::max({a.x, b.x, c.x}) * grid)));
+            const int y0 = std::max(0, int(std::floor(std::min({a.y, b.y, c.y}) * grid)));
+            const int y1 = std::min(grid, int(std::ceil(std::max({a.y, b.y, c.y}) * grid)));
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                {
+                    const float px = (float(x) + 0.5f) / float(grid), py = (float(y) + 0.5f) / float(grid);
+                    const float w0 = ((b.x - px) * (c.y - py) - (c.x - px) * (b.y - py)) / area;
+                    const float w1 = ((c.x - px) * (a.y - py) - (a.x - px) * (c.y - py)) / area;
+                    if (w0 >= 0.0f && w1 >= 0.0f && w0 + w1 <= 1.0f)
+                        texel(size_t(y) * size_t(grid) + size_t(x));
+                }
+        }
+    }
+
+    float triangle_area(math::vec3 a, math::vec3 b, math::vec3 c) { return 0.5f * math::length(math::cross(b - a, c - a)); }
+
+    float uv_area(math::vec2 a, math::vec2 b, math::vec2 c)
+    {
+        return 0.5f * std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+    }
+
+    struct PaintRect
+    {
+        size_t mesh = 0;
+        math::vec2 lo{}, hi{};
+        float density = 1.0f;
+        float w = 0.0f, h = 0.0f;
+        math::vec2 origin{};
+    };
+
+    bool shelf_pack(std::vector<PaintRect>& rects, float scale, float pad)
+    {
+        float x = pad, y = pad, row = 0.0f;
+        for (PaintRect& r : rects)
+        {
+            const float w = r.w * scale, h = r.h * scale;
+            if (w > 1.0f - 2.0f * pad)
+                return false;
+            if (x + w > 1.0f - pad)
+            {
+                y += row + pad;
+                x = pad;
+                row = 0.0f;
+            }
+            r.origin = {x, y};
+            x += w + pad;
+            row = std::max(row, h);
+        }
+        return y + row <= 1.0f - pad;
+    }
+}
+
+bool graphics::generate_paint_uvs(ModelData& data)
+{
+    constexpr int grid = 256;
+    constexpr float pad = 0.004f;
+    std::vector<int> owner(size_t(grid) * grid, -1);
+    size_t covered = 0, shared = 0;
+    for (size_t mi = 0; mi < data.meshes.size(); ++mi)
+    {
+        const MeshData& mesh = data.meshes[mi];
+        if (mesh.uvs[1].size() != mesh.positions.size())
+            continue;
+        raster_uv_triangles(mesh, grid,
+                            [&](size_t i)
+                            {
+                                ++covered;
+                                if (owner[i] >= 0 && owner[i] != int(mi))
+                                    ++shared;
+                                else
+                                    owner[i] = int(mi);
+                            });
+    }
+    if (covered == 0 || shared * 50 < covered)
+        return false;
+
+    std::vector<PaintRect> rects;
+    for (size_t mi = 0; mi < data.meshes.size(); ++mi)
+    {
+        const MeshData& mesh = data.meshes[mi];
+        const auto& uv = mesh.uvs[1];
+        if (uv.size() != mesh.positions.size() || uv.empty())
+            continue;
+        PaintRect r;
+        r.mesh = mi;
+        r.lo = uv[0];
+        r.hi = uv[0];
+        for (const math::vec2& p : uv)
+        {
+            r.lo = {std::min(r.lo.x, p.x), std::min(r.lo.y, p.y)};
+            r.hi = {std::max(r.hi.x, p.x), std::max(r.hi.y, p.y)};
+        }
+        float world = 0.0f, flat = 0.0f;
+        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+        {
+            const u32 a = mesh.indices[t], b = mesh.indices[t + 1], c = mesh.indices[t + 2];
+            world += triangle_area(mesh.positions[a], mesh.positions[b], mesh.positions[c]);
+            flat += uv_area(uv[a], uv[b], uv[c]);
+        }
+        r.density = flat > 1e-12f ? std::sqrt(world / flat) : 1.0f;
+        r.w = std::max(r.hi.x - r.lo.x, 1e-4f) * r.density;
+        r.h = std::max(r.hi.y - r.lo.y, 1e-4f) * r.density;
+        rects.push_back(r);
+    }
+    if (rects.empty())
+        return false;
+
+    std::sort(rects.begin(), rects.end(), [](const PaintRect& a, const PaintRect& b) { return a.h > b.h; });
+    float lo = 0.0f, hi = 0.0f;
+    for (const PaintRect& r : rects)
+        hi = std::max(hi, 1.0f / std::max(r.w, r.h));
+    for (int i = 0; i < 40; ++i)
+    {
+        const float mid = (lo + hi) * 0.5f;
+        if (shelf_pack(rects, mid, pad))
+            lo = mid;
+        else
+            hi = mid;
+    }
+    shelf_pack(rects, lo, pad);
+
+    for (const PaintRect& r : rects)
+    {
+        MeshData& mesh = data.meshes[r.mesh];
+        const float k = r.density * lo;
+        auto& out = mesh.uvs[paint_uv_set];
+        out.resize(mesh.uvs[1].size());
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = r.origin + (mesh.uvs[1][i] - r.lo) * k;
+    }
+    return true;
+}
+
 void graphics::compute_node_world(std::span<const NodeData> nodes, std::span<math::mat4> out)
 {
     for (size_t i = 0; i < nodes.size(); ++i)
     {
         const NodeData& n = nodes[i];
         math::mat4 local = math::translate(n.translation) * math::to_mat4(n.rotation) * math::scale(n.scale);
+        if (n.segmentScaleCompensate && n.parent >= 0)
+        {
+            const math::vec3 ps = nodes[size_t(n.parent)].scale;
+            local = math::translate(n.translation) * math::scale(math::vec3{ps.x != 0.0f ? 1.0f / ps.x : 1.0f, ps.y != 0.0f ? 1.0f / ps.y : 1.0f, ps.z != 0.0f ? 1.0f / ps.z : 1.0f}) *
+                    math::to_mat4(n.rotation) * math::scale(n.scale);
+        }
         out[i] = n.parent < 0 ? local : out[size_t(n.parent)] * local;
     }
 }

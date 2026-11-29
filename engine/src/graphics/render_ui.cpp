@@ -108,6 +108,7 @@ void RenderMgr::render_ui(const FrameData& fd)
         set("uAlphaCombine", IVec2{int(s.alphaCombine[0]), int(s.alphaCombine[1])});
         set("uShade", int(s.shade));
         set("uAlphaTest", math::vec2{float(s.alphaFunc), s.alphaRef});
+        set("uIndirect", s.indirect);
         bind_params(layout, params);
 
         if (s.clipped)

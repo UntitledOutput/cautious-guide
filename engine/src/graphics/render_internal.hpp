@@ -23,7 +23,8 @@ namespace graphics::detail
         {VertexFormat::UV0, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv0)},
         {VertexFormat::Joints, rhi::VertexAttribFormat::UShort4, offsetof(Vertex, joints)},
         {VertexFormat::Weights, rhi::VertexAttribFormat::Float4, offsetof(Vertex, weights)},
-        {VertexFormat::UV1, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv1)}};
+        {VertexFormat::UV1, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv1)},
+        {VertexFormat::UV2, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv2)}};
 
     inline std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return a ? (v + a - 1) / a * a : v; }
 

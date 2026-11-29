@@ -15,6 +15,7 @@ layout(std140) uniform Params
     ivec2 uAlphaCombine;
     int uTextureCount;
     int uShade;
+    vec4 uIndirect;
 };
 
 out vec2 vUV0;
