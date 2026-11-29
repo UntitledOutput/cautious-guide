@@ -21,9 +21,7 @@ void main()
             for (int x = 0; x < 4; ++x)
             {
                 vec2 uv = (vec2(p) + (vec2(x, y) + 0.5) / 4.0) / uDstSize * uMeter.zw + uMeter.xy;
-                vec3 c = textureLod(uSource, uv, 0.0).rgb;
-                float l = dot(c, vec3(0.299, 0.587, 0.114));
-                sum += l <= 10.0 ? l : 0.0;
+                sum += dot(textureLod(uSource, uv, 0.0).rgb, vec3(0.2989, 0.5866, 0.1144));
             }
     }
     else

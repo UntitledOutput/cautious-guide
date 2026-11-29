@@ -36,9 +36,16 @@ namespace
         std::vector<byte> data;
     };
 
+    constexpr int max_radial_samples = 64;
+
     constexpr RenderState post_state{.blend = false, .depthWrite = false, .cullBack = false};
     constexpr RenderState post_additive_state{
         .blend = true, .depthWrite = false, .cullBack = false, .additive = true};
+
+    constexpr RenderState post_blend_state(BlendMode mode)
+    {
+        return {.blend = true, .depthWrite = false, .cullBack = false, .blendMode = mode};
+    }
 }
 
 void RenderMgr::copy_scene_color(RenderTargetHandle source)
@@ -191,6 +198,9 @@ void RenderMgr::ensure_post_targets(int w, int h)
     const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
     for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
         destroy_render_target(t);
+    for (RenderTargetHandle t : radialTargets)
+        destroy_render_target(t);
+    radialTargets.clear();
     hdrTarget = create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::Depth32F, {0.1f, 0.1f, 0.12f, 1.0f}});
     bloomA = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
     bloomB = create_render_target({hw, hh, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
@@ -221,18 +231,49 @@ void RenderMgr::ensure_post_targets(int w, int h)
     }
     postW = w;
     postH = h;
+    prepare_radial_pipelines();
+}
+
+RenderTargetHandle RenderMgr::radial_target(float resolution)
+{
+    const float scale = std::clamp(resolution, 0.1f, 1.0f);
+    const int w = std::max(1, int(float(postW) * scale)), h = std::max(1, int(float(postH) * scale));
+    for (RenderTargetHandle t : radialTargets)
+        if (targets[t].width == w && targets[t].height == h)
+            return t;
+    const RenderTargetHandle made =
+        create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    textures[targets[made].colors[0]].sampler = sampler(linear_clamp_sampler(false));
+    radialTargets.push_back(made);
+    return made;
+}
+
+void RenderMgr::prepare_radial_pipelines()
+{
+    if (postDof == invalid_handle || postRadialBlur == invalid_handle || postRadialDisc == invalid_handle)
+        return;
+    const PassFormats saved = passFormats;
+    passFormats = {};
+    passFormats.colorCount = 1;
+    passFormats.colors[0] = PixelFormat::RGBA16F;
+    const auto prepare = [&](ShaderHandle shader, const RenderState& state)
+    { pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, state, false)); };
+    prepare(postDof, post_blend_state(BlendMode::Alpha));
+    prepare(postRadialBlur, post_state);
+    prepare(postRadialDisc, post_blend_state(BlendMode::Alpha));
+    passFormats = saved;
 }
 
 void RenderMgr::run_post(const FrameData& fd)
 {
     rhi::CommandBuffer& cmd = device->commands();
 
-    const auto draw =
-        [&](RenderTargetHandle target, ShaderHandle shader, const ParamBlock& params, const auto& bindTextures)
+    const auto draw_with = [&](const RenderState& state, RenderTargetHandle target, ShaderHandle shader,
+                               const ParamBlock& params, const auto& bindTextures)
     {
-        begin_pass(target, rhi::LoadOp::DontCare);
+        begin_pass(target, state.blend ? rhi::LoadOp::Load : rhi::LoadOp::DontCare);
         const GpuShader& s = shaders[shader];
-        const rhi::PipelineId pso = pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, post_state, false));
+        const rhi::PipelineId pso = pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, state, false));
         if (pso)
         {
             cmd.set_pipeline(pso);
@@ -244,6 +285,8 @@ void RenderMgr::run_post(const FrameData& fd)
         }
         end_pass();
     };
+    const auto draw = [&](RenderTargetHandle target, ShaderHandle shader, const ParamBlock& params,
+                          const auto& bindTextures) { draw_with(post_state, target, shader, params, bindTextures); };
 
     const auto blur =
         [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations, float spread)
@@ -264,6 +307,79 @@ void RenderMgr::run_post(const FrameData& fd)
     };
 
     const TextureHandle sceneTex = targets[hdrTarget].colors[0];
+    const auto soften_and_overlay = [&]
+    {
+        if (post_.dof)
+            blur(sceneTex, dofA, dofB, 2, 1.0f);
+
+        if (!postDraws.empty())
+        {
+            begin_pass(postOverlay, rhi::LoadOp::Load);
+            for (const PostDraw& d : postDraws)
+            {
+                const GpuShader& s = shaders[d.shader];
+                const rhi::PipelineId pso =
+                    pipeline(key_for(d.shader, LayoutKind::Empty, VertexFormat::None, post_additive_state, false));
+                if (!pso)
+                    continue;
+                cmd.set_pipeline(pso);
+                bind_frame(s.layout, fd);
+                std::vector<byte> block(s.layout.blockSize, 0);
+                std::memcpy(block.data(), d.params.data(),
+                            std::min(block.size(), d.params.size() * sizeof(math::vec4)));
+                bind_params(s.layout, block);
+                bind_named_samplers(s.layout);
+                bind_named_texture(s.layout, "uTexture", d.texture);
+                bind_named_texture(s.layout, "uDepth", targets[hdrTarget].depth);
+                cmd.draw(d.vertexCount, 1, 0);
+            }
+            end_pass();
+        }
+    };
+
+    const math::vec4 vignetteShape{post_.vignetteRange.x, post_.vignetteRange.y, post_.vignetteScale.x,
+                                   post_.vignetteScale.y};
+    const math::vec4 vignetteOffset{post_.vignetteOffset.x, post_.vignetteOffset.y,
+                                    post_.vignette && post_.dof ? post_.vignetteBlur : 0.0f, 0.0f};
+    const bool radial = offscreenDepth == 0 && !radialBlurs.empty() && postDof != invalid_handle &&
+                        postRadialBlur != invalid_handle && postRadialDisc != invalid_handle;
+    if (radial)
+    {
+        soften_and_overlay();
+        if (post_.dof)
+        {
+            ParamBlock p(shaders[postDof].layout);
+            p.set("uFocus", math::vec4{post_.dofStart, post_.dofEnd, post_.dofLevel, 0.0f});
+            p.set("uVignetteShape", vignetteShape);
+            p.set("uVignetteOffset", vignetteOffset);
+            draw_with(post_blend_state(BlendMode::Alpha), postOverlay, postDof, p,
+                      [&](const ShaderLayout& l)
+                      {
+                          bind_named_texture(l, "uSource", targets[dofB].colors[0]);
+                          bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
+                      });
+        }
+        for (const RadialBlur& r : radialBlurs)
+        {
+            const math::vec2 center{r.center.x * 0.5f + 0.5f, r.center.y * 0.5f + 0.5f};
+            const RenderTargetHandle blurred = radial_target(r.resolution);
+            ParamBlock streaks(shaders[postRadialBlur].layout);
+            streaks.set("uCenter", center);
+            streaks.set("uStrength", r.strength);
+            streaks.set("uSamples", std::clamp(r.samples, 1, max_radial_samples));
+            draw(blurred, postRadialBlur, streaks,
+                 [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", sceneTex); });
+            ParamBlock disc(shaders[postRadialDisc].layout);
+            disc.set("uDisc", math::vec4{center.x, center.y, std::max(r.radius.x * 0.5f, 1e-5f),
+                                         std::max(r.radius.y * 0.5f, 1e-5f)});
+            disc.set("uColor", r.color);
+            disc.set("uRings", r.rings);
+            draw_with(post_blend_state(r.blend), postOverlay, postRadialDisc, disc,
+                      [&](const ShaderLayout& l)
+                      { bind_named_texture(l, "uSource", targets[blurred].colors[0]); });
+        }
+    }
+
     const bool doBloom = post_.bloom && post_.bloomIntensity > 0.0f;
     TextureHandle exposureTex = whiteTexture;
     if (postLum != invalid_handle && postAdapt != invalid_handle)
@@ -321,42 +437,18 @@ void RenderMgr::run_post(const FrameData& fd)
         blur(targets[bloomA].colors[0], bloomB, bloomA, std::max(1, post_.bloomIterations),
              std::max(post_.bloomExpand, 0.01f));
     }
-    if (post_.dof)
-        blur(sceneTex, dofA, dofB, 2, 1.0f);
+    if (!radial)
+        soften_and_overlay();
 
-    if (!postDraws.empty())
-    {
-        begin_pass(postOverlay, rhi::LoadOp::Load);
-        for (const PostDraw& d : postDraws)
-        {
-            const GpuShader& s = shaders[d.shader];
-            const rhi::PipelineId pso =
-                pipeline(key_for(d.shader, LayoutKind::Empty, VertexFormat::None, post_additive_state, false));
-            if (!pso)
-                continue;
-            cmd.set_pipeline(pso);
-            bind_frame(s.layout, fd);
-            std::vector<byte> block(s.layout.blockSize, 0);
-            std::memcpy(block.data(), d.params.data(), std::min(block.size(), d.params.size() * sizeof(math::vec4)));
-            bind_params(s.layout, block);
-            bind_named_samplers(s.layout);
-            bind_named_texture(s.layout, "uTexture", d.texture);
-            bind_named_texture(s.layout, "uDepth", targets[hdrTarget].depth);
-            cmd.draw(d.vertexCount, 1, 0);
-        }
-        end_pass();
-    }
-
+    const bool composeDof = post_.dof && !radial;
     ParamBlock p(shaders[postComposite].layout);
     p.set("uPost",
-          math::vec4{doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f, post_.dofStart, post_.dofEnd});
+          math::vec4{doBloom ? post_.bloomIntensity : 0.0f, composeDof ? 1.0f : 0.0f, post_.dofStart, post_.dofEnd});
     p.set("uDofLevel", post_.dofLevel);
     const math::vec4& vc = post_.vignetteColor;
     p.set("uVignetteColor", math::vec4{vc.x, vc.y, vc.z, post_.vignette ? vc.w : 0.0f});
-    p.set("uVignetteShape", math::vec4{post_.vignetteRange.x, post_.vignetteRange.y, post_.vignetteScale.x,
-                                       post_.vignetteScale.y});
-    p.set("uVignetteOffset", math::vec4{post_.vignetteOffset.x, post_.vignetteOffset.y,
-                                        post_.vignette && post_.dof ? post_.vignetteBlur : 0.0f, 0.0f});
+    p.set("uVignetteShape", vignetteShape);
+    p.set("uVignetteOffset", vignetteOffset);
     const auto lut = globalTextures.find("ccLut");
     const TextureHandle lutTex = lut != globalTextures.end() ? lut->second : whiteTexture;
     draw(backbuffer, postComposite, p,

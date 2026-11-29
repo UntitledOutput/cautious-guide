@@ -670,6 +670,7 @@ void RenderMgr::flush()
 
     drawCalls.clear();
     postDraws.clear();
+    radialBlurs.clear();
     jointStaging.clear();
 }
 

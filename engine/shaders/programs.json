@@ -15,6 +15,9 @@
     "post_blur": { "vert": "post.vert", "frag": "post_blur.frag" },
     "post_lum": { "vert": "post.vert", "frag": "post_lum.frag" },
     "post_adapt": { "vert": "post.vert", "frag": "post_adapt.frag" },
+    "post_dof": { "vert": "post.vert", "frag": "post_dof.frag" },
+    "post_radial_blur": { "vert": "post.vert", "frag": "post_radial_blur.frag" },
+    "post_radial_disc": { "vert": "post.vert", "frag": "post_radial_disc.frag" },
     "ui": { "vert": "ui.vert", "frag": "ui.frag" }
   }
 }

@@ -47,6 +47,18 @@ namespace graphics
         bool parallelShaders = true;
     };
 
+    struct RadialBlur
+    {
+        math::vec2 center{0.0f, 0.0f};
+        math::vec2 radius{1.0f, 1.0f};
+        int samples = 8;
+        float strength = 0.2f;
+        float resolution = 0.5f;
+        math::vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+        math::vec4 rings{1.0f, 1.0f, 1.0f, 1.0f};
+        BlendMode blend = BlendMode::Alpha;
+    };
+
     struct PostDraw
     {
         ShaderHandle shader = invalid_handle;
@@ -163,11 +175,24 @@ namespace graphics
             postAdapt = adapt;
         }
 
+        void set_radial_blur_shaders(ShaderHandle dof, ShaderHandle blur, ShaderHandle disc)
+        {
+            postDof = dof;
+            postRadialBlur = blur;
+            postRadialDisc = disc;
+        }
+
         void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
 
         PostSettings& post_settings() { return post_; }
 
         void submit_post_draw(PostDraw draw) { postDraws.push_back(std::move(draw)); }
+
+        void submit_radial_blur(const RadialBlur& blur)
+        {
+            if (offscreenDepth == 0)
+                radialBlurs.push_back(blur);
+        }
 
         VideoRecorder& video_recorder() { return video; }
 
@@ -539,12 +564,17 @@ namespace graphics
         int sceneColorW = 0, sceneColorH = 0;
         PostSettings post_{};
         std::vector<PostDraw> postDraws;
+        std::vector<RadialBlur> radialBlurs;
+        std::vector<RenderTargetHandle> radialTargets;
         RenderTargetHandle postOverlay = invalid_handle;
         ShaderHandle postBright = invalid_handle;
         ShaderHandle postBlur = invalid_handle;
         ShaderHandle postComposite = invalid_handle;
         ShaderHandle postLum = invalid_handle;
         ShaderHandle postAdapt = invalid_handle;
+        ShaderHandle postDof = invalid_handle;
+        ShaderHandle postRadialBlur = invalid_handle;
+        ShaderHandle postRadialDisc = invalid_handle;
         RenderTargetHandle lum64 = invalid_handle, lum16 = invalid_handle, lum4 = invalid_handle, lum1 = invalid_handle;
         RenderTargetHandle expA = invalid_handle, expB = invalid_handle;
         bool expFlip = false;
@@ -557,6 +587,8 @@ namespace graphics
         bool postActive = false;
         PixelFormat sceneColorFormat = PixelFormat::None;
         void ensure_post_targets(int w, int h);
+        RenderTargetHandle radial_target(float resolution);
+        void prepare_radial_pipelines();
         void run_post(const FrameData& fd);
         void copy_scene_color(RenderTargetHandle source);
         void copy_scene_depth(RenderTargetHandle source);
