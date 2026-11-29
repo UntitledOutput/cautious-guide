@@ -28,6 +28,7 @@ namespace
     std::string captureAllDir;
     std::string lastScreenshot;
     std::string lastVideo;
+    std::string popup_text;
 
     const char* const viewNames[] = {"Final",          "Albedo",   "Normal",  "Roughness",        "Specular Color",
                                      "Reflection",     "Specular", "Diffuse", "Diffuse Lighting", "Emission",
@@ -186,8 +187,31 @@ namespace
     }
 }
 
+void debug::show_popup(std::string msg) {
+    ImGui::OpenPopup("main_popup");
+    popup_text = msg;
+}
+
 void debug::updateDebugMenu(Engine& engine, float)
 {
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("main_popup", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text(popup_text.c_str());
+        ImGui::Separator();
+        if (ImGui::MenuItem("Ok")) { ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup(); // Only call EndPopup() if BeginPopup() returns true
+    }
+
+#ifdef NDEBUG
+    showPhysicsDebug = false;
+    isDebugMenuOpen = false;
+    return;
+#endif
+
+
     if (showPhysicsDebug)
         draw_colliders(engine);
 

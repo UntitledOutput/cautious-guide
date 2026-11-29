@@ -35,6 +35,8 @@ void net::NetworkTransport::start(u16 port, size_t maxPeers) {
 
 void net::NetworkTransport::connect(const std::string& address) {
 
+    shutdown();
+
     client = enet_host_create (nullptr, 1, 3, 0, 0 );
 
     if (client == nullptr)
@@ -118,11 +120,13 @@ void net::NetworkTransport::poll(std::vector<Event> &out, u32 timeoutMs) {
             }
             case ENET_EVENT_TYPE_DISCONNECT:
             {
-                _state = Disconnected;
                 const PeerId id = PeerId(reinterpret_cast<uintptr_t>(event.peer->data));
                 peers.erase(id);
                 event.peer->data = nullptr;
                 out.push_back({EventType::Disconnected, id});
+
+                if (peers.empty())
+                    _state = Disconnected;
                 break;
             }
         }
@@ -152,4 +156,10 @@ void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, Peer
 
         send(peerId,channel,data,reliable);
     }
+}
+
+void net::NetworkTransport::kick(PeerId id)
+{
+    if (auto it = peers.find(id); it != peers.end())
+        enet_peer_disconnect_later(it->second, 0);
 }
