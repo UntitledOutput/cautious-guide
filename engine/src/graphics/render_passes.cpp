@@ -142,7 +142,7 @@ void RenderMgr::copy_texture_to_slice(TextureHandle src, TextureHandle dst, u32 
 }
 
 void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
-                                  const std::function<void()>& submit)
+                                  const std::function<void()>& submit, const ShadowPassOptions& options)
 {
     std::vector<DrawCall> pendingDraws = std::move(drawCalls);
     std::vector<math::mat4> pendingJoints = std::move(jointStaging);
@@ -168,7 +168,8 @@ void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& l
                   [&](const DrawCall& dc)
                   {
                       const RenderState& s = materials[dc.material].state;
-                      return !dc.castShadow || s.background || s.blend || s.sceneColor || s.decal;
+                      return !dc.castShadow || (dc.shadowLayers & options.layers) == 0 || s.background ||
+                             s.blend || s.sceneColor || s.decal;
                   });
     if (shadowMaterial != invalid_handle)
         for (auto& dc : drawCalls)
@@ -178,9 +179,14 @@ void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& l
         dc.target = target;
     prof::Scope shadowScope("shadow_map");
     prof::GpuScope shadowGpu("shadow_map");
+    begin_pass(target, rhi::LoadOp::Clear);
+    end_pass();
+    passBiasConstant = options.biasConstant;
+    passBiasSlope = options.biasSlope;
     ++offscreenDepth;
     flush();
     --offscreenDepth;
+    passBiasConstant = passBiasSlope = 0.0f;
 
     cullOffscreen = false;
     cullPlaneCount = 6;

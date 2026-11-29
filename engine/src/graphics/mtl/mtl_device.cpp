@@ -129,6 +129,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                 return MTL::PixelFormatRGBA16Float;
             case PixelFormat::RGBA32F:
                 return MTL::PixelFormatRGBA32Float;
+            case PixelFormat::RG32F:
+                return MTL::PixelFormatRG32Float;
             case PixelFormat::R32Uint:
                 return MTL::PixelFormatR32Uint;
             case PixelFormat::Depth32F:

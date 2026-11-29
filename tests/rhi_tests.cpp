@@ -80,7 +80,8 @@ TEST_CASE("rhi: texture upload and readback")
     if (!dev)
         return;
     for (PixelFormat f :
-         {PixelFormat::RGBA8, PixelFormat::RG8, PixelFormat::R8, PixelFormat::R32Uint, PixelFormat::RGBA32F})
+         {PixelFormat::RGBA8, PixelFormat::RG8, PixelFormat::R8, PixelFormat::R32Uint, PixelFormat::RGBA32F,
+          PixelFormat::RG32F})
     {
         rhi::TextureDesc d;
         d.format = f;

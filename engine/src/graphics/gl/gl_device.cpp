@@ -130,6 +130,8 @@ namespace graphics::gl
                 return {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT};
             case PixelFormat::RGBA32F:
                 return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
+            case PixelFormat::RG32F:
+                return {GL_RG32F, GL_RG, GL_FLOAT};
             case PixelFormat::R32Uint:
                 return {GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT};
             case PixelFormat::Depth32F:
