@@ -87,6 +87,7 @@ namespace fx
         float floorCos = 0.7071f;
         float wallCos = 0.0872f;
         float stampScale = 10.0f;
+        float overwriteRate = 3.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         PaintCoverage count_coverage(const PaintableObject& paintable);
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);

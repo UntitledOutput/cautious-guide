@@ -309,6 +309,7 @@ namespace fx
             renderer.set_dispatch_param(splat, "stampColumns", stampColumns);
             renderer.set_dispatch_param(splat, "floorCos", floorCos);
             renderer.set_dispatch_param(splat, "wallCos", wallCos);
+            renderer.set_dispatch_param(splat, "overwriteRate", overwriteRate);
             renderer.submit_dispatch(std::move(splat));
 
             auto extend = renderer.make_dispatch(shaders.extend);
