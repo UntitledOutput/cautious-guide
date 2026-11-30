@@ -1,0 +1,357 @@
+#include "../engine/src/graphics/shader_library.hpp"
+#include "fx/paint.hpp"
+#include "graphics/rhi/rhi_device.hpp"
+#include "math/math.hpp"
+
+#include <doctest/doctest.h>
+#include <shaderc/shader_program.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace graphics;
+
+namespace
+{
+    constexpr int side = 16;
+    constexpr float area_scale = 1024.0f, threshold = 0.3f;
+
+    std::unique_ptr<rhi::Device> gpu()
+    {
+        if (!rhi::Device::available(rhi::Backend::Metal))
+            return nullptr;
+        rhi::DeviceDesc d;
+        d.backend = rhi::Backend::Metal;
+        d.headless = true;
+        if (const char* gpu = std::getenv("ENGINE_TEST_GPU"))
+            d.gpuPreference = std::atoi(gpu);
+        return rhi::Device::create(d);
+    }
+
+    template <typename T>
+    std::span<const byte> bytes_of(const std::vector<T>& values)
+    {
+        return {reinterpret_cast<const byte*>(values.data()), values.size() * sizeof(T)};
+    }
+
+    struct Pass
+    {
+        rhi::Device& dev;
+        rhi::ShaderReflection reflection;
+        rhi::ShaderId shader;
+        rhi::ComputePipelineId pipeline;
+        std::vector<byte> params;
+
+        Pass(rhi::Device& _dev, const std::string& name)
+            : dev(_dev)
+        {
+            shaderc::Program program;
+            std::string error;
+            REQUIRE_MESSAGE(shaderc::read_program(ENGINE_TEST_SHADER_DIR, name, program, &error), error);
+            reflection = shader_reflection(program, dev.backend());
+            rhi::ShaderReflection ignored = reflection;
+            shader = dev.create_shader(shader_desc(program, dev.backend()), ignored);
+            pipeline = dev.create_pipeline(rhi::ComputePipelineDesc{shader});
+            params.resize(binding("Params").size);
+        }
+
+        ~Pass()
+        {
+            dev.destroy(pipeline);
+            dev.destroy(shader);
+        }
+
+        const rhi::ShaderBinding& binding(const std::string& name) const
+        {
+            const auto it = std::find_if(reflection.bindings.begin(), reflection.bindings.end(),
+                                         [&](const rhi::ShaderBinding& b) { return b.name == name; });
+            REQUIRE_MESSAGE(it != reflection.bindings.end(), name);
+            return *it;
+        }
+
+        template <typename T>
+        void set(const std::string& name, const T& value)
+        {
+            for (const auto& member : binding("Params").members)
+                if (member.name == name)
+                {
+                    std::memcpy(params.data() + member.offset, &value, sizeof(T));
+                    return;
+                }
+            FAIL("no param " << name);
+        }
+
+        void run(const std::vector<std::pair<std::string, std::pair<rhi::BufferId, size_t>>>& buffers,
+                 const std::vector<std::pair<std::string, rhi::TextureId>>& images, u32 groups,
+                 u32 groupsDown = 0)
+        {
+            rhi::CommandBuffer& cmd = dev.commands();
+            cmd.begin_compute_pass("paint");
+            const auto uniform = dev.allocate_transient(params.size(), rhi::BufferUsage::Uniform);
+            std::memcpy(uniform.cpu, params.data(), params.size());
+            cmd.set_compute_pipeline(pipeline);
+            cmd.bind_uniform_buffer(binding("Params").slot, uniform.buffer, uniform.offset, params.size());
+            for (const auto& [name, buffer] : buffers)
+                cmd.bind_storage_buffer(binding(name).slot, buffer.first, 0, buffer.second);
+            for (const auto& [name, image] : images)
+                cmd.bind_storage_image(binding(name).slot, image, Access::ReadWrite);
+            cmd.dispatch(groups, groupsDown ? groupsDown : groups, 1);
+            cmd.end_compute_pass();
+        }
+    };
+
+    struct Surface
+    {
+        rhi::Device& dev;
+        rhi::TextureId position, normal, paint, stamps;
+        std::vector<std::pair<rhi::BufferId, size_t>> buffers;
+
+        rhi::TextureId texture(PixelFormat format, std::span<const byte> pixels)
+        {
+            rhi::TextureDesc d;
+            d.format = format;
+            d.width = d.height = side;
+            d.usage = rhi::TextureUsage::Storage | rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst |
+                      rhi::TextureUsage::TransferSrc;
+            const rhi::TextureId t = dev.create_texture(d);
+            dev.upload_texture(t, 0, 0, pixels);
+            return t;
+        }
+
+        static std::uint16_t half(float v)
+        {
+            if (v == 0.0f)
+                return 0;
+            u32 bits;
+            std::memcpy(&bits, &v, 4);
+            return std::uint16_t(((bits >> 16) & 0x8000) | ((((bits >> 23) & 0xFF) - 112) << 10) |
+                                 ((bits >> 13) & 0x3FF));
+        }
+
+        Surface(rhi::Device& _dev, float lean, float kind)
+            : dev(_dev)
+        {
+            const float up = std::cos(math::radians(lean)), out = std::sin(math::radians(lean));
+            std::vector<float> at;
+            std::vector<std::uint16_t> facing;
+            for (int y = 0; y < side; ++y)
+                for (int x = 0; x < side; ++x)
+                {
+                    const float down = float(y) - 7.5f;
+                    at.insert(at.end(), {float(x) - 7.5f, -down * out, down * up, 1.0f});
+                    facing.insert(facing.end(), {half(0.0f), half(up), half(out), half(kind)});
+                }
+            position = texture(PixelFormat::RGBA32F, bytes_of(at));
+            normal = texture(PixelFormat::RGBA16F, bytes_of(facing));
+            paint = texture(PixelFormat::R32Uint, bytes_of(std::vector<u32>(size_t(side * side), 0)));
+            stamps = texture(PixelFormat::RGBA8, bytes_of(std::vector<u32>(size_t(side * side), ~0u)));
+            normalUp = {0.0f, up, out};
+        }
+
+        ~Surface()
+        {
+            for (const rhi::TextureId t : {position, normal, paint, stamps})
+                dev.destroy(t);
+            for (const auto& b : buffers)
+                dev.destroy(b.first);
+        }
+
+        template <typename T>
+        std::pair<rhi::BufferId, size_t> buffer(const std::vector<T>& values)
+        {
+            const size_t size = values.size() * sizeof(T);
+            buffers.push_back({dev.create_buffer({size, rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDst |
+                                                            rhi::BufferUsage::TransferSrc},
+                                                 bytes_of(values)),
+                               size});
+            return buffers.back();
+        }
+
+        std::vector<float> read(std::pair<rhi::BufferId, size_t> from, float scale)
+        {
+            std::vector<u32> values(from.second / sizeof(u32));
+            dev.read_buffer(from.first, 0, {reinterpret_cast<byte*>(values.data()), from.second});
+            std::vector<float> out;
+            for (const u32 v : values)
+                out.push_back(float(v) / scale);
+            return out;
+        }
+
+        fx::Splat mark(int team, float x, float radius, int tally) const
+        {
+            return {{x, 0.0f, 0.0f, radius},
+                    {normalUp.x, normalUp.y, normalUp.z, 1.0f},
+                    {float(team), 1.0f, float(tally + 1), 0.0f},
+                    {0.0f, 0.0f, 0.0f, -1.0f}};
+        }
+
+        std::vector<float> splat(const std::vector<fx::Splat>& marks, bool fromAbove = true)
+        {
+            Pass pass(dev, "paint_splat");
+            pass.set("splatCount", u32(marks.size()));
+            pass.set("floorCos", 0.7071f);
+            pass.set("wallCos", 0.0872f);
+            pass.set("stampCellSize", 16);
+            pass.set("stampColumns", 1);
+            pass.set("threshold", threshold);
+            pass.set("tallyCount", 3u);
+            pass.set("minY", -100.0f);
+            pass.set("maxY", 100.0f);
+            pass.set("countFloorCos", 0.0872f);
+            pass.set("fromAbove", u32(fromAbove));
+            pass.set("areaScale", area_scale);
+            pass.set("model", math::mat4::identity());
+            const auto gains = buffer(std::vector<u32>(3, 0));
+            pass.run({{"Splats", buffer(marks)}, {"Tiles", buffer(std::vector<u32>(4, 0))}, {"Gains", gains}},
+                     {{"paintTex", paint}, {"positionTex", position}, {"normalTex", normal}, {"stampTex", stamps}},
+                     side / 8);
+            return read(gains, area_scale);
+        }
+
+        std::vector<float> count()
+        {
+            Pass pass(dev, "paint_count");
+            pass.set("minY", -100.0f);
+            pass.set("maxY", 100.0f);
+            pass.set("floorCos", 0.0872f);
+            pass.set("areaScale", area_scale);
+            pass.set("threshold", threshold);
+            pass.set("fromAbove", 1u);
+            pass.set("model", math::mat4::identity());
+            const auto counts = buffer(std::vector<u32>(3, 0));
+            pass.run({{"Coverage", counts}},
+                     {{"paintTex", paint}, {"positionTex", position}, {"normalTex", normal}}, side / 8);
+            return read(counts, area_scale);
+        }
+
+        fx::PaintShares around(float x, float radius)
+        {
+            Pass pass(dev, "paint_area");
+            pass.set("areaScale", area_scale * 64.0f);
+            pass.set("threshold", threshold);
+            const std::vector<math::vec4> circles{{x, 0.0f, 0.0f, radius},
+                                                  {normalUp.x, normalUp.y, normalUp.z, 10.0f}};
+            const auto areas = buffer(std::vector<u32>(3, 0));
+            const std::vector<std::array<u32, 2>> blocks{{0, 0}, {1, 0}, {1 << 16, 0}, {1 | 1 << 16, 0}};
+            pass.run({{"Circles", buffer(circles)}, {"Jobs", buffer(blocks)}, {"Areas", areas}},
+                     {{"paintTex", paint}, {"positionTex", position}, {"normalTex", normal}}, u32(blocks.size()), 1);
+            const std::vector<float> found = read(areas, area_scale * 64.0f);
+            return fx::paint_shares(found[0], found[1], found[2], math::radians(180.0f));
+        }
+
+        math::vec3 normalUp;
+    };
+}
+
+TEST_CASE("paint: shares never count less ground than the circle")
+{
+    CHECK_FALSE(fx::paint_shares(0, 0, 0, 10).measured);
+    CHECK(fx::paint_shares(5, 0, 5, 10).teams[0] == doctest::Approx(0.5f));
+    CHECK(fx::paint_shares(5, 10, 20, 10).teams[0] == doctest::Approx(0.25f));
+    CHECK(fx::paint_shares(5, 10, 20, 10).teams[1] == doctest::Approx(0.5f));
+}
+
+TEST_CASE("paint: every spot lies inside the bounds of its block, and the bounds stay tight")
+{
+    constexpr int size = 256;
+    graphics::CollisionGeometry geo;
+    geo.positions = {{0, 0, 0}, {400, 0, 0}, {0, 80, 400}, {-50, 7, 3}, {-40, 9, 3}, {-50, 7, 20}};
+    geo.uv1 = {{0.05f, 0.05f}, {0.9f, 0.1f}, {0.1f, 0.85f}, {0.9f, 0.9f}, {0.93f, 0.9f}, {0.9f, 0.96f}};
+    geo.indices = {0, 1, 2, 3, 4, 5};
+    const auto blocks = fx::paint_blocks(geo, size);
+    constexpr int across = size / fx::paint_block_texels, steps = 60;
+    REQUIRE(blocks->size() == size_t(across * across));
+    int outside = 0;
+    for (u32 t = 0; t < 6; t += 3)
+        for (int i = 0; i <= steps; ++i)
+            for (int j = 0; i + j <= steps; ++j)
+            {
+                const float u = float(i) / steps, v = float(j) / steps, w = 1.0f - u - v;
+                const math::vec2 uv = geo.uv1[t] * w + geo.uv1[t + 1] * u + geo.uv1[t + 2] * v;
+                const math::vec3 p = geo.positions[t] * w + geo.positions[t + 1] * u + geo.positions[t + 2] * v;
+                const int x = int(uv.x * size) / fx::paint_block_texels, y = int(uv.y * size) / fx::paint_block_texels;
+                const fx::PaintTile& block = (*blocks)[size_t(y * across + x)];
+                outside += p.x < block.min.x || p.y < block.min.y || p.z < block.min.z || p.x > block.max.x ||
+                           p.y > block.max.y || p.z > block.max.z;
+            }
+    CHECK(outside == 0);
+    float widest = 0.0f;
+    for (const fx::PaintTile& block : *blocks)
+        widest = std::max(widest, block.max.x - block.min.x);
+    CHECK(widest < 30.0f);
+}
+
+TEST_CASE("paint: gains are the floor that changed hands")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    const auto first = floor.splat({floor.mark(0, 0.0f, 4.0f, 0)});
+    CHECK(first[0] == doctest::Approx(math::radians(180.0f) * 16.0f).epsilon(0.1));
+    CHECK(first[1] == 0.0f);
+    CHECK(floor.splat({floor.mark(0, 0.0f, 4.0f, 0)})[0] == 0.0f);
+    CHECK(floor.splat({floor.mark(1, 0.0f, 4.0f, 2)})[2] == doctest::Approx(first[0]));
+    CHECK(floor.splat({floor.mark(0, 0.0f, 4.0f, -1)}) == std::vector<float>(3, 0.0f));
+    const auto counted = floor.count();
+    CHECK(counted[0] == doctest::Approx(first[0]));
+    CHECK(counted[1] == 0.0f);
+    CHECK(counted[2] == doctest::Approx(256.0f));
+}
+
+TEST_CASE("paint: marks in one frame each get their own part")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    const auto gained = floor.splat({floor.mark(0, -1.0f, 3.0f, 0), floor.mark(0, 1.0f, 3.0f, 1)});
+    CHECK(gained[0] > gained[1]);
+    CHECK(gained[1] > 0.0f);
+    CHECK(gained[0] + gained[1] == doctest::Approx(floor.count()[0]));
+}
+
+TEST_CASE("paint: walls and ignored faces give nothing, slopes count from above")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    const auto gain = [&](float lean, float kind)
+    {
+        Surface s(*dev, lean, kind);
+        const float gained = s.splat({s.mark(0, 0.0f, 4.0f, 0)})[0];
+        CHECK(gained == doctest::Approx(s.count()[0]));
+        return gained;
+    };
+    const float flat = gain(0.0f, 1.0f);
+    CHECK(gain(60.0f, 1.0f) == doctest::Approx(flat * 0.5f).epsilon(0.01));
+    CHECK(gain(84.0f, 1.0f) > 0.0f);
+    CHECK(gain(87.0f, 1.0f) == 0.0f);
+    CHECK(gain(87.0f, 2.0f) > 0.0f);
+    CHECK(gain(0.0f, 3.0f) == 0.0f);
+    CHECK(gain(0.0f, 4.0f) == 0.0f);
+}
+
+TEST_CASE("paint: the ground around a point is measured as shares of a circle")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    for (const float lean : {0.0f, 45.0f, 90.0f})
+    {
+        Surface s(*dev, lean, 1.0f);
+        CHECK(s.around(0.0f, 5.0f).teams[0] == 0.0f);
+        s.splat({s.mark(0, -8.0f, 8.0f, -1), s.mark(1, 8.0f, 8.0f, -1)});
+        CHECK(s.around(-4.0f, 3.0f).teams[0] > 0.9f);
+        CHECK(s.around(4.0f, 3.0f).teams[1] > 0.9f);
+        const fx::PaintShares middle = s.around(0.0f, 5.0f);
+        CHECK(middle.teams[0] == doctest::Approx(middle.teams[1]).epsilon(0.1));
+        CHECK(middle.teams[0] + middle.teams[1] < 1.01f);
+        CHECK(s.around(8.0f, 4.0f).teams[1] < 0.6f);
+    }
+}

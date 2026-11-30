@@ -154,6 +154,8 @@ namespace
     }
 }
 
+MeshHandle graphics::create_mesh(RenderMgr& r, const MeshData& m) { return upload_mesh(r, m); }
+
 TextureHandle graphics::create_texture(RenderMgr& r, const TextureData& t, bool generateMips)
 {
     TextureDescriptor d{int(t.width), int(t.height), t.mips.at(0), pixel_format(t.format), t.srgb};

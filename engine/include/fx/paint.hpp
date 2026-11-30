@@ -36,6 +36,21 @@ namespace fx
         float halfWidth = 1.0f;
         float halfLength = 0.0f;
         float depth = 0.0f;
+        int tally = -1;
+    };
+
+    enum class PaintFaces
+    {
+        ByAngle,
+        Floor,
+        Wall,
+        Ignored
+    };
+
+    struct PaintPatch
+    {
+        const graphics::MeshData* mesh = nullptr;
+        PaintFaces faces = PaintFaces::Ignored;
     };
 
     struct PaintSample
@@ -45,6 +60,14 @@ namespace fx
         bool hit = false;
     };
 
+    struct PaintShares
+    {
+        std::array<float, 2> teams{0.0f, 0.0f};
+        bool measured = false;
+    };
+
+    PaintShares paint_shares(float first, float second, float all, float whole);
+
     struct PaintProbe
     {
         math::vec3 offset{};
@@ -52,6 +75,9 @@ namespace fx
         float distance = 1.0f;
         u32 mask = ~0u;
         PaintSample result;
+        float radius = 0.0f;
+        float height = 1.0f;
+        PaintShares around;
     };
 
     struct PaintTile
@@ -59,6 +85,10 @@ namespace fx
         math::vec3 min{1.0f, 1.0f, 1.0f};
         math::vec3 max{-1.0f, -1.0f, -1.0f};
     };
+
+    constexpr int paint_block_texels = 8;
+
+    std::shared_ptr<const std::vector<PaintTile>> paint_blocks(const graphics::CollisionGeometry& geometry, int size);
 
     struct PaintableObject
     {
@@ -68,8 +98,11 @@ namespace fx
         std::vector<Splat> pending;
         std::vector<Splat> pendingLocal;
         bool clearing = false;
+        bool tallied = true;
+        std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
+        std::shared_ptr<const std::vector<PaintTile>> blocks;
         int size = 0;
         u32 revision = 0;
     };
@@ -92,14 +125,19 @@ namespace fx
         graphics::ComputeShaderHandle query;
         graphics::ComputeShaderHandle count = graphics::invalid_handle;
         graphics::ComputeShaderHandle clear = graphics::invalid_handle;
+        graphics::ComputeShaderHandle area = graphics::invalid_handle;
     };
 
     class PaintMgr
     {
     public:
+        static constexpr float coverage_area_scale = 64.0f;
+
         PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders);
 
-        PaintableObject create_paintable(const graphics::ModelAsset& model, int textureSize = 0);
+        PaintableObject create_paintable(const graphics::ModelAsset& model, int textureSize = 0,
+                                         const std::function<PaintFaces(u32 materialSlot)>& faces = {},
+                                         std::span<const PaintPatch> patches = {});
 
         void set_stamps(std::span<const graphics::TextureData> stamps);
         int stamp_index(std::string_view name) const;
@@ -120,6 +158,8 @@ namespace fx
 
         bool request_coverage(std::span<const CoverageTarget> targets);
         std::optional<PaintCoverage> take_coverage();
+        bool measures_gains() const { return shaders.count != graphics::invalid_handle; }
+        void forget_gains();
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 
         int globalPaintTextureSize = 1024;
@@ -135,7 +175,10 @@ namespace fx
 
         std::function<PaintableObject*(ecs::Entity)> resolvePaintable;
         std::function<void(ecs::Entity, std::span<const Splat>)> onSplats;
+        std::function<void(int tally, float area)> onGain;
         bool acceptPaint = true;
+        float countFloorCos = 0.5f;
+        bool countFromAbove = false;
         float coverageThreshold = 0.5f;
         float layerHeight = 0.0f;
         float paintMinY = -1e30f;
@@ -159,6 +202,46 @@ namespace fx
 
         void consume_probe_slot(ecs::World& world, ProbeSlot& slot);
 
+        struct Circle
+        {
+            math::vec4 centerRadius;
+            math::vec4 normalHeight;
+        };
+
+        struct AreaQuery
+        {
+            const PaintableObject* paintable;
+            Circle circle;
+            ecs::Entity owner;
+        };
+
+        struct AreaSlot
+        {
+            graphics::BufferHandle circleBuffer = graphics::invalid_handle;
+            graphics::BufferHandle jobBuffer = graphics::invalid_handle;
+            graphics::BufferHandle areaBuffer = graphics::invalid_handle;
+            std::vector<ecs::Entity> owners;
+            std::uint64_t serial = 0;
+        };
+
+        struct GainSlot
+        {
+            graphics::BufferHandle buffer = graphics::invalid_handle;
+            u32 count = 0;
+            std::uint64_t serial = 0;
+        };
+
+        void queue_areas(std::vector<AreaQuery>& queries);
+        void read_areas(ecs::World& world);
+        void read_gains();
+        GainSlot& free_gain_slot(u32 count);
+        void upload(graphics::BufferHandle& buffer, std::span<const byte> bytes,
+                    graphics::BufferUsage usage = graphics::BufferUsage::Storage);
+
+        std::array<AreaSlot, 3> areaSlots;
+        u32 nextAreaSlot = 0;
+        std::vector<GainSlot> gainSlots;
+        graphics::BufferHandle noGains = graphics::invalid_handle;
         std::array<ProbeSlot, 3> probeSlots;
         graphics::BufferHandle coverageBuffer = graphics::invalid_handle;
         std::uint64_t coverageSerial = 0;
@@ -169,7 +252,7 @@ namespace fx
         std::vector<math::vec2> queryStaging;
         graphics::RenderMgr& renderer;
         PaintShaders shaders;
-        graphics::MaterialHandle bakeMaterial;
+        std::array<graphics::MaterialHandle, 4> bakeMaterials;
         graphics::BufferHandle splatBuffer = graphics::invalid_handle;
         std::vector<Splat> splatStaging;
 

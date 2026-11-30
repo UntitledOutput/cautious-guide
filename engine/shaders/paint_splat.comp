@@ -25,11 +25,23 @@ layout(std140) uniform Params
     float threshold;
     uint tileCount;
     uint tileOffset;
+    uint tallyCount;
+    float minY;
+    float maxY;
+    float countFloorCos;
+    uint fromAbove;
+    float areaScale;
+    mat4 model;
 };
 
 layout(std430) readonly buffer Tiles
 {
     uint tiles[];
+};
+
+layout(std430) buffer Gains
+{
+    uint gains[];
 };
 
 const int tile_texels = 64;
@@ -49,6 +61,25 @@ layout(r32ui) uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rgba16f) readonly uniform image2D normalTex;
 layout(rgba8) readonly uniform image2D stampTex;
+
+#include "include/paint_surface.glsl"
+
+int owner_of(vec2 paint)
+{
+    if (max(paint.x, paint.y) < threshold)
+        return -1;
+    return paint.y > paint.x ? 1 : 0;
+}
+
+uint counted_area(ivec2 px, vec3 position, vec4 facing)
+{
+    float height = (model * vec4(position, 1.0)).y;
+    if (height < minY || height > maxY ||
+        !is_floor(facing.w, normalize(mat3(model) * facing.xyz).y, countFloorCos))
+        return 0u;
+    vec3 covers = texel_area(px, position, mat3(model));
+    return uint((fromAbove != 0u ? abs(covers.y) : length(covers)) * areaScale + 0.5);
+}
 
 float sample_stamp(int layer, vec2 st)
 {
@@ -76,12 +107,15 @@ void main()
     if (pos.w < 0.5)
         return;
 
-    vec3 normal = imageLoad(normalTex, px).xyz;
+    vec4 facing = imageLoad(normalTex, px);
+    vec3 normal = facing.xyz;
     float wallBlend = 1.0 - smoothstep(wallCos, floorCos, normal.y);
 
     uint bits = imageLoad(paintTex, px).r;
     vec2 paint = unpackUnorm2x16(bits);
     bool changed = false;
+    bool measured = false;
+    uint area = 0u;
 
     for (uint i = splatOffset; i < splatOffset + splatCount; ++i)
     {
@@ -137,8 +171,19 @@ void main()
         vec2 mixed = paint * (1.0 - f) + (s.colorStrength.x < 0.5 ? vec2(f, 0.0) : vec2(0.0, f));
         if (all(lessThan(mixed, vec2(1.05 * threshold))))
             mixed = mix(mixed, paint, greaterThan(paint, vec2(threshold)));
+        int before = owner_of(paint);
         paint = clamp(mixed, 0.0, 1.0);
         changed = true;
+
+        uint tally = uint(s.colorStrength.z + 0.5);
+        int after = owner_of(paint);
+        if (tally == 0u || tally > tallyCount || after == before || after != (s.colorStrength.x < 0.5 ? 0 : 1))
+            continue;
+        if (!measured)
+            area = counted_area(px, pos.xyz, facing);
+        measured = true;
+        if (area > 0u)
+            atomicAdd(gains[tally - 1u], area);
     }
 
     if (changed)
