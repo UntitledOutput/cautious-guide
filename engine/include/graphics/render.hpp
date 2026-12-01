@@ -11,6 +11,7 @@
 #include "graphics/texture.hpp"
 #include "graphics/vertex.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -180,6 +181,12 @@ namespace graphics
             postDof = dof;
             postRadialBlur = blur;
             postRadialDisc = disc;
+        }
+
+        void set_bloom_shaders(ShaderHandle blur, ShaderHandle mix)
+        {
+            postBloomBlur = blur;
+            postBloomMix = mix;
         }
 
         void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
@@ -573,6 +580,8 @@ namespace graphics
         ShaderHandle postBright = invalid_handle;
         ShaderHandle postBlur = invalid_handle;
         ShaderHandle postComposite = invalid_handle;
+        ShaderHandle postBloomBlur = invalid_handle;
+        ShaderHandle postBloomMix = invalid_handle;
         ShaderHandle postLum = invalid_handle;
         ShaderHandle postAdapt = invalid_handle;
         ShaderHandle postDof = invalid_handle;
@@ -584,12 +593,23 @@ namespace graphics
         bool expReset = true;
         std::chrono::steady_clock::time_point lastPostTime{};
         RenderTargetHandle hdrTarget = invalid_handle;
-        RenderTargetHandle bloomA = invalid_handle, bloomB = invalid_handle;
+        struct BlurPair
+        {
+            RenderTargetHandle result = invalid_handle, scratch = invalid_handle;
+        };
+        RenderTargetHandle bloomMask = invalid_handle;
+        std::array<BlurPair, 4> bloomLevels;
+        std::vector<BlurPair> bloomStreakTargets;
+        BloomStreaks bloomStreakKind = BloomStreaks::None;
+        int bloomStreakCount = 0;
         RenderTargetHandle dofA = invalid_handle, dofB = invalid_handle;
         int postW = 0, postH = 0;
         bool postActive = false;
         PixelFormat sceneColorFormat = PixelFormat::None;
         void ensure_post_targets(int w, int h);
+        RenderTargetHandle create_blur_target(int w, int h);
+        void destroy_blur_pair(BlurPair& pair);
+        void ensure_bloom_streaks();
         RenderTargetHandle radial_target(float resolution);
         void prepare_radial_pipelines();
         void run_post(const FrameData& fd);
