@@ -83,6 +83,47 @@ namespace graphics
 
         int material_int(MaterialHandle h, std::string_view name) const;
 
+        bool material_alive(MaterialHandle h) const { return h < materials.size() && materials[h].alive; }
+
+        const ShaderLayout* material_layout(MaterialHandle h) const
+        {
+            return material_alive(h) && materials[h].shader < shaders.size() ? &shaders[materials[h].shader].layout
+                                                                               : nullptr;
+        }
+
+        std::span<const byte> material_params(MaterialHandle h) const
+        {
+            return material_alive(h) ? std::span<const byte>(materials[h].params) : std::span<const byte>{};
+        }
+
+        std::span<const u32> material_textures(MaterialHandle h) const
+        {
+            return material_alive(h) ? std::span<const u32>(materials[h].textures) : std::span<const u32>{};
+        }
+
+        RenderState material_state(MaterialHandle h) const
+        {
+            return material_alive(h) ? materials[h].state : RenderState{};
+        }
+
+        void set_material_raw(MaterialHandle h, u32 offset, std::span<const byte> bytes)
+        {
+            Material& m = materials[h];
+            if (size_t(offset) + bytes.size() > m.params.size())
+                return;
+            std::memcpy(m.params.data() + offset, bytes.data(), bytes.size());
+            m.dirty = true;
+        }
+
+        bool texture_size(TextureHandle h, int& width, int& height) const
+        {
+            if (!texture_alive(h))
+                return false;
+            width = textures[h].width;
+            height = textures[h].height;
+            return true;
+        }
+
         void set_exposure_shaders(ShaderHandle lum, ShaderHandle adapt)
         {
             postLum = lum;

@@ -22,5 +22,7 @@ namespace graphics
         bool decal = false;
         bool sceneColor = false;
         bool background = false;
+        bool noDepthTest = false;
+        bool additive = false;
     };
 }

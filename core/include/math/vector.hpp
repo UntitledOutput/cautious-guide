@@ -24,6 +24,8 @@ namespace math
         constexpr float& operator[](int i) { return i == 0 ? x : i == 1 ? y : z; }
 
         constexpr float operator[](int i) const { return i == 0 ? x : i == 1 ? y : z; }
+
+        float magnitude() { return std::sqrt(x * x + y * y + z * z); }
     };
 
     struct vec4
@@ -34,6 +36,8 @@ namespace math
         constexpr float& operator[](int i) { return i == 0 ? x : i == 1 ? y : i == 2 ? z : w; }
 
         constexpr float operator[](int i) const { return i == 0 ? x : i == 1 ? y : i == 2 ? z : w; }
+
+        const vec3 to_v3() const {return vec3{x,y,z};}
     };
 
     template <class V>

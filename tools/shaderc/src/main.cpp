@@ -3,12 +3,27 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace
 {
+    template<typename ... Args>
+std::string string_format(const std::string& format, Args ... args) {
+        int size_s = std::snprintf(nullptr, 0, format.c_str(), args ...) + 1;
+        if (size_s <= 0) {
+            throw std::runtime_error("Error during formatting.");
+        }
+
+        auto size = static_cast<size_t>(size_s);
+        std::unique_ptr<char[]> buf(new char[size]);
+        std::snprintf(buf.get(), size, format.c_str(), args ...);
+
+        return std::string(buf.get(), buf.get() + size - 1);
+    }
+
     std::string escape(const std::string& path)
     {
         std::string out;
@@ -24,7 +39,7 @@ namespace
     int usage()
     {
         std::fprintf(stderr, "usage: shaderc --manifest <programs.json> --source-dir <dir> --out-dir <dir> "
-                             "[--program <name>] [--include-dir <dir>] [--depfile <file>]\n");
+                             "[--program <name>] [--include-dir <dir>] [--depfile <file>]");
         return 2;
     }
 }
@@ -61,7 +76,7 @@ int main(int argc, char* argv[])
     std::string error;
     if (!shaderc::read_manifest(manifest, sourceDir, specs, error))
     {
-        std::fprintf(stderr, "[shaderc] %s\n", error.c_str());
+        std::cerr << string_format("[shaderc] %s", error.c_str());
         return 1;
     }
 
@@ -74,13 +89,13 @@ int main(int argc, char* argv[])
         std::string log;
         if (!shaderc::compile_program(spec, includeDirs, program, log))
         {
-            std::fprintf(stderr, "[shaderc] %s failed:\n%s\n", spec.name.c_str(), log.c_str());
+            std::cerr << string_format("[shaderc] %s failed:%s", spec.name.c_str(), log.c_str());
             ++failures;
             continue;
         }
         if (!shaderc::write_program(program, outDir, &error))
         {
-            std::fprintf(stderr, "[shaderc] %s\n", error.c_str());
+            std::cerr << string_format("[shaderc] %s", error.c_str());
             ++failures;
             continue;
         }
@@ -91,12 +106,12 @@ int main(int argc, char* argv[])
             d << escape((std::filesystem::path(outDir) / (program.name + ".json")).generic_string()) << ":";
             for (const std::string& s : program.sources)
                 d << " " << escape(s);
-            d << " " << escape(std::filesystem::absolute(manifest).generic_string()) << "\n";
+            d << " " << escape(std::filesystem::absolute(manifest).generic_string()) << "";
         }
     }
     if (!only.empty() && compiled + failures == 0)
     {
-        std::fprintf(stderr, "[shaderc] no program named %s in %s\n", only.c_str(), manifest.c_str());
+        std::cerr << string_format("[shaderc] no program named %s in %s", only.c_str(), manifest.c_str());
         return 1;
     }
     return failures ? 1 : 0;

@@ -17,6 +17,7 @@
 #include <memory>
 #include <tuple>
 
+#include "audio/audio_system.hpp"
 #include "net/transport.hpp"
 
 struct EngineConfiguration
@@ -52,6 +53,10 @@ public:
     ecs::World& world() const { return *_world; }
 
     net::NetworkTransport& network() const { return *_network; }
+
+    audio::AudioSystem& audio() const { return *_audio; }
+
+    GameCtrl& game() const {return *_game;}
 
     int start(GameCtrl& game);
 
@@ -97,6 +102,7 @@ private:
     std::unique_ptr<graphics::RenderMgr> _renderMgr;
     std::unique_ptr<graphics::GifRecorder> _gif = std::make_unique<graphics::GifRecorder>();
     std::unique_ptr<net::NetworkTransport> _network;
+    std::unique_ptr<audio::AudioSystem> _audio;
 
     std::unique_ptr<graphics::ModelCache> _models;
     std::unique_ptr<ecs::World> _world;
@@ -111,4 +117,6 @@ private:
     int _frame_count = 0;
     float _frame_time = 0;
     bool _running = true;
+
+    GameCtrl* _game;
 };

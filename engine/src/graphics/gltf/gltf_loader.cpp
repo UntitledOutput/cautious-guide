@@ -28,7 +28,7 @@ namespace
         if (!decode_image({bytes, size_t(size)}, img))
         {
             if (warn)
-                *warn += "couldn't decode image '" + image->name + "'\n";
+                *warn += "couldn't decode image '" + image->name;
             return true;
         }
 

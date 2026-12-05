@@ -1,7 +1,7 @@
 #version 450 core
 layout(local_size_x = 64) in;
 
-struct Particle { vec4 positionLife; vec4 velocitySize; vec4 color; };
+struct Particle { vec4 positionLife; vec4 velocitySize; vec4 color; vec4 extra; };
 layout(std430) buffer Instances { Particle particles[]; };
 
 layout(std140) uniform Params { vec4 gravity; float dt; float drag; uint capacity; };

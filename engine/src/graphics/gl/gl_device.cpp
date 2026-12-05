@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "io/logger.hpp"
 
 namespace graphics::gl
 {
@@ -23,7 +24,7 @@ namespace graphics::gl
         {
             if (severity == GL_DEBUG_SEVERITY_NOTIFICATION)
                 return;
-            std::fprintf(stderr, "[opengl] %s\n", msg);
+            LOG(Error) << string_format("[opengl] %s", msg);
         }
 
         std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return a ? (v + a - 1) / a * a : v; }

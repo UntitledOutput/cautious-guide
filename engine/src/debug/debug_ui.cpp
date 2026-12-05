@@ -313,6 +313,15 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
     if (ImGui::CollapsingHeader("Entities"))
         draw_entity_hierarchy(engine.world());
 
+    if (ImGui::CollapsingHeader("Audio")) {
+        for (int i = 0; i < (int)audio::SoundGroup::Count; ++i) {
+            float v = engine.audio().get_group_volume((audio::SoundGroup)i);
+            if (ImGui::SliderFloat(std::format("Channel {}",i).c_str(), &v, 0.0f, 1.0f)) {
+                engine.audio().set_group_volume((audio::SoundGroup)i, v);
+            }
+        }
+    }
+
     ImGui::End();
     ImGui::PopStyleVar();
 }

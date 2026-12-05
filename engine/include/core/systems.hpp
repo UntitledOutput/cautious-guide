@@ -23,6 +23,7 @@ namespace core
         constexpr int physics = 100;
         constexpr int fx = 200;
         constexpr int paint = 300;
+        constexpr int audio = 350;
         constexpr int net = 400;
     }
 

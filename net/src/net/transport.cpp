@@ -17,10 +17,12 @@ net::NetworkTransport::~NetworkTransport() {
     enet_deinitialize();
 }
 
-void net::NetworkTransport::start(u16 port, size_t maxPeers) {
+void net::NetworkTransport::start(u16 port, size_t maxPeers, const std::string& host) {
 
     ENetAddress _address;
     _address.host = ENET_HOST_ANY;
+    if (!host.empty())
+        enet_address_set_host(&_address, host.c_str());
     _address.port = port;
 
     client = enet_host_create (&_address, maxPeers, 3, 0, 0 );

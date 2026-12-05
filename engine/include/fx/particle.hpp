@@ -7,6 +7,7 @@
 #include "physics/world.hpp"
 
 #include <functional>
+#include <utility>
 #include <random>
 #include <vector>
 
@@ -17,6 +18,15 @@ namespace fx
         math::vec4 position;
         math::vec4 velocitySize;
         math::vec4 color;
+        math::vec4 extra;
+    };
+
+    enum class EmitShape : u8
+    {
+        Point,
+        Sphere,
+        Disc,
+        Cone
     };
 
     struct EmitRequest
@@ -25,6 +35,11 @@ namespace fx
         math::vec4 velocitySpread;
         math::vec4 color;
         u32 seed = 0;
+        u32 tag = 0;
+        float radius = 0.0f;
+        EmitShape shape = EmitShape::Point;
+        math::vec3 axis{0, 1, 0};
+        float coneAngle = 0.0f;
     };
 
     struct ParticleShaderContainer
@@ -45,12 +60,43 @@ namespace fx
         u32 shot = 0;
         float age = 0.0f;
         math::vec3 origin{};
+        u32 tag = 0;
     };
 
     enum ParticleRenderType
     {
         Billboard,
         Mesh
+    };
+
+    enum class ParticleFacing : u8
+    {
+        Velocity,
+        Camera,
+        Stretched
+    };
+
+    enum class ParticleSprite : u8
+    {
+        Legacy,
+        Circle,
+        Soft,
+        Rect,
+        Triangle,
+        Texture
+    };
+
+    struct ParticleLook
+    {
+        ParticleFacing facing = ParticleFacing::Velocity;
+        ParticleSprite sprite = ParticleSprite::Legacy;
+        bool unlit = false;
+        bool onTop = false;
+        bool additive = false;
+        float intensity = 1.0f;
+        float stretch = 0.05f;
+        float softness = 0.1f;
+        graphics::TextureHandle texture = graphics::invalid_handle;
     };
 
     struct ParticleEmitter
@@ -79,12 +125,27 @@ namespace fx
         float lifetimeJitter = 0.25f;
         float lifetimeLoss = 0.5f;
 
-        ParticleRenderType renderType;
+        ParticleRenderType renderType = Billboard;
         graphics::MeshHandle mesh = graphics::invalid_handle;
+
+        bool cpuSim = false;
+        float sizeJitter = 0.0f;
+        std::vector<std::pair<float, math::vec4>> colorOverLife;
+        std::vector<std::pair<float, float>> sizeOverLife;
+
+        float rotation = 0.0f;
+        float rotationJitter = 0.0f;
+        float spin = 0.0f;
+        float spinJitter = 0.0f;
+        bool spinEitherWay = false;
 
         std::vector<u32> cpuSeed;
         std::vector<u32> cpuShot;
         std::vector<math::vec3> cpuOrigin;
+        std::vector<u32> cpuTag;
+        std::vector<math::vec4> cpuBase;
+        std::vector<float> cpuSize;
+        std::vector<float> cpuLife;
 
         bool cpuDirty = false;
         u32 live = 0;
@@ -99,6 +160,11 @@ namespace fx
         ParticleMgr(graphics::RenderMgr& r, const ParticleShaderContainer& s);
         ParticleEmitter create_emitter(u32 capacity);
         void emit(ParticleEmitter &e, math::vec3 pos, math::vec3 vel, float spread, u32 count, math::vec4 color, u32 seed);
+        void emit(ParticleEmitter& e, const EmitRequest& request);
+        void reset_emitter(ParticleEmitter& e);
+        void set_look(ParticleEmitter& e, const ParticleLook& look);
+        void step_emitter(ecs::World& world, physics::PhysicsWorld& physicsWorld, ecs::Entity id, ParticleEmitter& e,
+                          float dt, bool reportHits);
 
         void simulate(ecs::World& world, physics::PhysicsWorld& physicsWorld, float dt);
         void flush(ecs::World& world, float dt);
@@ -114,6 +180,7 @@ namespace fx
 
         void emit_cpu(ParticleEmitter& e, const EmitRequest& r);
         void simulate_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt);
+        void run_cpu(ecs::World& w, ecs::Entity id, ParticleEmitter& e, float dt);
 
         physics::PhysicsWorld* physics = nullptr;
         std::minstd_rand rng{1234};
