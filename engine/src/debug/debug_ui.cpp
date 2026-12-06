@@ -140,7 +140,7 @@ namespace
 
         ImGui::PushID(int(e.index));
         const bool open =
-            ImGui::TreeNodeEx("##node", flags, "%s  [%u:%u]%s", name ? name->value.c_str() : "<unnamed>", e.index,
+            ImGui::TreeNodeEx("##node", flags, "%s  [%u:%u]%s", name ? name->value.c_str() : "Entity", e.index,
                               e.generation, (h && h->parentNode != UINT32_MAX) ? "  (bone)" : "");
         if (open)
         {
@@ -182,8 +182,8 @@ namespace
                 if (!w.contains<scene::Transform>(e) && is_root(e))
                     draw_entity_node(w, e);
             });
-        w.view<ecs::Name>().each(
-            [&](ecs::Entity e, ecs::Name&)
+        w.each_alive(
+            [&](ecs::Entity e)
             {
                 if (!w.contains<scene::Transform>(e) && !w.contains<scene::Hierarchy>(e))
                     draw_entity_node(w, e);
@@ -217,7 +217,7 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
         ImGui::Text(popup_text.c_str());
         ImGui::Separator();
         if (ImGui::MenuItem("Ok")) { ImGui::CloseCurrentPopup(); }
-        ImGui::EndPopup(); // Only call EndPopup() if BeginPopup() returns true
+        ImGui::EndPopup();
     }
 
     if (!enabled)
@@ -226,7 +226,6 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
         isDebugMenuOpen = false;
         return;
     }
-
 
     if (showPhysicsDebug)
         draw_colliders(engine);

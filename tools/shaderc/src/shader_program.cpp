@@ -75,7 +75,7 @@ namespace shaderc
         return program + "." + stage_name(s) + "." + extension;
     }
 
-    bool write_program(const Program& p, const std::string& directory, std::string* error)
+    bool write_program(const Program& p, const std::string& directory, std::string* error, Outputs outputs)
     {
         const std::filesystem::path dir(directory);
         std::error_code ec;
@@ -90,12 +90,13 @@ namespace shaderc
         json stages = json::array();
         for (const StageOutput& s : p.stages)
         {
-            const std::string spv = stage_file(p.name, s.stage, "spv");
-            const std::string glsl = stage_file(p.name, s.stage, "glsl");
-            const std::string msl = stage_file(p.name, s.stage, "msl");
+            const std::string spv = has(outputs, Outputs::Spirv) ? stage_file(p.name, s.stage, "spv") : "";
+            const std::string glsl = has(outputs, Outputs::Glsl) ? stage_file(p.name, s.stage, "glsl") : "";
+            const std::string msl = has(outputs, Outputs::Msl) ? stage_file(p.name, s.stage, "msl") : "";
             std::string bytes(reinterpret_cast<const char*>(s.spirv.data()), s.spirv.size() * sizeof(std::uint32_t));
-            if (!write_text(dir / spv, bytes, error) || !write_text(dir / glsl, s.glsl, error) ||
-                !write_text(dir / msl, s.msl, error))
+            if ((!spv.empty() && !write_text(dir / spv, bytes, error)) ||
+                (!glsl.empty() && !write_text(dir / glsl, s.glsl, error)) ||
+                (!msl.empty() && !write_text(dir / msl, s.msl, error)))
                 return false;
             stages.push_back({{"stage", stage_name(s.stage)},
                               {"source", s.source},
@@ -169,9 +170,12 @@ namespace shaderc
                 so.source = s.value("source", "");
                 so.mslEntry = s.value("mslEntry", "main0");
                 std::string spv;
-                if (!read_text(dir / s.at("glsl").get<std::string>(), so.glsl, error) ||
-                    !read_text(dir / s.at("msl").get<std::string>(), so.msl, error) ||
-                    !read_text(dir / s.at("spv").get<std::string>(), spv, error))
+                const auto read_optional = [&](const char* key, std::string& into)
+                {
+                    const std::string file = s.at(key).get<std::string>();
+                    return file.empty() || read_text(dir / file, into, error);
+                };
+                if (!read_optional("glsl", so.glsl) || !read_optional("msl", so.msl) || !read_optional("spv", spv))
                     return false;
                 so.spirv.resize(spv.size() / sizeof(std::uint32_t));
                 if (!so.spirv.empty())

@@ -84,6 +84,61 @@ void RenderMgr::capture_cubemap(TextureHandle cube, math::vec3 position, float z
     device->commands().generate_mipmaps(textures[cube].id);
 }
 
+void RenderMgr::render_with_material(RenderTargetHandle target, MaterialHandle material,
+                                     const std::function<void()>& submit, bool flipY, const CameraData* camera)
+{
+    const CameraData savedCamera = camera_;
+    if (camera)
+        camera_ = *camera;
+    if (flipY)
+    {
+        for (int c = 0; c < 4; ++c)
+            camera_.projection[c].y = -camera_.projection[c].y;
+        camera_.viewProjection = camera_.projection * camera_.view;
+    }
+    std::vector<DrawCall> pendingDraws = std::move(drawCalls);
+    std::vector<math::mat4> pendingJoints = std::move(jointStaging);
+    std::vector<ComputeDispatch> pendingDispatches = std::move(dispatches);
+    drawCalls.clear();
+    jointStaging.clear();
+    dispatches.clear();
+
+    submit();
+    std::erase_if(drawCalls,
+                  [&](const DrawCall& dc)
+                  {
+                      const RenderState& s = materials[dc.material].state;
+                      return s.background || s.blend || s.sceneColor || s.decal;
+                  });
+    for (auto& dc : drawCalls)
+    {
+        if (material != invalid_handle)
+            dc.material = material;
+        dc.target = target;
+    }
+    prof::Scope scope("material_pass");
+    ++offscreenDepth;
+    flush();
+    --offscreenDepth;
+    camera_ = savedCamera;
+
+    drawCalls = std::move(pendingDraws);
+    jointStaging = std::move(pendingJoints);
+    dispatches = std::move(pendingDispatches);
+}
+
+void RenderMgr::copy_texture_to_slice(TextureHandle src, TextureHandle dst, u32 slice)
+{
+    if (src >= textures.size() || dst >= textures.size())
+        return;
+    rhi::TextureRegion from{};
+    from.texture = textures[src].id;
+    rhi::TextureRegion to{};
+    to.texture = textures[dst].id;
+    to.slice = slice;
+    device->commands().copy_texture(from, to);
+}
+
 void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& lightView,
                                   const std::function<void()>& submit)
 {

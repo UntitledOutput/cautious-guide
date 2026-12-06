@@ -81,7 +81,8 @@ namespace graphics::rhi
     enum class TextureType : u8
     {
         Tex2D,
-        Cube
+        Cube,
+        Tex2DArray
     };
 
     enum class TextureUsage : u32
@@ -103,6 +104,7 @@ namespace graphics::rhi
         u32 width = 1;
         u32 height = 1;
         u32 mipLevels = 1;
+        u32 layers = 1;
         TextureUsage usage = TextureUsage::Sampled | TextureUsage::TransferDst;
         const char* label = nullptr;
     };
@@ -166,6 +168,7 @@ namespace graphics::rhi
         ShaderCodeKind kind = ShaderCodeKind::GlslSource;
         std::vector<ShaderStageCode> stages;
         const char* label = nullptr;
+        bool preciseMath = false;
     };
 
     enum class ParamType : u8

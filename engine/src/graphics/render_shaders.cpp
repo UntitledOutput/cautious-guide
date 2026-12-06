@@ -49,13 +49,20 @@ ShaderHandle RenderMgr::create_shader(const ShaderDescriptor& descriptor)
 {
     shaderc::Program program;
     std::string error;
-    if (!load_shader_program(descriptor.program, program, error))
+    const bool external = !descriptor.directory.empty();
+    if (external ? !shaderc::read_program(descriptor.directory, descriptor.program, program, &error)
+                 : !load_shader_program(descriptor.program, program, error))
         throw std::runtime_error("[shader] " + error);
     GpuShader shader;
-    build_shader(program, false, shader, nullptr);
+    if (!build_shader(program, false, shader, &error))
+    {
+        if (external)
+            throw std::runtime_error("[shader] " + descriptor.program + ": " + error);
+        LOG(Error) << "[shader] " << descriptor.program << ": " << error;
+    }
     shaders.push_back(std::move(shader));
     const ShaderHandle h = ShaderHandle(shaders.size() - 1);
-    if (shaderWatcher)
+    if (shaderWatcher && !external)
         shaderWatcher->watch(h, false, program);
     return h;
 }

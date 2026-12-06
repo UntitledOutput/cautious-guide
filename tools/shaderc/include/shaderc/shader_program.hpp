@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,11 @@ namespace shaderc
         Fragment,
         Compute
     };
+
+    inline bool requires_precise_math(std::string_view program)
+    {
+        return false;
+    }
 
     const char* stage_name(Stage s);
     bool parse_stage(const std::string& name, Stage& out);
@@ -75,6 +81,17 @@ namespace shaderc
     };
 
     std::string stage_file(const std::string& program, Stage s, const char* extension);
-    bool write_program(const Program& p, const std::string& directory, std::string* error);
+    enum class Outputs : std::uint8_t
+    {
+        Spirv = 1,
+        Glsl = 2,
+        Msl = 4,
+        All = 7
+    };
+    constexpr Outputs operator|(Outputs a, Outputs b) { return Outputs(std::uint8_t(a) | std::uint8_t(b)); }
+    constexpr bool has(Outputs set, Outputs o) { return (std::uint8_t(set) & std::uint8_t(o)) != 0; }
+
+    bool write_program(const Program& p, const std::string& directory, std::string* error,
+                       Outputs outputs = Outputs::All);
     bool read_program(const std::string& directory, const std::string& name, Program& out, std::string* error);
 }

@@ -239,11 +239,6 @@ namespace fx
             return math::from_to({0, 1, 0}, n);
         }
 
-        std::string key_for(std::string_view effect, u32 index)
-        {
-            return std::string(effect) + "#" + std::to_string(index);
-        }
-
         u32 entity_key(ecs::Entity e) { return e.index; }
     }
 
@@ -396,9 +391,9 @@ namespace fx
 
     EffectMgr::Entry* EffectMgr::entry(std::string_view name)
     {
-        const std::string key(name);
-        if (auto it = entries.find(key); it != entries.end())
+        if (auto it = entries.find(name); it != entries.end())
             return it->second.loaded ? &it->second : nullptr;
+        const std::string key(name);
         Entry& e = entries[key];
         e.def.name = key;
         std::string error;
@@ -436,8 +431,7 @@ namespace fx
 
     bool EffectMgr::rename(std::string_view from, std::string to)
     {
-        const std::string key(from);
-        auto it = entries.find(key);
+        auto it = entries.find(from);
         if (it == entries.end() || to.empty() || entries.contains(to))
             return false;
         Entry moved = std::move(it->second);
@@ -593,8 +587,9 @@ namespace fx
         return id;
     }
 
-    ecs::Entity EffectMgr::emitter_for(ecs::World& w, Instance& inst, const EffectDef& def, u32 index)
+    ecs::Entity EffectMgr::emitter_for(ecs::World& w, Instance& inst, Entry& entry, u32 index)
     {
+        const EffectDef& def = entry.def;
         if (inst.spawn.exclusive)
         {
             if (inst.emitters.size() < def.emitters.size())
@@ -614,7 +609,9 @@ namespace fx
             return id;
         }
 
-        Shared& s = shared[key_for(def.name, index)];
+        if (entry.shared.size() < def.emitters.size())
+            entry.shared.resize(def.emitters.size());
+        Shared& s = entry.shared[index];
         ParticleEmitter* pe = w.alive(s.entity) ? w.try_get<ParticleEmitter>(s.entity) : nullptr;
         if (pe && pe->capacity != std::max(def.emitters[index].capacity, 1u))
         {
@@ -635,9 +632,10 @@ namespace fx
         return s.entity;
     }
 
-    void EffectMgr::emit_window(ecs::World& w, const graphics::ModelCache& models, Instance& inst,
-                                const EffectDef& def, float from, float to, bool sounds)
+    void EffectMgr::emit_window(ecs::World& w, const graphics::ModelCache& models, Instance& inst, Entry& entry,
+                                float from, float to, bool sounds)
     {
+        const EffectDef& def = entry.def;
         math::vec3 position = inst.spawn.position;
         math::vec3 normal = inst.spawn.normal;
         if (inst.spawn.attach != ecs::null_entity && w.alive(inst.spawn.attach))
@@ -680,7 +678,7 @@ namespace fx
             if (count == 0)
                 continue;
 
-            const ecs::Entity id = emitter_for(w, inst, def, i);
+            const ecs::Entity id = emitter_for(w, inst, entry, i);
             ParticleEmitter& pe = w.get<ParticleEmitter>(id);
             const math::vec3 dir = math::length(e.direction) > 1e-5f ? math::normalize(e.direction)
                                                                       : math::vec3{0, 1, 0};
@@ -722,16 +720,19 @@ namespace fx
                 }
                 if (from <= cue.time && cue.time < to)
                 {
-                    u32& counter = soundCounters[key_for(def.name, i)];
+                    if (entry.soundCounters.size() < def.sounds.size())
+                        entry.soundCounters.resize(def.sounds.size(), 0);
+                    u32& counter = entry.soundCounters[i];
                     const u32 k = sound_pick(cue, seed, inst.spawn.seed, counter++);
                     onSound(cue, cue.clips[k], position, seed);
                 }
             }
     }
 
-    void EffectMgr::advance(ecs::World& w, const graphics::ModelCache& models, Instance& inst, const EffectDef& def,
+    void EffectMgr::advance(ecs::World& w, const graphics::ModelCache& models, Instance& inst, Entry& entry,
                             float dt, bool sounds)
     {
+        const EffectDef& def = entry.def;
         float from = inst.time;
         float to = inst.time + dt;
         if (def.loop && !inst.stopping)
@@ -739,16 +740,16 @@ namespace fx
             const float period = def.period();
             while (to >= period)
             {
-                emit_window(w, models, inst, def, from, period, sounds);
+                emit_window(w, models, inst, entry, from, period, sounds);
                 to -= period;
                 from = 0.0f;
                 ++inst.cycle;
             }
-            emit_window(w, models, inst, def, from, to, sounds);
+            emit_window(w, models, inst, entry, from, to, sounds);
             inst.time = to;
             return;
         }
-        emit_window(w, models, inst, def, from, to, sounds);
+        emit_window(w, models, inst, entry, from, to, sounds);
         inst.time = to;
     }
 
@@ -850,8 +851,8 @@ namespace fx
         Instance* inst = get(h);
         if (!inst || !inst->spawn.exclusive)
             return;
-        const EffectDef* def = find(inst->effect);
-        if (!def)
+        Entry* ent = entry(inst->effect);
+        if (!ent)
             return;
         for (ecs::Entity e : inst->emitters)
             if (auto* pe = w.alive(e) ? w.try_get<ParticleEmitter>(e) : nullptr)
@@ -864,7 +865,7 @@ namespace fx
         while (t < target - 1e-5f)
         {
             const float dt = std::min(sim_step, target - t);
-            advance(w, models, *inst, *def, dt, false);
+            advance(w, models, *inst, *ent, dt, false);
             for (ecs::Entity e : inst->emitters)
                 if (auto* pe = w.alive(e) ? w.try_get<ParticleEmitter>(e) : nullptr)
                     particles.step_emitter(w, physicsWorld, e, *pe, dt, false);
@@ -877,8 +878,8 @@ namespace fx
         Instance* inst = get(h);
         if (!inst)
             return;
-        if (const EffectDef* def = find(inst->effect))
-            advance(w, models, *inst, *def, dt, sounds);
+        if (Entry* ent = entry(inst->effect))
+            advance(w, models, *inst, *ent, dt, sounds);
     }
 
     void EffectMgr::update(ecs::World& w, const graphics::ModelCache& models, float dt)
@@ -892,13 +893,14 @@ namespace fx
         {
             if (!inst.alive || inst.spawn.exclusive)
                 continue;
-            const EffectDef* def = find(inst.effect);
-            if (!def)
+            Entry* ent = entry(inst.effect);
+            if (!ent)
             {
                 release(w, inst);
                 continue;
             }
-            advance(w, models, inst, *def, dt, true);
+            const EffectDef* def = &ent->def;
+            advance(w, models, inst, *ent, dt, true);
             float longest = 0.0f;
             for (const EmitterDef& e : def->emitters)
                 longest = std::max(longest, e.lifetime);
@@ -913,7 +915,11 @@ namespace fx
     {
         instances.clear();
         freeList.clear();
-        shared.clear();
+        for (auto& [name, e] : entries)
+        {
+            e.shared.clear();
+            e.soundCounters.clear();
+        }
         owners.clear();
         world = nullptr;
     }

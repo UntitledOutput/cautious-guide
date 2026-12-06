@@ -207,11 +207,25 @@ namespace fx
         std::function<graphics::TextureHandle(std::string_view)> textureLoader;
 
     private:
+        struct Shared
+        {
+            ecs::Entity entity = ecs::null_entity;
+            u32 revision = UINT32_MAX;
+        };
+
         struct Entry
         {
             EffectDef def;
             std::filesystem::file_time_type stamp{};
             bool loaded = false;
+            std::vector<Shared> shared;
+            std::vector<u32> soundCounters;
+        };
+
+        struct NameHash
+        {
+            using is_transparent = void;
+            size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
         };
 
         struct Instance
@@ -227,12 +241,6 @@ namespace fx
             std::vector<ecs::Entity> emitters;
         };
 
-        struct Shared
-        {
-            ecs::Entity entity = ecs::null_entity;
-            u32 revision = UINT32_MAX;
-        };
-
         struct Owner
         {
             std::string effect;
@@ -243,10 +251,10 @@ namespace fx
         Entry* entry(std::string_view name);
         ecs::Entity make_emitter(ecs::World& w, const EffectDef& def, u32 index);
         void configure(ParticleEmitter& pe, const EmitterDef& e) const;
-        ecs::Entity emitter_for(ecs::World& w, Instance& inst, const EffectDef& def, u32 index);
-        void emit_window(ecs::World& w, const graphics::ModelCache& models, Instance& inst, const EffectDef& def,
+        ecs::Entity emitter_for(ecs::World& w, Instance& inst, Entry& entry, u32 index);
+        void emit_window(ecs::World& w, const graphics::ModelCache& models, Instance& inst, Entry& entry,
                          float from, float to, bool sounds);
-        void advance(ecs::World& w, const graphics::ModelCache& models, Instance& inst, const EffectDef& def, float dt,
+        void advance(ecs::World& w, const graphics::ModelCache& models, Instance& inst, Entry& entry, float dt,
                      bool sounds);
         Instance* get(EffectHandle h);
         const Instance* get(EffectHandle h) const;
@@ -256,13 +264,11 @@ namespace fx
         EffectMeshes meshes;
         std::string dir = "assets/effects";
         std::string mirror;
-        std::unordered_map<std::string, Entry> entries;
-        std::unordered_map<std::string, Shared> shared;
+        std::unordered_map<std::string, Entry, NameHash, std::equal_to<>> entries;
         std::unordered_map<u32, Owner> owners;
         std::vector<Instance> instances;
         std::vector<u32> freeList;
         ecs::World* world = nullptr;
         float watchTimer = 0.0f;
-        std::unordered_map<std::string, u32> soundCounters;
     };
 }

@@ -324,7 +324,7 @@ namespace fx
         world.view<ParticleEmitter>().each(
             [&](ecs::Entity id, ParticleEmitter& e)
             {
-                if (e.capacity == 0 || !(e.collide || e.cpuSim))
+                if (e.capacity == 0 || (e.live == 0 && e.pending.empty()))
                     return;
                 run_cpu(world, id, e, dt);
             });
@@ -338,40 +338,7 @@ namespace fx
 
     void ParticleMgr::flush(ecs::World& world, float dt)
     {
-        struct Batch
-        {
-            ParticleEmitter* e;
-            u32 offset, count, total;
-        };
-
-        std::vector<Batch> batches;
-        emitStaging.clear();
         ++frame;
-
-        world.view<ParticleEmitter>().each(
-            [&](ecs::Entity, ParticleEmitter& e)
-            {
-                if (e.capacity == 0 || e.collide || e.cpuSim || e.pending.empty())
-                    return;
-
-                e.idleTime = 0.0f;
-                const u32 offset = u32(emitStaging.size());
-                u32 total = 0;
-                for (EmitRequest r : e.pending)
-                {
-                    const u32 n = u32(r.positionCount.w);
-                    r.positionCount.w = float(total);
-                    total += n;
-                    emitStaging.push_back(r);
-                }
-                batches.push_back({&e, offset, u32(e.pending.size()), total});
-                e.pending.clear();
-            });
-
-        if (!batches.empty())
-        {
-        }
-
         double emitters = 0.0, drawn = 0.0;
         world.view<ParticleEmitter>().each(
             [&](ecs::Entity, ParticleEmitter& e)
@@ -380,34 +347,14 @@ namespace fx
                     return;
                 emitters += 1.0;
 
-                u32 instances = e.capacity;
-                if (e.collide || e.cpuSim)
-                {
-                    instances = std::min(e.live, e.capacity);
-                    if (e.cpuDirty && instances > 0)
-                    {
-                        renderer.update_buffer(
-                            e.particleBuffer, 0,
-                            {reinterpret_cast<const byte*>(e.cpu.data()), size_t(instances) * sizeof(Particle)});
-                    }
-                    e.cpuDirty = false;
-                    if (instances == 0)
-                        return;
-                }
-                else
-                {
-                    e.idleTime += dt;
-                    if (e.idleTime > e.lifetime * 1.5f + 0.5f)
-                        return;
-                    auto d = renderer.make_dispatch(shaders.update);
-                    d.groups = renderer.groups_for(shaders.update, e.capacity);
-                    renderer.set_dispatch_buffer(d, "Instances", e.particleBuffer, graphics::Access::ReadWrite);
-                    renderer.set_dispatch_param(d, "gravity", e.gravity);
-                    renderer.set_dispatch_param(d, "dt", dt);
-                    renderer.set_dispatch_param(d, "drag", e.drag);
-                    renderer.set_dispatch_param(d, "capacity", e.capacity);
-                    renderer.submit_dispatch(std::move(d));
-                }
+                const u32 instances = std::min(e.live, e.capacity);
+                if (e.cpuDirty && instances > 0)
+                    renderer.update_buffer(e.particleBuffer, 0,
+                                           {reinterpret_cast<const byte*>(e.cpu.data()),
+                                            size_t(instances) * sizeof(Particle)});
+                e.cpuDirty = false;
+                if (instances == 0)
+                    return;
 
                 drawn += double(instances);
                 renderer.submit_draw_call({.mesh = e.renderType == Billboard ? quad : e.mesh,

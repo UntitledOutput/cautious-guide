@@ -206,7 +206,7 @@ void RenderMgr::bind_named_samplers(const ShaderLayout& layout)
 
 void RenderMgr::bind_named_texture(const ShaderLayout& layout, std::string_view name, TextureHandle t)
 {
-    const auto it = layout.samplers.find(std::string(name));
+    const auto it = layout.samplers.find(name);
     if (it != layout.samplers.end())
         bind_texture_index(layout, it->second, t, {});
 }
@@ -325,6 +325,7 @@ MaterialHandle RenderMgr::clone_material(MaterialHandle src)
     m.state = s.state;
     m.params = s.params;
     m.textures = s.textures;
+    m.storage = s.storage;
     m.dirty = true;
     return h;
 }
@@ -567,12 +568,28 @@ TextureHandle RenderMgr::create_cubemap(int size)
     return h;
 }
 
-TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<byte>> faceLevels)
+TextureHandle RenderMgr::create_texture_array(int width, int height, std::span<const std::vector<byte>> layers,
+                                              PixelFormat format)
+{
+    rhi::TextureDesc d;
+    d.type = rhi::TextureType::Tex2DArray;
+    d.format = format;
+    d.width = u32(std::max(width, 1));
+    d.height = u32(std::max(height, 1));
+    d.layers = u32(std::max<size_t>(layers.size(), 1));
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst | rhi::TextureUsage::TransferSrc;
+    const TextureHandle h = make_texture(d, linear_clamp_sampler(false));
+    for (u32 i = 0; i < layers.size(); ++i)
+        device->upload_texture(textures[h].id, i, 0, layers[i]);
+    return h;
+}
+
+TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<byte>> faceLevels, PixelFormat format)
 {
     const u32 levels = u32(faceLevels.size() / 6);
     rhi::TextureDesc d;
     d.type = rhi::TextureType::Cube;
-    d.format = PixelFormat::RGBA8;
+    d.format = format;
     d.width = d.height = u32(std::max(size, 1));
     d.mipLevels = std::max<u32>(levels, 1);
     d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst | rhi::TextureUsage::TransferSrc;
@@ -584,6 +601,14 @@ TextureHandle RenderMgr::create_cubemap(int size, std::span<const std::vector<by
     return h;
 }
 
+void RenderMgr::set_global_storage(std::string_view block, BufferHandle buffer)
+{
+    if (buffer == invalid_handle)
+        globalStorage.erase(std::string(block));
+    else
+        globalStorage[std::string(block)] = buffer;
+}
+
 void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
 {
     globalTextures[std::string(sampler)] = texture;
@@ -592,7 +617,7 @@ void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle textu
         if (!m.alive)
             continue;
         const auto& samplers = shaders[m.shader].layout.samplers;
-        if (auto it = samplers.find(std::string(sampler)); it != samplers.end())
+        if (auto it = samplers.find(sampler); it != samplers.end())
             m.textures[it->second] = texture;
     }
 }
@@ -746,4 +771,11 @@ void RenderMgr::read_texture(TextureHandle h, std::span<byte> out)
     if (!texture_alive(h))
         return;
     device->read_texture(textures[h].id, 0, 0, out);
+}
+
+void RenderMgr::read_texture(TextureHandle h, u32 slice, u32 mip, std::span<byte> out)
+{
+    if (!texture_alive(h))
+        return;
+    device->read_texture(textures[h].id, slice, mip, out);
 }

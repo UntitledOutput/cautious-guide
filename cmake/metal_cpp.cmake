@@ -1,3 +1,8 @@
+# Included by the engine and the installer; define the target once.
+if(TARGET metal_cpp)
+    return()
+endif()
+
 include(FetchContent)
 
 FetchContent_Declare(metal_cpp

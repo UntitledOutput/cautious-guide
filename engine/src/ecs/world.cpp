@@ -8,16 +8,17 @@ ecs::Entity ecs::World::create()
     {
         auto idx = freeList.back();
         freeList.pop_back();
-        Entity e = {idx, generations[idx], serial};
-        add<Name>(e, Name{"Entity " + std::to_string(idx)});
-        return e;
+        return {idx, generations[idx], serial};
     }
     const u32 idx = u32(generations.size());
     generations.push_back(0);
-    Entity e = {idx, 0, serial};
+    return {idx, 0, serial};
+}
 
-    add<Name>(e, Name{"Entity " + std::to_string(idx)});
-
+ecs::Entity ecs::World::create(std::string name)
+{
+    const Entity e = create();
+    add<Name>(e, Name{std::move(name)});
     return e;
 }
 

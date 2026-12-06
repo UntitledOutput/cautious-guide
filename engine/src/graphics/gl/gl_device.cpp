@@ -31,7 +31,9 @@ namespace graphics::gl
 
         GLenum texture_target(rhi::TextureType t)
         {
-            return t == rhi::TextureType::Cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+            return t == rhi::TextureType::Cube         ? GL_TEXTURE_CUBE_MAP
+                   : t == rhi::TextureType::Tex2DArray ? GL_TEXTURE_2D_ARRAY
+                                                       : GL_TEXTURE_2D;
         }
 
         GLenum attachment_point(PixelFormat f)
@@ -301,8 +303,12 @@ namespace graphics::gl
         t.height = std::max<u32>(desc.height, 1);
         t.mips = std::max<u32>(desc.mipLevels, 1);
         glCreateTextures(t.target, 1, &t.name);
-        glTextureStorage2D(t.name, GLsizei(t.mips), format_info(desc.format).internal, GLsizei(t.width),
-                           GLsizei(t.height));
+        if (desc.type == rhi::TextureType::Tex2DArray)
+            glTextureStorage3D(t.name, GLsizei(t.mips), format_info(desc.format).internal, GLsizei(t.width),
+                               GLsizei(t.height), GLsizei(std::max<u32>(desc.layers, 1)));
+        else
+            glTextureStorage2D(t.name, GLsizei(t.mips), format_info(desc.format).internal, GLsizei(t.width),
+                               GLsizei(t.height));
         const bool integer = desc.format == PixelFormat::R32Uint || is_depth_format(desc.format);
         glTextureParameteri(t.name, GL_TEXTURE_MIN_FILTER, integer ? GL_NEAREST : GL_LINEAR);
         glTextureParameteri(t.name, GL_TEXTURE_MAG_FILTER, integer ? GL_NEAREST : GL_LINEAR);
@@ -331,7 +337,7 @@ namespace graphics::gl
         if (pixels.size() < size_t(w) * h * pixel_size(t.format))
             throw std::runtime_error("texture upload is smaller than the texture");
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        if (t.type == rhi::TextureType::Cube)
+        if (t.type == rhi::TextureType::Cube || t.type == rhi::TextureType::Tex2DArray)
             glTextureSubImage3D(t.name, GLint(mip), 0, 0, GLint(slice), GLsizei(w), GLsizei(h), 1, f.format, f.type,
                                 pixels.data());
         else

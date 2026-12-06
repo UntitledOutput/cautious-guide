@@ -295,8 +295,10 @@ namespace graphics::mtl
         MTL::Texture* t = b.slot < max_texture_slots ? textureSlots[b.slot] : nullptr;
         if (t)
         {
-            const bool cube = t->textureType() == MTL::TextureTypeCube;
-            if (cube == (b.textureType == rhi::TextureType::Cube))
+            const MTL::TextureType want = b.textureType == rhi::TextureType::Cube         ? MTL::TextureTypeCube
+                                          : b.textureType == rhi::TextureType::Tex2DArray ? MTL::TextureType2DArray
+                                                                                          : MTL::TextureType2D;
+            if (t->textureType() == want)
                 return t;
         }
         return b.kind == rhi::BindingKind::StorageImage ? nullptr : dev.empty_texture(b.textureType);

@@ -56,6 +56,7 @@ namespace graphics
     struct ShaderDescriptor
     {
         std::string program;
+        std::string directory;
     };
 
     struct ComputeShaderDescriptor

@@ -128,7 +128,7 @@ namespace fx
         ParticleRenderType renderType = Billboard;
         graphics::MeshHandle mesh = graphics::invalid_handle;
 
-        bool cpuSim = false;
+        bool cpuSim = true;
         float sizeJitter = 0.0f;
         std::vector<std::pair<float, math::vec4>> colorOverLife;
         std::vector<std::pair<float, float>> sizeOverLife;

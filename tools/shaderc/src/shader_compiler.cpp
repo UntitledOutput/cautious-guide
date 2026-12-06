@@ -21,6 +21,13 @@ namespace shaderc
 {
     namespace
     {
+        const char* image_dim(const spirv_cross::SPIRType::ImageType& image)
+        {
+            if (image.dim == spv::DimCube)
+                return "cube";
+            return image.arrayed ? "2darray" : "2d";
+        }
+
         constexpr int msl_max_buffers = 28;
         constexpr int msl_max_samplers = 16;
         constexpr int msl_max_textures = 96;
@@ -356,7 +363,8 @@ namespace shaderc
 
         std::vector<std::string> dirs = includeDirs;
         for (const auto& [stage, file] : spec.stages)
-            dirs.push_back(std::filesystem::path(file).parent_path().generic_string());
+            if (!spec.texts.contains(stage))
+                dirs.push_back(std::filesystem::path(file).parent_path().generic_string());
         Includer includer(dirs);
 
         std::vector<std::unique_ptr<glslang::TShader>> shaders;
@@ -371,14 +379,19 @@ namespace shaderc
         for (const auto& [stage, file] : spec.stages)
         {
             bool ok = false;
-            const std::string src = read_file(file, ok);
-            if (!ok)
+            const auto memory = spec.texts.find(stage);
+            const bool inMemory = memory != spec.texts.end();
+            const std::string src = inMemory ? memory->second : read_file(file, ok);
+            if (!inMemory && !ok)
             {
                 log = "can't read " + file;
                 return false;
             }
-            sources.insert(normal(file));
-            out.stageSources[stage_name(stage)] = normal(file);
+            if (!inMemory)
+            {
+                sources.insert(normal(file));
+                out.stageSources[stage_name(stage)] = normal(file);
+            }
             texts.push_back(with_include_extension(src));
             names.push_back(normal(file));
 
@@ -666,11 +679,11 @@ namespace shaderc
                         continue;
                     if (auto it = index.find(glsl.get_name(r.id)); it != index.end())
                         out.resources[it->second].dim =
-                            glsl.get_type(r.type_id).image.dim == spv::DimCube ? "cube" : "2d";
+                            image_dim(glsl.get_type(r.type_id).image);
                 }
                 for (const auto& r : res.separate_images)
                     out.resources[index.at(glsl.get_name(r.id))].dim =
-                        glsl.get_type(r.type_id).image.dim == spv::DimCube ? "cube" : "2d";
+                        image_dim(glsl.get_type(r.type_id).image);
 
                 out.stages.push_back(std::move(so));
             }
