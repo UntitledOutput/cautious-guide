@@ -231,6 +231,7 @@ namespace graphics
         void update_cubemap(TextureHandle h, std::span<const std::vector<byte>> faceLevels);
         void capture_cubemap(TextureHandle cube, math::vec3 position, float zNear, float zFar,
                              const std::function<void()>& submit);
+        void blur_cubemap_mips(TextureHandle cube, ShaderHandle shader);
         void remap_cubemap(TextureHandle source, TextureHandle cube, ShaderHandle shader, const math::vec4& params);
         void set_global_texture(std::string_view sampler, TextureHandle texture);
 

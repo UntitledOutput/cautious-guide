@@ -1,3 +1,4 @@
+#include "core/profiler.hpp"
 #include "graphics/render.hpp"
 #include "graphics/render_internal.hpp"
 
@@ -182,6 +183,62 @@ void RenderMgr::remap_cubemap(TextureHandle source, TextureHandle cube, ShaderHa
         cmd.copy_texture(from, to);
     }
     cmd.generate_mipmaps(textures[cube].id);
+}
+
+void RenderMgr::blur_cubemap_mips(TextureHandle cube, ShaderHandle shader)
+{
+    if (!texture_alive(cube) || shader == invalid_handle)
+        return;
+    end_pass();
+    const int size = textures[cube].size;
+    const int levels = 1 + int(std::floor(std::log2(float(size))));
+    if (levels < 2)
+        return;
+    prof::Scope blurScope("cube_blur");
+    prof::GpuScope blurGpu("cube_blur");
+    const GpuShader& s = shaders[shader];
+    const TextureHandle scratch = create_cubemap(size / 2);
+    rhi::CommandBuffer& cmd = device->commands();
+    for (int level = 1; level < levels; ++level)
+    {
+        const int width = size >> level;
+        const RenderTargetHandle target =
+            create_render_target({width, width, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        const auto pass = [&](TextureHandle source, int sourceWidth, math::vec2 direction, TextureHandle dest, int mip)
+        {
+            for (int face = 0; face < 6; ++face)
+            {
+                begin_pass(target, rhi::LoadOp::DontCare);
+                const rhi::PipelineId pso =
+                    pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, post_state, false));
+                if (pso)
+                {
+                    cmd.set_pipeline(pso);
+                    ParamBlock block(s.layout);
+                    block.set("uParams", math::vec4{float(sourceWidth), float(level - 1), direction.x, direction.y});
+                    block.set("uFace", face);
+                    bind_params(s.layout, block.bytes());
+                    bind_named_samplers(s.layout);
+                    bind_named_texture(s.layout, "uSource", source);
+                    cmd.draw(3, 1, 0);
+                }
+                end_pass();
+
+                rhi::TextureRegion from, to;
+                from.texture = textures[targets[target].colors[0]].id;
+                to.texture = textures[dest].id;
+                to.slice = u32(face);
+                to.mip = u32(mip);
+                from.width = to.width = u32(width);
+                from.height = to.height = u32(width);
+                cmd.copy_texture(from, to);
+            }
+        };
+        pass(cube, width * 2, {1.0f, 0.0f}, scratch, level - 1);
+        pass(scratch, width, {0.0f, 1.0f}, cube, level);
+        destroy_render_target(target);
+    }
+    destroy_texture(scratch);
 }
 
 void RenderMgr::filter_texture(TextureHandle source, RenderTargetHandle target, ShaderHandle shader,
