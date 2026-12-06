@@ -14,6 +14,8 @@
     "particle": { "vert": "particle.vert", "frag": "particle.frag" },
     "post_bright": { "vert": "post.vert", "frag": "post_bright.frag" },
     "post_blur": { "vert": "post.vert", "frag": "post_blur.frag" },
+    "post_bloom_blur": { "vert": "post.vert", "frag": "post_bloom_blur.frag" },
+    "post_bloom_mix": { "vert": "post.vert", "frag": "post_bloom_mix.frag" },
     "post_lum": { "vert": "post.vert", "frag": "post_lum.frag" },
     "post_adapt": { "vert": "post.vert", "frag": "post_adapt.frag" },
     "post_dof": { "vert": "post.vert", "frag": "post_dof.frag" },

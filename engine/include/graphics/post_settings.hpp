@@ -2,15 +2,47 @@
 
 #include "math/vector.hpp"
 
+#include <array>
+
 namespace graphics
 {
+    enum class BloomStreaks
+    {
+        None,
+        Sideways,
+        Upright
+    };
+
+    struct DistanceRamp
+    {
+        float start = 0.0f;
+        float end = 1.0f;
+        float from = 1.0f;
+        float to = 1.0f;
+    };
+
+    struct BloomSettings
+    {
+        bool enabled = false;
+        float threshold = 1.0f;
+        float range = 1.0f;
+        float intensity = 0.5f;
+        math::vec4 balance{1.0f, 1.0f, 1.0f, 1.0f};
+        DistanceRamp distance{.from = 0.0f, .to = 0.0f};
+        std::array<math::vec3, 4> colors{math::vec3{0.5f, 0.5f, 0.5f}, math::vec3{0.5f, 0.5f, 0.5f},
+                                         math::vec3{0.5f, 0.5f, 0.5f}, math::vec3{0.5f, 0.5f, 0.5f}};
+        math::vec3 gather{1.0f, 1.0f, 1.0f};
+        BloomStreaks streaks = BloomStreaks::None;
+        int streakRounds = 3;
+        float streakIntensity = 1.0f;
+        math::vec3 streakColor{1.0f, 1.0f, 1.0f};
+        DistanceRamp streakDistance;
+    };
+
     struct PostSettings
     {
         bool enabled = false;
-        bool bloom = true;
-        float bloomThreshold = 1.0f;
-        float bloomIntensity = 0.5f;
-        int bloomIterations = 5;
+        BloomSettings bloom;
         bool dof = false;
         float dofStart = 250.0f;
         float dofEnd = 5000.0f;
@@ -31,8 +63,5 @@ namespace graphics
         float exposureBlendDown = 0.025f;
         math::vec2 exposureMeterOffset{0.0f, 0.0f};
         math::vec2 exposureMeterScale{1.0f, 1.0f};
-        math::vec4 bloomBalance{1.0f, 1.0f, 1.0f, 1.0f};
-        float bloomLuminance = 1.0f;
-        float bloomExpand = 1.0f;
     };
 }
