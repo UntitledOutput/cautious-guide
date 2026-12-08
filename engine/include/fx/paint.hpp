@@ -97,6 +97,7 @@ namespace fx
         graphics::TextureHandle displayTexture = graphics::invalid_handle;
         std::vector<Splat> pending;
         std::vector<Splat> pendingLocal;
+        std::vector<Splat> presses;
         bool clearing = false;
         bool tallied = true;
         std::vector<graphics::MeshHandle> patches;
@@ -142,6 +143,7 @@ namespace fx
         void set_stamps(std::span<const graphics::TextureData> stamps);
         int stamp_index(std::string_view name) const;
         void apply_paint(PaintableObject& paintable, const PaintMark& mark);
+        void press_paint(PaintableObject& paintable, const PaintMark& mark);
         void clear_paint(PaintableObject& paintable);
 
         graphics::TextureHandle stampAtlas = graphics::invalid_handle;
@@ -180,11 +182,14 @@ namespace fx
         float countFloorCos = 0.5f;
         bool countFromAbove = false;
         float coverageThreshold = 0.5f;
+        float pressMargin = 0.3f;
         float layerHeight = 0.0f;
         float paintMinY = -1e30f;
         float paintMaxY = 1e30f;
 
     private:
+        bool takes_mark(const PaintMark& mark) const;
+        Splat make_splat(const PaintMark& mark, float strength, float tally) const;
         void flush_splats(ecs::World& world);
         void read_probe_results(ecs::World& world);
         void queue_probes(ecs::World& world, const physics::PhysicsWorld& physics);

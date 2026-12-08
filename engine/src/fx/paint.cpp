@@ -244,6 +244,7 @@ namespace fx
         p.displayTexture = graphics::invalid_handle;
         p.pending.clear();
         p.pendingLocal.clear();
+        p.presses.clear();
         p.geometry.reset();
         p.tiles.reset();
     }
@@ -342,11 +343,14 @@ namespace fx
         return it != stampNames.end() ? it->second : -1;
     }
 
-    void PaintMgr::apply_paint(PaintableObject& paintable, const PaintMark& mark)
+    bool PaintMgr::takes_mark(const PaintMark& mark) const
+    {
+        return mark.color >= 0 && mark.color <= 1 && mark.position.y >= paintMinY && mark.position.y <= paintMaxY;
+    }
+
+    Splat PaintMgr::make_splat(const PaintMark& mark, float strength, float tally) const
     {
         const math::vec3 p = mark.position, n = mark.normal;
-        if (!acceptPaint || mark.color < 0 || mark.color > 1 || p.y < paintMinY || p.y > paintMaxY)
-            return;
         const float depth = mark.depth <= 0.0f && layerHeight > 0.0f ? layerHeight * 0.5f : mark.depth;
         math::vec4 stampData{0, 0, 0, -1};
         if (mark.stamp >= 0 && size_t(mark.stamp) < stampNames.size())
@@ -357,18 +361,36 @@ namespace fx
             stampData = {dir.x, dir.y, dir.z, float(mark.stamp)};
         }
 
-        paintable.pending.push_back({
+        return {
             {p.x, p.y, p.z, mark.halfWidth},
             {n.x, n.y, n.z, paintFalloff},
-            {float(mark.color), 1.0f, paintable.tallied ? float(std::max(mark.tally, -1) + 1) : 0.0f, depth},
+            {float(mark.color), strength, tally, depth},
             stampData,
-        });
+        };
+    }
+
+    void PaintMgr::apply_paint(PaintableObject& paintable, const PaintMark& mark)
+    {
+        if (!acceptPaint || !takes_mark(mark))
+            return;
+        paintable.pending.push_back(
+            make_splat(mark, 1.0f, paintable.tallied ? float(std::max(mark.tally, -1) + 1) : 0.0f));
+    }
+
+    void PaintMgr::press_paint(PaintableObject& paintable, const PaintMark& mark)
+    {
+        if (!takes_mark(mark))
+            return;
+        const Splat press = make_splat(mark, -1.0f, 0.0f);
+        if (press.stamp.w >= 0.0f)
+            paintable.presses.push_back(press);
     }
 
     void PaintMgr::clear_paint(PaintableObject& paintable)
     {
         paintable.pending.clear();
         paintable.pendingLocal.clear();
+        paintable.presses.clear();
         paintable.clearing = true;
     }
 
@@ -585,14 +607,14 @@ namespace fx
                     ++p.revision;
                 }
                 p.clearing = false;
-                if (p.pending.empty() && p.pendingLocal.empty())
+                if (p.pending.empty() && p.pendingLocal.empty() && p.presses.empty())
                     return;
 
                 const math::mat4 toLocal = math::inverse(wt.matrix);
                 const float scale = math::length(math::transform_dir(toLocal, {1, 0, 0}));
 
                 const u32 offset = u32(splatStaging.size());
-                for (const Splat& s : p.pending)
+                const auto stage = [&](const Splat& s)
                 {
                     const math::vec3 pos =
                         math::transform_point(toLocal, {s.positionSize.x, s.positionSize.y, s.positionSize.z});
@@ -606,17 +628,21 @@ namespace fx
                         {s.colorStrength.x, s.colorStrength.y, s.colorStrength.z, s.colorStrength.w * scale},
                         {sd.x, sd.y, sd.z, s.stamp.w},
                     });
-                }
+                };
+                std::for_each(p.pending.begin(), p.pending.end(), stage);
 
                 if (onSplats && splatStaging.size() > offset)
                     onSplats(e, {splatStaging.data() + offset, splatStaging.size() - offset});
                 splatStaging.insert(splatStaging.end(), p.pendingLocal.begin(), p.pendingLocal.end());
+                if (splatStaging.size() > offset)
+                    ++p.revision;
+                std::for_each(p.presses.begin(), p.presses.end(), stage);
 
                 Batch batch{.paintable = &p, .offset = offset, .count = u32(splatStaging.size()) - offset,
                             .model = wt.matrix};
                 p.pending.clear();
                 p.pendingLocal.clear();
-                ++p.revision;
+                p.presses.clear();
                 if (p.tiles)
                 {
                     batch.tileOffset = u32(tileStaging.size());
@@ -691,6 +717,7 @@ namespace fx
             renderer.set_dispatch_param(splat, "floorCos", floorCos);
             renderer.set_dispatch_param(splat, "wallCos", wallCos);
             renderer.set_dispatch_param(splat, "threshold", coverageThreshold);
+            renderer.set_dispatch_param(splat, "pressLeast", coverageThreshold + pressMargin);
             renderer.set_dispatch_buffer(splat, "Gains", gains, graphics::Access::ReadWrite);
             renderer.set_dispatch_param(splat, "tallyCount", tallyCount);
             renderer.set_dispatch_param(splat, "minY", paintMinY);
