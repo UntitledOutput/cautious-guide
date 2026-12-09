@@ -149,12 +149,15 @@ namespace physics
     {
         float maxSlopeDeg = 50.0f;
         float stepHeight = 0.35f;
+        float stepSpeed = 1.0f;
         float snapDistance = 0.25f;
+        float lookAhead = 0.0f;
         float skin = 0.01f;
         u32 mask = ~0u;
 
         bool grounded = false;
         math::vec3 groundNormal{0.0f, 1.0f, 0.0f};
+        math::vec3 groundOffset{};
         ecs::Entity ground = ecs::null_entity;
         u16 groundSurface = 0;
         bool hitWall = false;
