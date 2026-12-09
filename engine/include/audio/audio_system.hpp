@@ -6,6 +6,7 @@
 #include <string>
 #include <core/types.hpp>
 
+#include "audio/music_stream.hpp"
 #include "ecs/world.hpp"
 #include "math/vector.hpp"
 
@@ -75,7 +76,9 @@ namespace audio {
         bool sound_playing(SoundHandle handle) const;
         float sound_cursor(SoundHandle handle) const;
 
+        void set_music_decoder(MusicDecoder decoder);
         bool play_music(std::span<const byte> file, bool fadeIn=true);
+        bool play_music(std::unique_ptr<MusicStream> stream, bool fadeIn=true);
         void stop_music();
         void set_music_params(float volume, float pitch);
         bool music_playing() const;
@@ -93,6 +96,7 @@ namespace audio {
         struct SysImpl;
         std::unique_ptr<SysImpl> impl;
         std::vector<std::unique_ptr<SoundClip>> clips;
+        MusicDecoder musicDecoder;
         u32 deviceId;
     };
 

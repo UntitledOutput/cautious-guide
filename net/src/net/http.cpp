@@ -3,12 +3,22 @@
 #include <curl/curl.h>
 
 #include <mutex>
+#include <string>
+#include <utility>
 
 namespace net
 {
     namespace
     {
         std::once_flag curl_once;
+        std::mutex agent_mutex;
+        std::string agent = "engine";
+
+        std::string user_agent()
+        {
+            std::lock_guard lock(agent_mutex);
+            return agent;
+        }
 
         size_t on_write(char* data, size_t size, size_t count, void* user)
         {
@@ -52,6 +62,12 @@ namespace net
         return out;
     }
 
+    void HttpClient::set_user_agent(std::string value)
+    {
+        std::lock_guard lock(agent_mutex);
+        agent = std::move(value);
+    }
+
     HttpResponse HttpClient::perform(const std::string& method, const std::string& url, const std::string& body,
                                      const std::vector<std::string>& headers, long timeoutSeconds)
     {
@@ -79,7 +95,8 @@ namespace net
             curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, long(body.size()));
         }
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "engine");
+        const std::string agentName = user_agent();
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, agentName.c_str());
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
         curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSeconds);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);

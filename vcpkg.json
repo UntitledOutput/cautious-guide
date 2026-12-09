@@ -1,0 +1,29 @@
+{
+  "name": "engine",
+  "version": "0.1.0",
+  "dependencies": [
+    "sdl2",
+    "stb",
+    "tinygltf",
+    "enet",
+    "doctest",
+    "curl",
+    "glslang",
+    "spirv-cross",
+    "nlohmann-json",
+    {
+      "name": "imgui",
+      "features": [
+        "docking-experimental",
+        {
+          "name": "opengl3-binding",
+          "platform": "!osx"
+        },
+        {
+          "name": "metal-binding",
+          "platform": "osx"
+        }
+      ]
+    }
+  ]
+}

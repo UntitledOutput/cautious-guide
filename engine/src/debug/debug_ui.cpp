@@ -34,9 +34,8 @@ namespace
     std::string popup_text;
     std::vector<std::pair<std::string, std::function<void()>>> menuButtons;
 
-    const char* const viewNames[] = {"Final",          "Albedo",   "Normal",  "Roughness",        "Specular Color",
-                                     "Reflection",     "Specular", "Diffuse", "Diffuse Lighting", "Emission",
-                                     "Rim / Transmit", "Shadow",   "AO",      "Paint Mask",         "Baked Light"};
+    std::vector<std::string> viewNames{"Final"};
+    std::function<void(Engine&, int)> viewApply;
 
     std::string make_guid()
     {
@@ -60,13 +59,10 @@ namespace
 
     void apply_view(Engine& engine)
     {
-        auto& r = engine.renderer();
-        if (r.scene_lighting().debugParams.x != float(debugView))
-        {
-            graphics::SceneLighting sl = r.scene_lighting();
-            sl.debugParams.x = float(debugView);
-            r.set_scene_lighting(sl);
-        }
+        if (debugView >= int(viewNames.size()))
+            debugView = 0;
+        if (viewApply)
+            viewApply(engine, debugView);
     }
 
     void step_capture_all(Engine& engine)
@@ -74,7 +70,7 @@ namespace
         if (captureAllIndex < 0)
             return;
 
-        if (captureAllIndex >= int(IM_ARRAYSIZE(viewNames)))
+        if (captureAllIndex >= int(viewNames.size()))
         {
             debugView = viewBeforeCapture;
             captureAllIndex = -1;
@@ -202,6 +198,13 @@ void debug::add_menu_button(std::string label, std::function<void()> action)
     menuButtons.emplace_back(std::move(label), std::move(action));
 }
 
+void debug::set_debug_views(std::vector<std::string> names, std::function<void(Engine&, int)> apply)
+{
+    viewNames = names.empty() ? std::vector<std::string>{"Final"} : std::move(names);
+    viewApply = std::move(apply);
+    debugView = 0;
+}
+
 void debug::show_popup(std::string msg) {
     ImGui::OpenPopup("main_popup");
     popup_text = msg;
@@ -296,10 +299,12 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
     }
 
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::Combo("View", &debugView, viewNames, IM_ARRAYSIZE(viewNames));
+    ImGui::Combo(
+        "View", &debugView,
+        [](void*, int i) { return viewNames[size_t(i)].c_str(); }, nullptr, int(viewNames.size()));
     ImGui::EndDisabled();
     if (captureAllIndex >= 0)
-        ImGui::TextDisabled("capturing %d / %d", captureAllIndex, int(IM_ARRAYSIZE(viewNames)));
+        ImGui::TextDisabled("capturing %d / %d", captureAllIndex, int(viewNames.size()));
 
     if (!menuButtons.empty())
     {

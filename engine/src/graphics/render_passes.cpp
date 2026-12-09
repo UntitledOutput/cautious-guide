@@ -155,11 +155,9 @@ void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& l
         set_global_texture("shadowMap", whiteTexture);
 
     const CameraData savedCamera = camera_;
-    const SceneLighting savedLighting = lighting_;
+    const bool savedShadowPass = shadowPassActive;
     camera_ = lightView;
-    lighting_.shadowParams.x = 0.0f;
-
-    lighting_.shadowParams.x = 0.0f;
+    shadowPassActive = true;
     cullOffscreen = true;
     cullPlaneCount = 5;
 
@@ -186,7 +184,7 @@ void RenderMgr::render_shadow_map(RenderTargetHandle target, const CameraData& l
     cullPlaneCount = 6;
 
     camera_ = savedCamera;
-    lighting_ = savedLighting;
+    shadowPassActive = savedShadowPass;
     if (shadowTex != invalid_handle)
         set_global_texture("shadowMap", shadowTex);
 

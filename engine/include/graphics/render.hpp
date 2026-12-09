@@ -6,7 +6,8 @@
 #include "graphics/render_target.hpp"
 #include "graphics/render_types.hpp"
 #include "graphics/rhi/rhi_device.hpp"
-#include "graphics/scene_lighting.hpp"
+#include "graphics/scene_uniforms.hpp"
+#include "graphics/post_settings.hpp"
 #include "graphics/texture.hpp"
 #include "graphics/vertex.hpp"
 
@@ -244,9 +245,11 @@ namespace graphics
             std::memcpy(d.params.data() + it->second.offset, &value, sizeof(T));
         }
 
-        void set_scene_lighting(const SceneLighting& l) { lighting_ = l; }
+        void set_scene_uniforms(std::span<const byte> data) { sceneUniforms.assign(data.begin(), data.end()); }
 
-        const SceneLighting& scene_lighting() const { return lighting_; }
+        std::span<const byte> scene_uniforms() const { return sceneUniforms; }
+
+        void set_scene_uniform_patch(SceneUniformPatch patch) { sceneUniformPatch = std::move(patch); }
 
         void submit_draw_call(const DrawCall& drawCall);
 
@@ -378,6 +381,7 @@ namespace graphics
         struct FrameData
         {
             rhi::TransientAlloc camera, scene, objects, joints;
+            std::uint64_t sceneBytes = 0;
             std::uint64_t jointBytes = 0;
             u32 objectStride = 0;
         };
@@ -457,7 +461,9 @@ namespace graphics
 
         DispatchSize maxGroups{};
 
-        SceneLighting lighting_{};
+        std::vector<byte> sceneUniforms;
+        SceneUniformPatch sceneUniformPatch;
+        bool shadowPassActive = false;
         MaterialHandle shadowMaterial = invalid_handle;
 
         TextureHandle sceneColorTexture = 0;

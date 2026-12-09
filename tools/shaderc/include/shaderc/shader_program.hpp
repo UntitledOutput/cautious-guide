@@ -17,10 +17,8 @@ namespace shaderc
         Compute
     };
 
-    inline bool requires_precise_math(std::string_view program)
-    {
-        return false;
-    }
+    void set_precise_math_prefixes(std::vector<std::string> prefixes);
+    bool requires_precise_math(std::string_view program);
 
     const char* stage_name(Stage s);
     bool parse_stage(const std::string& name, Stage& out);

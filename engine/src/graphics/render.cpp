@@ -361,7 +361,7 @@ void RenderMgr::bind_frame(const ShaderLayout& layout, const FrameData& fd)
     if (layout.cameraSlot != no_slot)
         cmd.bind_uniform_buffer(layout.cameraSlot, fd.camera.buffer, fd.camera.offset, sizeof(CameraData));
     if (layout.sceneSlot != no_slot)
-        cmd.bind_uniform_buffer(layout.sceneSlot, fd.scene.buffer, fd.scene.offset, sizeof(SceneLighting));
+        cmd.bind_uniform_buffer(layout.sceneSlot, fd.scene.buffer, fd.scene.offset, fd.sceneBytes);
     if (layout.jointSlot != no_slot && fd.jointBytes)
         cmd.bind_storage_buffer(layout.jointSlot, fd.joints.buffer, fd.joints.offset, fd.jointBytes);
     if (!globalStorage.empty())
@@ -378,7 +378,6 @@ void RenderMgr::flush()
     prof::Profiler& profiler = prof::Profiler::get();
     std::optional<prof::Scope> prepareScope;
     prepareScope.emplace("prepare");
-    lighting_.postParams.x = (post_.enabled && postComposite != invalid_handle) ? 1.0f : 0.0f;
 
     rhi::CommandBuffer& cmd = device->commands();
     if (offscreenDepth == 0)
@@ -393,8 +392,18 @@ void RenderMgr::flush()
     FrameData fd;
     fd.camera = device->allocate_transient(sizeof(CameraData), rhi::BufferUsage::Uniform);
     std::memcpy(fd.camera.cpu, &camera_, sizeof(CameraData));
-    fd.scene = device->allocate_transient(sizeof(SceneLighting), rhi::BufferUsage::Uniform);
-    std::memcpy(fd.scene.cpu, &lighting_, sizeof(SceneLighting));
+    fd.sceneBytes = std::max<std::uint64_t>(sceneUniforms.size(), min_scene_uniform_bytes);
+    fd.scene = device->allocate_transient(fd.sceneBytes, rhi::BufferUsage::Uniform);
+    std::memset(fd.scene.cpu, 0, size_t(fd.sceneBytes));
+    if (!sceneUniforms.empty())
+        std::memcpy(fd.scene.cpu, sceneUniforms.data(), sceneUniforms.size());
+    if (sceneUniformPatch)
+    {
+        SceneUniformContext context;
+        context.shadowPass = shadowPassActive;
+        context.postEnabled = post_.enabled && postComposite != invalid_handle;
+        sceneUniformPatch({static_cast<byte*>(fd.scene.cpu), size_t(fd.sceneBytes)}, context);
+    }
 
     upload_materials();
     cull_draw_calls();

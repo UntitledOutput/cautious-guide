@@ -460,7 +460,7 @@ bool graphics::generate_paint_uvs(ModelData& data)
         mc.chartOfTri.resize(tris);
         bool wall = false;
         if (mesh.material < data.materials.size())
-            if (const auto it = data.materials[mesh.material].params.find("engine_wall_paintable");
+            if (const auto it = data.materials[mesh.material].params.find("wall_paintable");
                 it != data.materials[mesh.material].params.end())
                 if (const int* v = std::get_if<int>(&it->second))
                     wall = *v != 0;
