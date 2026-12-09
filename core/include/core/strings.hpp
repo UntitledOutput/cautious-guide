@@ -37,4 +37,8 @@ namespace util
             *consumed = size_t(end - buf);
         return true;
     }
+
+    inline std::string u16_to_string(const std::u16string& u16_str) {
+        return std::string(u16_str.begin(), u16_str.end());
+    }
 }

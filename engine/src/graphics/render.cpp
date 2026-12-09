@@ -171,6 +171,7 @@ RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(wi
     blackTexture = solid(0, 0, 0);
     normalTexture = solid(128, 128, 255);
     sceneColorTexture = create_texture({1, 1, {}, PixelFormat::RGBA8, true, false, false});
+    uiBackdropTexture = solid(255, 255, 255);
 
     blackCube = create_cubemap(1);
     const std::vector<byte> zero(pixel_size(PixelFormat::RGBA16F), 0);

@@ -61,6 +61,52 @@ void RenderMgr::copy_scene_color(RenderTargetHandle source)
     device->commands().copy_texture(from, to);
 }
 
+TextureHandle RenderMgr::capture_ui_backdrop(const FrameData& fd)
+{
+    end_pass();
+    const int w = std::max(1, backbufferW / 2), h = std::max(1, backbufferH / 2);
+    if (backdropA == invalid_handle || w != backdropW || h != backdropH)
+    {
+        for (RenderTargetHandle t : {backdropA, backdropB})
+            if (t != invalid_handle)
+                destroy_render_target(t);
+        backdropA = create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        backdropB = create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+        const rhi::SamplerId linear = sampler(linear_clamp_sampler(false));
+        for (RenderTargetHandle t : {backdropA, backdropB})
+            textures[targets[t].colors[0]].sampler = linear;
+        backdropW = w;
+        backdropH = h;
+    }
+    rhi::CommandBuffer& cmd = device->commands();
+    rhi::TextureRegion from, to;
+    from.texture = textures[targets[backbuffer].colors[0]].id;
+    to.texture = textures[targets[backdropA].colors[0]].id;
+    cmd.blit_texture(from, to, rhi::Filter::Linear);
+    if (postBlur == invalid_handle)
+        return targets[backdropA].colors[0];
+    const GpuShader& s = shaders[postBlur];
+    const rhi::PipelineId pso = pipeline(key_for(postBlur, LayoutKind::Empty, VertexFormat::None, post_state, false));
+    if (!pso)
+        return targets[backdropA].colors[0];
+    const auto pass = [&](RenderTargetHandle target, TextureHandle source, math::vec2 direction)
+    {
+        begin_pass(target, rhi::LoadOp::DontCare);
+        cmd.set_pipeline(pso);
+        bind_frame(s.layout, fd);
+        ParamBlock params(s.layout);
+        params.set("uDirection", direction);
+        bind_params(s.layout, params.bytes());
+        bind_named_samplers(s.layout);
+        bind_named_texture(s.layout, "uSource", source);
+        cmd.draw(3, 1, 0);
+        end_pass();
+    };
+    pass(backdropB, targets[backdropA].colors[0], {1.0f, 0.0f});
+    pass(backdropA, targets[backdropB].colors[0], {0.0f, 1.0f});
+    return targets[backdropA].colors[0];
+}
+
 void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite)
 {
     postBright = bright;
