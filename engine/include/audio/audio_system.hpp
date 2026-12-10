@@ -55,6 +55,14 @@ namespace audio {
         float startAt = 0.0f;
     };
 
+    struct MusicPlayParams {
+        bool fadeIn = true;
+        bool cutPrevious = false;
+        float volume = 1.0f;
+        float pitch = 1.0f;
+        u64 startFrame = 0;
+    };
+
     using ClipHandle = u32;
 
     class AudioSystem {
@@ -74,12 +82,15 @@ namespace audio {
         void stop(SoundHandle handle);
         void set_sound_position(SoundHandle handle, math::vec3 position);
         bool sound_playing(SoundHandle handle) const;
+        bool sound_looping(SoundHandle handle) const;
         float sound_cursor(SoundHandle handle) const;
 
         void set_music_decoder(MusicDecoder decoder);
         bool play_music(std::span<const byte> file, bool fadeIn=true);
         bool play_music(std::unique_ptr<MusicStream> stream, bool fadeIn=true);
-        void stop_music();
+        bool play_music(std::span<const byte> file, const MusicPlayParams& params);
+        bool play_music(std::unique_ptr<MusicStream> stream, const MusicPlayParams& params);
+        void stop_music(bool fadeOut=true);
         void set_music_params(float volume, float pitch);
         bool music_playing() const;
         u64 music_length() const;
