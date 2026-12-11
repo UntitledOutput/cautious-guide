@@ -149,8 +149,39 @@ namespace
             position = texture(PixelFormat::RGBA32F, bytes_of(at));
             normal = texture(PixelFormat::RGBA16F, bytes_of(facing));
             paint = texture(PixelFormat::R32Uint, bytes_of(std::vector<u32>(size_t(side * side), 0)));
-            stamps = texture(PixelFormat::RGBA8, bytes_of(std::vector<u32>(size_t(side * side), ~0u)));
+            set_stamp(1.0f, 1.0f);
             normalUp = {0.0f, up, out};
+        }
+
+        void set_stamp(float height, float strength)
+        {
+            if (stamps)
+                dev.destroy(stamps);
+            const u32 texel = u32(height * 255.0f + 0.5f) | u32(strength * 255.0f + 0.5f) << 24;
+            stamps = texture(PixelFormat::RGBA8, bytes_of(std::vector<u32>(size_t(side * side), texel)));
+        }
+
+        void fill(float first, float second)
+        {
+            const u32 texel = u32(first * 65535.0f + 0.5f) | u32(second * 65535.0f + 0.5f) << 16;
+            dev.upload_texture(paint, 0, 0, bytes_of(std::vector<u32>(size_t(side * side), texel)));
+        }
+
+        std::array<float, 2> thickness(int x, int y)
+        {
+            std::vector<u32> texels(size_t(side * side));
+            dev.read_texture(paint, 0, 0, {reinterpret_cast<byte*>(texels.data()), texels.size() * sizeof(u32)});
+            const u32 texel = texels[size_t(y * side + x)];
+            return {float(texel & 0xFFFF) / 65535.0f, float(texel >> 16) / 65535.0f};
+        }
+
+        fx::Splat press(int team, float radius, int tally = -1) const
+        {
+            fx::Splat s = mark(team, 0.0f, radius, tally);
+            s.colorStrength.y = -1.0f;
+            s.colorStrength.w = 20.0f;
+            s.stamp = {0.0f, 0.0f, radius, 0.0f};
+            return s;
         }
 
         ~Surface()
@@ -199,6 +230,7 @@ namespace
             pass.set("stampCellSize", 16);
             pass.set("stampColumns", 1);
             pass.set("threshold", threshold);
+            pass.set("pressLeast", threshold + 0.3f);
             pass.set("tallyCount", 3u);
             pass.set("minY", -100.0f);
             pass.set("maxY", 100.0f);
@@ -314,6 +346,46 @@ TEST_CASE("paint: marks in one frame each get their own part")
     CHECK(gained[0] > gained[1]);
     CHECK(gained[1] > 0.0f);
     CHECK(gained[0] + gained[1] == doctest::Approx(floor.count()[0]));
+}
+
+TEST_CASE("paint: a press moves thick paint towards the stamp's height")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    floor.set_stamp(0.6f, 0.2f);
+    floor.fill(1.0f, 0.1f);
+    const auto before = floor.count();
+    CHECK(floor.splat({floor.press(0, 4.0f, 0)}) == std::vector<float>(3, 0.0f));
+    CHECK(floor.thickness(8, 8)[0] == doctest::Approx(0.92f).epsilon(0.01));
+    CHECK(floor.thickness(8, 8)[1] == doctest::Approx(0.08f).epsilon(0.01));
+    CHECK(floor.thickness(0, 0)[0] == doctest::Approx(1.0f));
+    floor.splat(std::vector<fx::Splat>(60, floor.press(0, 4.0f)));
+    CHECK(floor.thickness(8, 8)[0] == doctest::Approx(0.6f).epsilon(0.01));
+    CHECK(floor.count() == before);
+}
+
+TEST_CASE("paint: a press leaves thin paint and the other side's paint alone")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    floor.set_stamp(0.0f, 1.0f);
+    const auto kept = [&](float first, float second, int team)
+    {
+        floor.fill(first, second);
+        floor.splat({floor.press(team, 4.0f)});
+        const auto now = floor.thickness(8, 8);
+        return std::abs(now[0] - first) < 0.001f && std::abs(now[1] - second) < 0.001f;
+    };
+    CHECK(kept(0.55f, 0.0f, 0));
+    CHECK(kept(0.0f, 0.0f, 0));
+    CHECK(kept(1.0f, 0.0f, 1));
+    CHECK(kept(0.7f, 0.8f, 0));
+    CHECK_FALSE(kept(0.0f, 1.0f, 1));
+    CHECK(floor.thickness(8, 8)[1] == doctest::Approx(1.05f * threshold).epsilon(0.01));
 }
 
 TEST_CASE("paint: walls and ignored faces give nothing, slopes count from above")

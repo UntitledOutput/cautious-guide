@@ -31,6 +31,7 @@ layout(std140) uniform Params
     float countFloorCos;
     uint fromAbove;
     float areaScale;
+    float pressLeast;
     mat4 model;
 };
 
@@ -81,7 +82,7 @@ uint counted_area(ivec2 px, vec3 position, vec4 facing)
     return uint((fromAbove != 0u ? abs(covers.y) : length(covers)) * areaScale + 0.5);
 }
 
-float sample_stamp(int layer, vec2 st)
+vec4 sample_stamp(int layer, vec2 st)
 {
     ivec2 cell = ivec2(layer % stampColumns, layer / stampColumns) * stampCellSize;
     vec2 p = st * float(stampCellSize) - 0.5;
@@ -89,10 +90,10 @@ float sample_stamp(int layer, vec2 st)
     vec2 f = fract(p);
     ivec2 lo = ivec2(0);
     ivec2 hi = ivec2(stampCellSize - 1);
-    float a = imageLoad(stampTex, cell + clamp(i0, lo, hi)).a;
-    float b = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 0), lo, hi)).a;
-    float c = imageLoad(stampTex, cell + clamp(i0 + ivec2(0, 1), lo, hi)).a;
-    float d = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 1), lo, hi)).a;
+    vec4 a = imageLoad(stampTex, cell + clamp(i0, lo, hi));
+    vec4 b = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 0), lo, hi));
+    vec4 c = imageLoad(stampTex, cell + clamp(i0 + ivec2(0, 1), lo, hi));
+    vec4 d = imageLoad(stampTex, cell + clamp(i0 + ivec2(1, 1), lo, hi));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -123,6 +124,7 @@ void main()
         vec3 rel = pos.xyz - s.positionSize.xyz;
         float halfWidth = s.positionSize.w;
         float f;
+        float height = 1.0;
 
         if (s.stamp.w < 0.0)
         {
@@ -159,16 +161,27 @@ void main()
             if (any(lessThan(st, vec2(0.0))) || any(greaterThan(st, vec2(1.0))))
                 continue;
 
-            f = sample_stamp(int(s.stamp.w + 0.5), st);
+            vec4 image = sample_stamp(int(s.stamp.w + 0.5), st);
+            f = image.a;
+            height = image.r;
         }
 
         f *= smoothstep(-0.6, -0.2, dot(normal, s.normalFalloff.xyz));
-        f *= s.colorStrength.y;
+        f = min(f * abs(s.colorStrength.y), 1.0);
         if (f <= 0.0)
             continue;
 
-        f = min(f, 1.0);
-        vec2 mixed = paint * (1.0 - f) + (s.colorStrength.x < 0.5 ? vec2(f, 0.0) : vec2(0.0, f));
+        vec2 team = s.colorStrength.x < 0.5 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+        if (s.colorStrength.y < 0.0)
+        {
+            if (dot(paint, team) < pressLeast || owner_of(paint) != (s.colorStrength.x < 0.5 ? 0 : 1))
+                continue;
+            paint = clamp(max(mix(paint, height * team, f), 1.05 * threshold * team), 0.0, 1.0);
+            changed = true;
+            continue;
+        }
+
+        vec2 mixed = paint * (1.0 - f) + f * team;
         if (all(lessThan(mixed, vec2(1.05 * threshold))))
             mixed = mix(mixed, paint, greaterThan(paint, vec2(threshold)));
         int before = owner_of(paint);
