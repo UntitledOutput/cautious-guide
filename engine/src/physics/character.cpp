@@ -143,21 +143,31 @@ namespace physics
                 return cc.snapDistance + (falls ? along * kSteepestSnap : follow);
             }
 
+            static math::vec3 between(math::vec3 a, math::vec3 b)
+            {
+                return {(a.x + b.x) * 0.5f, std::max(a.y, b.y), (a.z + b.z) * 0.5f};
+            }
+
             math::vec3 depenetrate(math::vec3 pos)
             {
                 std::vector<Overlap> hits;
-                for (int i = 0; i < kDepenetrateIterations; ++i)
+                math::vec3 before = pos, last{};
+                for (int i = 0;; ++i)
                 {
                     hits.clear();
                     pw.overlap_capsule(w, pos, radius, halfHeight, hits, filter);
                     if (hits.empty())
                         break;
+                    if (i == kDepenetrateIterations)
+                        return math::dot(last, hits[0].normal) < 0.0f ? between(before, pos) : pos;
 
                     const Overlap* deepest = &hits[0];
                     for (const Overlap& o : hits)
                         if (o.depth > deepest->depth)
                             deepest = &o;
-                    pos += deepest->normal * (deepest->depth + cc.skin);
+                    before = pos;
+                    last = deepest->normal;
+                    pos += last * (deepest->depth + cc.skin);
                 }
                 return pos;
             }

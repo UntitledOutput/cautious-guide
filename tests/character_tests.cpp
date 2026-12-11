@@ -149,3 +149,42 @@ TEST_CASE("character: standing past an edge reports where it touches")
     CHECK(c.state().groundOffset.x == doctest::Approx(-3.0f).epsilon(0.05));
     CHECK(c.state().groundOffset.y > 0.3f);
 }
+
+TEST_CASE("character: stays still in the middle of a gap narrower than itself")
+{
+    for (const float width : {11.0f, 9.0f})
+        for (const float push : {-walk, 0.0f, walk})
+        {
+            CAPTURE(width);
+            CAPTURE(push);
+            Course c;
+            c.floor(-100, 100, 0, 0);
+            c.wall(width * 0.5f, -5, 40);
+            c.drop(-width * 0.5f, -5, 40);
+            const auto& t = c.place(0.3f, 0.1f);
+            c.go(20, {push, -fall, 0});
+            for (int i = 0; i < 20; ++i)
+            {
+                const math::vec3 before = t.position;
+                c.go(1, {push, -fall, 0});
+                CHECK(math::length(t.position - before) < 0.05f);
+            }
+            CHECK(math::abs(t.position.x) < 1.0f);
+            CHECK(t.position.y > -0.1f);
+            CHECK(t.position.y < 1.0f);
+        }
+}
+
+TEST_CASE("character: slides along a wall into a corner and rests against both")
+{
+    Course c;
+    c.floor(-100, 100, 0, 0);
+    c.wall(20, -5, 40);
+    c.quad({-100, -5, 20}, {100, -5, 20}, {100, 40, 20}, {-100, 40, 20});
+    c.quad({-100, 40, 20}, {100, 40, 20}, {100, -5, 20}, {-100, -5, 20});
+    const auto& t = c.place(0, 0.1f);
+    c.go(120, {walk, -fall, walk * 0.5f});
+    CHECK(t.position.x == doctest::Approx(14).epsilon(0.02));
+    CHECK(t.position.z == doctest::Approx(14).epsilon(0.02));
+    CHECK(t.position.y < 0.2f);
+}
