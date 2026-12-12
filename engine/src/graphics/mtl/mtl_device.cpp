@@ -772,6 +772,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                     return MTL::VertexFormatFloat4;
                 case rhi::VertexAttribFormat::UShort4:
                     return MTL::VertexFormatUShort4;
+                case rhi::VertexAttribFormat::UByte4Norm:
+                    return MTL::VertexFormatUChar4Normalized;
             }
             return MTL::VertexFormatFloat4;
         }

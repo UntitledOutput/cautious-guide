@@ -6,6 +6,8 @@ layout (location = 3) in uvec4 aJoints;
 layout (location = 4) in vec4 aWeights;
 layout (location = 5) in vec2 aUV1;
 layout (location = 6) in vec2 aUV2;
+layout (location = 7) in vec2 aUV3;
+layout (location = 8) in vec4 aColor;
 
 layout(std140) uniform Camera
 {
@@ -31,6 +33,8 @@ out vec3 vWorldPos;
 out vec2 vUV;
 out vec2 vUV1;
 out vec2 vPaintUV;
+out vec2 vDetailUV;
+out vec4 vColor;
 
 void main()
 {
@@ -49,5 +53,7 @@ void main()
     vUV = aUV;
     vUV1 = aUV1;
     vPaintUV = aUV2;
+    vDetailUV = aUV3;
+    vColor = aColor;
     gl_Position = viewProj * wp;
 }

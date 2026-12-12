@@ -5,7 +5,7 @@
 
 #include <type_traits>
 
-enum class VertexFormat : uint8_t
+enum class VertexFormat : uint16_t
 {
     None = 0,
     Position = 1 << 0,
@@ -15,6 +15,8 @@ enum class VertexFormat : uint8_t
     UV2 = 1 << 4,
     Joints = 1 << 5,
     Weights = 1 << 6,
+    UV3 = 1 << 7,
+    Color = 1 << 8,
 };
 
 inline VertexFormat operator|(VertexFormat lhs, VertexFormat rhs)
@@ -44,4 +46,6 @@ struct Vertex
     math::vec2 uv2;
     u16 joints[4];
     math::vec4 weights;
+    math::vec2 uv3;
+    u8 color[4];
 };

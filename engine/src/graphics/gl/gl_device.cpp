@@ -431,6 +431,9 @@ namespace graphics::gl
                 case rhi::VertexAttribFormat::UShort4:
                     glVertexArrayAttribIFormat(vao, a.location, 4, GL_UNSIGNED_SHORT, a.offset);
                     break;
+                case rhi::VertexAttribFormat::UByte4Norm:
+                    glVertexArrayAttribFormat(vao, a.location, 4, GL_UNSIGNED_BYTE, GL_TRUE, a.offset);
+                    break;
             }
             glVertexArrayAttribBinding(vao, a.location, 0);
         }

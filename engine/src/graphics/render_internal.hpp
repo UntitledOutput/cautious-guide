@@ -24,7 +24,9 @@ namespace graphics::detail
         {VertexFormat::Joints, rhi::VertexAttribFormat::UShort4, offsetof(Vertex, joints)},
         {VertexFormat::Weights, rhi::VertexAttribFormat::Float4, offsetof(Vertex, weights)},
         {VertexFormat::UV1, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv1)},
-        {VertexFormat::UV2, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv2)}};
+        {VertexFormat::UV2, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv2)},
+        {VertexFormat::UV3, rhi::VertexAttribFormat::Float2, offsetof(Vertex, uv3)},
+        {VertexFormat::Color, rhi::VertexAttribFormat::UByte4Norm, offsetof(Vertex, color)}};
 
     inline std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return a ? (v + a - 1) / a * a : v; }
 

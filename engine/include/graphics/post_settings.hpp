@@ -15,6 +15,12 @@ namespace graphics
         float dofStart = 250.0f;
         float dofEnd = 5000.0f;
         float dofLevel = 1.5f;
+        bool vignette = false;
+        math::vec4 vignetteColor{0.0f, 0.0f, 0.0f, 1.0f};
+        math::vec2 vignetteRange{0.4f, 0.75f};
+        math::vec2 vignetteScale{1.0f, 1.0f};
+        math::vec2 vignetteOffset{0.0f, 0.0f};
+        float vignetteBlur = 0.0f;
         bool autoExposure = true;
         float exposure = 1.0f;
         float exposureMin = 0.25f;

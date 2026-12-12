@@ -248,6 +248,12 @@ void RenderMgr::run_post(const FrameData& fd)
     p.set("uPost",
           math::vec4{doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f, post_.dofStart, post_.dofEnd});
     p.set("uDofLevel", post_.dofLevel);
+    const math::vec4& vc = post_.vignetteColor;
+    p.set("uVignetteColor", math::vec4{vc.x, vc.y, vc.z, post_.vignette ? vc.w : 0.0f});
+    p.set("uVignetteShape", math::vec4{post_.vignetteRange.x, post_.vignetteRange.y, post_.vignetteScale.x,
+                                       post_.vignetteScale.y});
+    p.set("uVignetteOffset", math::vec4{post_.vignetteOffset.x, post_.vignetteOffset.y,
+                                        post_.vignette && post_.dof ? post_.vignetteBlur : 0.0f, 0.0f});
     const auto curve = globalTextures.find("ccCurve");
     const TextureHandle curveTex = curve != globalTextures.end() ? curve->second : whiteTexture;
     draw(backbuffer, postComposite, p,
