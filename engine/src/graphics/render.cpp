@@ -623,6 +623,38 @@ void RenderMgr::flush()
     jointStaging.clear();
 }
 
+void RenderMgr::present_transformed(rhi::TextureRegion src, rhi::TextureRegion dst)
+{
+    rhi::CommandBuffer& cmd = device->commands();
+    rhi::RenderPassDesc clear;
+    clear.colorCount = 1;
+    clear.colors[0].texture = dst.texture;
+    clear.colors[0].load = rhi::LoadOp::Clear;
+    clear.colors[0].clear = presentView.background;
+    cmd.begin_render_pass(clear);
+    cmd.end_render_pass();
+
+    const float w = float(backbufferW), h = float(backbufferH);
+    const float scale = std::max(presentView.scale, 0.01f);
+    const float left = presentView.offset.x * w, top = presentView.offset.y * h;
+    const float sx0 = std::round(std::clamp(-left / scale, 0.0f, w)), sx1 = std::round(std::clamp((w - left) / scale, 0.0f, w));
+    const float sy0 = std::round(std::clamp(-top / scale, 0.0f, h)), sy1 = std::round(std::clamp((h - top) / scale, 0.0f, h));
+    const float dx0 = std::round(std::clamp(left + sx0 * scale, 0.0f, w)), dx1 = std::round(std::clamp(left + sx1 * scale, 0.0f, w));
+    const float dy0 = std::round(std::clamp(top + sy0 * scale, 0.0f, h)), dy1 = std::round(std::clamp(top + sy1 * scale, 0.0f, h));
+    if (sx1 <= sx0 || sy1 <= sy0 || dx1 <= dx0 || dy1 <= dy0)
+        return;
+    const bool bottomUp = device->backend() != rhi::Backend::Metal;
+    src.x = u32(sx0);
+    src.y = u32(bottomUp ? h - sy1 : sy0);
+    src.width = u32(sx1 - sx0);
+    src.height = u32(sy1 - sy0);
+    dst.x = u32(dx0);
+    dst.y = u32(bottomUp ? h - dy1 : dy0);
+    dst.width = u32(dx1 - dx0);
+    dst.height = u32(dy1 - dy0);
+    cmd.blit_texture(src, dst, scale < 1.0f ? rhi::Filter::Linear : rhi::Filter::Nearest);
+}
+
 void RenderMgr::render_imgui()
 {
     const rhi::TextureId swap = device->swapchain_texture();
@@ -631,7 +663,10 @@ void RenderMgr::render_imgui()
         rhi::TextureRegion src, dst;
         src.texture = textures[targets[backbuffer].colors[0]].id;
         dst.texture = swap;
-        device->commands().blit_texture(src, dst, rhi::Filter::Nearest);
+        if (presentView.identity())
+            device->commands().blit_texture(src, dst, rhi::Filter::Nearest);
+        else
+            present_transformed(src, dst);
     }
     device->imgui_render(swap);
 }
