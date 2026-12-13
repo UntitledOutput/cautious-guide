@@ -1,6 +1,7 @@
 const float surface_floor = 2.0;
 const float surface_wall = 3.0;
 const float surface_ignored = 4.0;
+const float least_inside = 0.75;
 
 bool is_floor(float kind, float up, float floorCos)
 {

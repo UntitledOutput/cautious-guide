@@ -226,7 +226,16 @@ namespace graphics
     constexpr size_t detail_uv_set = 3;
 
     const std::vector<math::vec2>& paint_uvs(const MeshData& mesh);
-    bool generate_paint_uvs(ModelData& data);
+
+    struct PaintLayout
+    {
+        int size = 0;
+        float texelsPerUnit = 0.0f;
+        size_t charts = 0;
+        std::vector<MeshData> rims;
+    };
+
+    PaintLayout generate_paint_uvs(ModelData& data, float texelsPerUnit, int largest = 4096);
 
     std::shared_ptr<const CollisionGeometry> build_collision_geometry(const ModelData& data,
                                                                       std::span<const math::mat4> nodeWorld);
