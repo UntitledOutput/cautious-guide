@@ -69,6 +69,8 @@ void* filesys::FilesystemOperator::read_file_auto(std::string path)
 
     if (void* hit = _operator.cached(path))
         return hit;
+    if (void* opened = _operator.onFilePath(path))
+        return opened;
 
     if (_operator.operationType == FileType::String)
         return _operator.onFileString(read_file_str(path));

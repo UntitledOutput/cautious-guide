@@ -156,6 +156,10 @@ namespace physics
                         const TriangleMesh* m = mesh(c.mesh.id);
                         if (!m)
                             return;
+                        const math::vec3 reach = dir * (bestT * 0.5f);
+                        if (!mesh_near(*m, center, o + reach,
+                                       {std::abs(reach.x) + r, std::abs(reach.y) + r + hh, std::abs(reach.z) + r}))
+                            return;
 
                         int samples = 1;
                         if (hh > 0.0f)

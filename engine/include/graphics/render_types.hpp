@@ -1,5 +1,6 @@
 #pragma once
 
+#include "io/byte_blob.hpp"
 #include "core/types.hpp"
 #include "graphics/pixel_format.hpp"
 #include "graphics/render_state.hpp"
@@ -76,6 +77,8 @@ namespace graphics
         bool has_data = true;
 
         bool is_storage = false;
+        std::span<const filesys::ByteBlob> levels{};
+        u32 swizzle = default_swizzle;
     };
 
     struct DispatchSize

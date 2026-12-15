@@ -24,7 +24,27 @@ layout(std140) uniform Params
     int stampCellSize;
     int stampColumns;
     float overwriteRate;
+    uint tileCount;
+    uint tileOffset;
 };
+
+layout(std430) readonly buffer Tiles
+{
+    uint tiles[];
+};
+
+const int tile_texels = 64;
+
+ivec2 dispatch_texel(ivec2 size)
+{
+    if (tileCount == 0u)
+        return ivec2(gl_GlobalInvocationID.xy);
+    uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
+    uint tile = tiles[tileOffset + gl_WorkGroupID.x / groups];
+    int across = (size.x + tile_texels - 1) / tile_texels;
+    ivec2 origin = ivec2(int(tile) % across, int(tile) / across) * tile_texels;
+    return origin + ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
+}
 
 layout(r32ui) uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
@@ -49,8 +69,8 @@ float sample_stamp(int layer, vec2 st)
 
 void main()
 {
-    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(paintTex);
+    ivec2 px = dispatch_texel(size);
     if (any(greaterThanEqual(px, size)))
         return;
 

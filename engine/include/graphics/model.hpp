@@ -5,9 +5,13 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace filesys
@@ -66,6 +70,22 @@ namespace graphics
         ModelHandle load(const std::string& path);
         ModelHandle load(std::string key, std::span<const byte> data, std::string ext);
         ModelHandle generate(std::string key, const ModelData& data);
+        ModelHandle generate(std::string key, ModelData&& data);
+
+        template <class Build>
+        void prepare(const std::string& key, Build&& build)
+        {
+            {
+                std::lock_guard lock(preparedMutex);
+                if (byPath.contains(key) || !preparing.insert(key).second)
+                    return;
+            }
+            ModelData data = build();
+            std::lock_guard lock(preparedMutex);
+            prepared.insert_or_assign(key, std::move(data));
+        }
+        std::optional<ModelData> take_prepared(const std::string& key);
+        void drop_prepared();
 
         const ModelAsset& get(ModelHandle h) const { return assets[h]; }
 
@@ -74,13 +94,15 @@ namespace graphics
         bool alive(ModelHandle h) const { return h < assets.size() && !assets[h].released; }
 
         const ModelHandle find(std::string path);
+        ModelHandle find_cached(const std::string& key) const;
 
         void SetSettings(ModelCacheSettings& _settings) { this->settings = _settings; }
 
     private:
         ModelData read(const std::string& path);
         ModelData read(std::span<const byte> data, std::string ext);
-        ModelAsset upload(const std::string& key, const ModelData& data);
+        ModelHandle store(std::string key, ModelAsset asset);
+        ModelAsset upload(const std::string& key, const ModelData& data, ModelData* owned = nullptr);
 
         RenderMgr& renderer;
         filesys::FilesystemOperator& fs;
@@ -89,6 +111,9 @@ namespace graphics
         std::vector<std::unique_ptr<ModelLoader>> loaders;
         std::vector<ModelAsset> assets;
         std::unordered_map<std::string, ModelHandle> byPath;
+        std::unordered_map<std::string, ModelData> prepared;
+        std::unordered_set<std::string> preparing;
+        std::mutex preparedMutex;
         std::unordered_map<std::string, TextureHandle> textureCache;
         std::unordered_map<TextureHandle, u32> textureRefs;
         std::unordered_map<TextureHandle, std::string> textureKeys;
@@ -96,6 +121,7 @@ namespace graphics
         ModelCacheSettings settings;
     };
 
+    TextureHandle create_texture(RenderMgr& r, const TextureData& t, bool generateMips = true);
     void compute_node_world(std::span<const NodeData> nodes, std::span<math::mat4> out);
 
     void submit_model(RenderMgr& r, const ModelAsset& model, const math::mat4& world,

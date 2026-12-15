@@ -87,6 +87,7 @@ namespace prof
         const float ms =
             std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - frameStart).count();
         push_capped(frameTimes, ms, history);
+        keep_spike(ms);
 
         for (auto& [path, series] : cpu)
             if (!frameCpu.contains(path))
@@ -101,6 +102,18 @@ namespace prof
 
         ++frameIndex;
         inFrame = false;
+    }
+
+    void Profiler::keep_spike(float ms)
+    {
+        if (spikes.size() >= spike_count && ms <= spikes.back().ms)
+            return;
+        Spike spike{ms, frameIndex, {frameCpu.begin(), frameCpu.end()}};
+        std::sort(spike.scopes.begin(), spike.scopes.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        const auto at = std::find_if(spikes.begin(), spikes.end(), [ms](const Spike& s) { return s.ms < ms; });
+        spikes.insert(at, std::move(spike));
+        if (spikes.size() > spike_count)
+            spikes.pop_back();
     }
 
     void Profiler::record(std::unordered_map<std::string, Series>& table, const std::string& path, float value,
@@ -202,7 +215,7 @@ namespace prof
                 continue;
             const std::uint64_t a = gpuTimer->read(s.begin);
             const std::uint64_t b = gpuTimer->read(s.end);
-            totals[s.path] += float(double(b - a) / 1.0e6);
+            totals[s.path] += b > a ? float(double(b - a) / 1.0e6) : 0.0f;
             calls[s.path] += 1.0f;
             freeQueries.push_back(s.begin);
             freeQueries.push_back(s.end);
@@ -260,6 +273,14 @@ namespace prof
                                    st.p95, st.max, st.calls);
             }
         };
+        out << "\nWorst frames since launch\n";
+        for (const Spike& s : spikes)
+        {
+            out << std::format("frame {:>6}  {:>8.2f} ms ", s.frame, s.ms);
+            for (size_t i = 0; i < std::min<size_t>(s.scopes.size(), 8); ++i)
+                out << std::format(" {}={:.1f}", s.scopes[i].first, s.scopes[i].second);
+            out << "\n";
+        }
         table("CPU", cpu);
         table("GPU", gpu);
 

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -231,12 +232,18 @@ void RenderMgr::screenshot(std::string filename)
     std::vector<byte> rgba(size_t(width) * size_t(height) * 4);
     read_texture(targets[backbuffer].colors[0], rgba);
 
-    std::vector<byte> rgb(size_t(width) * size_t(height) * 3);
-    for (size_t i = 0, n = size_t(width) * size_t(height); i < n; ++i)
-        std::memcpy(&rgb[i * 3], &rgba[i * 4], 3);
-
-    stbi_flip_vertically_on_write(1);
-    stbi_write_png(filename.c_str(), width, height, 3, rgb.data(), 0);
+    if (screenshotWrite.valid())
+        screenshotWrite.wait();
+    screenshotWrite = std::async(
+        std::launch::async,
+        [filename = std::move(filename), width, height, rgba = std::move(rgba)]() mutable
+        {
+            const size_t n = size_t(width) * size_t(height);
+            for (size_t i = 0; i < n; ++i)
+                std::memmove(&rgba[i * 3], &rgba[i * 4], 3);
+            stbi_flip_vertically_on_write(1);
+            stbi_write_png(filename.c_str(), width, height, 3, rgba.data(), 0);
+        });
 }
 
 bool RenderMgr::read_backbuffer_scaled(int width, int height, std::span<byte> rgba)

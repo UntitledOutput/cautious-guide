@@ -1,10 +1,14 @@
 #include "fx/paint.hpp"
 
+#include "core/profiler.hpp"
 #include "scene/transform.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +18,64 @@ namespace fx
 {
     namespace
     {
+        math::vec3 vec_min(math::vec3 a, math::vec3 b)
+        {
+            return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+        }
+
+        math::vec3 vec_max(math::vec3 a, math::vec3 b)
+        {
+            return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+        }
+
         constexpr float coverage_floor_cos = 0.5f;
+        constexpr size_t coverage_counters = 5;
+        constexpr int tile_texels = 64;
+        constexpr float tile_margin = 4.0f;
+
+        std::shared_ptr<const std::vector<PaintTile>> build_tiles(const graphics::CollisionGeometry& geo, int size)
+        {
+            const int across = (size + tile_texels - 1) / tile_texels;
+            auto tiles = std::make_shared<std::vector<PaintTile>>(size_t(across) * size_t(across));
+            for (size_t t = 0; t + 2 < geo.indices.size(); t += 3)
+            {
+                const u32 ia = geo.indices[t], ib = geo.indices[t + 1], ic = geo.indices[t + 2];
+                const math::vec2 a = geo.uv1[ia], b = geo.uv1[ib], c = geo.uv1[ic];
+                const auto first = [&](float v)
+                { return std::clamp(int(std::floor((v * float(size) - tile_margin) / tile_texels)), 0, across - 1); };
+                const auto last = [&](float v)
+                { return std::clamp(int(std::floor((v * float(size) + tile_margin) / tile_texels)), 0, across - 1); };
+                if (std::max({a.x, b.x, c.x}) < 0.0f || std::max({a.y, b.y, c.y}) < 0.0f)
+                    continue;
+                const math::vec3 pa = geo.positions[ia], pb = geo.positions[ib], pc = geo.positions[ic];
+                const math::vec3 lo = vec_min(pa, vec_min(pb, pc)), hi = vec_max(pa, vec_max(pb, pc));
+                for (int y = first(std::min({a.y, b.y, c.y})); y <= last(std::max({a.y, b.y, c.y})); ++y)
+                    for (int x = first(std::min({a.x, b.x, c.x})); x <= last(std::max({a.x, b.x, c.x})); ++x)
+                    {
+                        PaintTile& tile = (*tiles)[size_t(y) * size_t(across) + size_t(x)];
+                        const bool empty = tile.min.x > tile.max.x;
+                        tile.min = empty ? lo : vec_min(tile.min, lo);
+                        tile.max = empty ? hi : vec_max(tile.max, hi);
+                    }
+            }
+            return tiles;
+        }
+
+        float splat_reach(const Splat& s)
+        {
+            const float half = s.positionSize.w;
+            if (s.stamp.w < 0.0f)
+                return std::max(half * s.normalFalloff.w, half + 0.0001f);
+            return std::max(half, math::length(math::vec3{s.stamp.x, s.stamp.y, s.stamp.z})) * 1.4143f;
+        }
+
+        bool touches(const PaintTile& tile, const Splat& s)
+        {
+            const float reach = splat_reach(s);
+            const math::vec3 p{s.positionSize.x, s.positionSize.y, s.positionSize.z};
+            const math::vec3 d = p - vec_max(tile.min, vec_min(tile.max, p));
+            return math::dot(d, d) <= reach * reach;
+        }
     }
 
     PaintMgr::PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders)
@@ -37,6 +98,9 @@ namespace fx
             {size, size, {graphics::PixelFormat::RGBA32F, graphics::PixelFormat::RGBA16F}});
 
         p.geometry = model.collision;
+        const bool skinned = std::any_of(model.parts.begin(), model.parts.end(), [](const auto& part) { return part.skin >= 0; });
+        if (p.geometry && !skinned && p.geometry->uv1.size() == p.geometry->positions.size())
+            p.tiles = build_tiles(*p.geometry, size);
 
         const std::vector<byte> blank(size_t(size) * size * 4, 0);
         p.paintTexture =
@@ -75,58 +139,53 @@ namespace fx
         p.displayTexture = graphics::invalid_handle;
         p.pending.clear();
         p.geometry.reset();
+        p.tiles.reset();
     }
 
-    PaintCoverage PaintMgr::count_coverage(const PaintableObject& p)
+    bool PaintMgr::request_coverage(const PaintableObject& p)
     {
+        coveragePending = false;
+        if (p.bakeTarget == graphics::invalid_handle || p.paintTexture == graphics::invalid_handle ||
+            shaders.count == graphics::invalid_handle)
+            return false;
+
+        const std::array<u32, coverage_counters> zero{};
+        const std::span<const byte> bytes{reinterpret_cast<const byte*>(zero.data()), sizeof(zero)};
+        if (coverageBuffer == graphics::invalid_handle)
+            coverageBuffer = renderer.create_buffer(
+                {sizeof(zero), graphics::BufferUsage::Storage | graphics::BufferUsage::Readback, bytes});
+        else
+            renderer.update_buffer(coverageBuffer, 0, bytes);
+
+        const u32 side = u32(p.size > 0 ? p.size : globalPaintTextureSize);
+        auto d = renderer.make_dispatch(shaders.count);
+        d.groups = renderer.groups_for(shaders.count, side, side);
+        renderer.set_dispatch_buffer(d, "Coverage", coverageBuffer, graphics::Access::ReadWrite);
+        renderer.set_dispatch_image(d, "paintTex", p.paintTexture, graphics::Access::Read);
+        renderer.set_dispatch_image(d, "positionTex", renderer.render_target_texture(p.bakeTarget, 0),
+                                    graphics::Access::Read);
+        renderer.set_dispatch_image(d, "normalTex", renderer.render_target_texture(p.bakeTarget, 1),
+                                    graphics::Access::Read);
+        renderer.set_dispatch_param(d, "minY", paintMinY);
+        renderer.set_dispatch_param(d, "maxY", paintMaxY);
+        renderer.set_dispatch_param(d, "floorCos", coverage_floor_cos);
+        renderer.submit_dispatch(std::move(d));
+        coverageSerial = renderer.frame_serial();
+        coveragePending = true;
+        return true;
+    }
+
+    std::optional<PaintCoverage> PaintMgr::take_coverage()
+    {
+        if (!coveragePending || !renderer.frame_complete(coverageSerial))
+            return std::nullopt;
+        coveragePending = false;
+        std::array<u32, coverage_counters> counts{};
+        renderer.read_buffer(coverageBuffer, 0, {reinterpret_cast<byte*>(counts.data()), sizeof(counts)});
         PaintCoverage out;
-        if (p.bakeTarget == graphics::invalid_handle || p.paintTexture == graphics::invalid_handle)
-            return out;
-
-        const int side = p.size > 0 ? p.size : globalPaintTextureSize;
-        const size_t texels = size_t(side) * size_t(side);
-        std::vector<std::uint32_t> paint(texels);
-        std::vector<float> positions(texels * 4);
-        std::vector<std::uint16_t> normals(texels * 4);
-        renderer.read_texture(p.paintTexture, {reinterpret_cast<byte*>(paint.data()), paint.size() * sizeof(std::uint32_t)});
-        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 0),
-                              {reinterpret_cast<byte*>(positions.data()), positions.size() * sizeof(float)});
-        renderer.read_texture(renderer.render_target_texture(p.bakeTarget, 1),
-                              {reinterpret_cast<byte*>(normals.data()), normals.size() * sizeof(std::uint16_t)});
-
-        const auto half_to_float = [](std::uint16_t h)
-        {
-            const std::uint32_t sign = std::uint32_t(h & 0x8000u) << 16;
-            const std::uint32_t exp = (h >> 10) & 0x1Fu;
-            const std::uint32_t man = h & 0x3FFu;
-            std::uint32_t bits;
-            if (exp == 0)
-                bits = sign;
-            else if (exp == 31)
-                bits = sign | 0x7F800000u | (man << 13);
-            else
-                bits = sign | ((exp + 112u) << 23) | (man << 13);
-            float f;
-            std::memcpy(&f, &bits, sizeof f);
-            return f;
-        };
-
-        for (size_t i = 0; i < texels; ++i)
-        {
-            if (positions[i * 4 + 3] <= 0.0f)
-                continue;
-            const float y = positions[i * 4 + 1];
-            if (y < paintMinY || y > paintMaxY)
-                continue;
-            if (half_to_float(normals[i * 4 + 1]) < coverage_floor_cos)
-                continue;
-            ++out.paintable;
-            const std::uint32_t bits = paint[i];
-            if ((bits & 0xFFu) < 128u)
-                continue;
-            const int team = std::clamp(int(float((bits >> 8) & 0xFFu) * 3.0f / 255.0f + 0.5f), 0, 3);
-            ++out.teams[size_t(team)];
-        }
+        for (size_t i = 0; i < out.teams.size(); ++i)
+            out.teams[i] = counts[i];
+        out.paintable = counts[out.teams.size()];
         return out;
     }
 
@@ -241,10 +300,12 @@ namespace fx
         {
             const PaintableObject* paintable;
             u32 offset, count;
+            u32 tileOffset = 0, tileCount = 0;
         };
 
         std::vector<Batch> batches;
         splatStaging.clear();
+        tileStaging.clear();
 
         world.view<scene::WorldTransform, PaintableObject>().each(
             [&](ecs::Entity, scene::WorldTransform& wt, PaintableObject& p)
@@ -272,8 +333,24 @@ namespace fx
                     });
                 }
 
-                batches.push_back({&p, offset, u32(p.pending.size())});
+                Batch batch{&p, offset, u32(p.pending.size())};
                 p.pending.clear();
+                if (p.tiles)
+                {
+                    batch.tileOffset = u32(tileStaging.size());
+                    const std::span<const Splat> splats{splatStaging.data() + offset, batch.count};
+                    for (u32 t = 0; t < u32(p.tiles->size()); ++t)
+                    {
+                        const PaintTile& tile = (*p.tiles)[t];
+                        if (tile.min.x <= tile.max.x &&
+                            std::any_of(splats.begin(), splats.end(), [&](const Splat& s) { return touches(tile, s); }))
+                            tileStaging.push_back(t);
+                    }
+                    batch.tileCount = u32(tileStaging.size()) - batch.tileOffset;
+                    if (batch.tileCount == 0)
+                        return;
+                }
+                batches.push_back(batch);
             });
 
         if (batches.empty())
@@ -287,15 +364,31 @@ namespace fx
             renderer.resize_buffer(splatBuffer, bytes * 2);
         renderer.update_buffer(splatBuffer, 0, {reinterpret_cast<const byte*>(splatStaging.data()), bytes});
 
+        if (tileStaging.empty())
+            tileStaging.push_back(0);
+        ensure_buffer(tileBuffer, tileStaging.size() * sizeof(u32));
+        renderer.update_buffer(tileBuffer, 0, {reinterpret_cast<const byte*>(tileStaging.data()),
+                                               tileStaging.size() * sizeof(u32)});
+
+        double tiles = 0.0;
         for (const Batch& b : batches)
         {
             const PaintableObject& p = *b.paintable;
             const u32 size = u32(p.size > 0 ? p.size : globalPaintTextureSize);
+            tiles += double(b.tileCount);
+            const auto target_tiles = [&](graphics::ComputeDispatch& d, graphics::ComputeShaderHandle shader)
+            {
+                d.groups = b.tileCount > 0 ? renderer.groups_for(shader, b.tileCount * u32(tile_texels), u32(tile_texels))
+                                           : renderer.groups_for(shader, size, size);
+                renderer.set_dispatch_buffer(d, "Tiles", tileBuffer, graphics::Access::Read);
+                renderer.set_dispatch_param(d, "tileCount", b.tileCount);
+                renderer.set_dispatch_param(d, "tileOffset", b.tileOffset);
+            };
             const graphics::TextureHandle position = renderer.render_target_texture(p.bakeTarget, 0);
             const graphics::TextureHandle normal = renderer.render_target_texture(p.bakeTarget, 1);
 
             auto splat = renderer.make_dispatch(shaders.splat);
-            splat.groups = renderer.groups_for(shaders.splat, size, size);
+            target_tiles(splat, shaders.splat);
             renderer.set_dispatch_buffer(splat, "Splats", splatBuffer, graphics::Access::Read);
             renderer.set_dispatch_image(splat, "paintTex", p.paintTexture, graphics::Access::ReadWrite);
             renderer.set_dispatch_image(splat, "positionTex", position, graphics::Access::Read);
@@ -313,13 +406,14 @@ namespace fx
             renderer.submit_dispatch(std::move(splat));
 
             auto extend = renderer.make_dispatch(shaders.extend);
-            extend.groups = renderer.groups_for(shaders.extend, size, size);
+            target_tiles(extend, shaders.extend);
             renderer.set_dispatch_image(extend, "paintTex", p.paintTexture, graphics::Access::Read);
             renderer.set_dispatch_image(extend, "positionTex", position, graphics::Access::Read);
             renderer.set_dispatch_image(extend, "displayTex", p.displayTexture, graphics::Access::Write);
             renderer.set_dispatch_param(extend, "extendRadius", extendRadius);
             renderer.submit_dispatch(std::move(extend));
         }
+        prof::Profiler::get().count("paint_tiles", tiles);
     }
 
     void PaintMgr::queue_probes(ecs::World& world, const physics::PhysicsWorld& physics)

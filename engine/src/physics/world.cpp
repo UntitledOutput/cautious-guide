@@ -18,6 +18,15 @@ namespace physics
         float inv_mass(const RigidBody* rb) { return rb && rb->type == RigidBody::Type::Dynamic ? rb->invMass : 0.0f; }
     }
 
+    bool mesh_near(const TriangleMesh& mesh, math::vec3 at, math::vec3 center, math::vec3 extent)
+    {
+        const math::vec3 lo = mesh.bounds_min() + at, hi = mesh.bounds_max() + at;
+        for (int i = 0; i < 3; ++i)
+            if (center[i] + extent[i] < lo[i] || center[i] - extent[i] > hi[i])
+                return false;
+        return true;
+    }
+
     void PhysicsWorld::step(ecs::World& w, float dt)
     {
         tracker_.beginStep();
@@ -79,7 +88,11 @@ namespace physics
                 if (!fn)
                     return;
 
-                const ShapeView ov{t.position + c.offset, &c, c.shape == ShapeType::Mesh ? mesh(c.mesh.id) : nullptr};
+                const TriangleMesh* tm = c.shape == ShapeType::Mesh ? mesh(c.mesh.id) : nullptr;
+                const math::vec3 at = t.position + c.offset;
+                if (tm && !mesh_near(*tm, at, center, {radius, radius + halfHeight, radius}))
+                    return;
+                const ShapeView ov{at, &c, tm};
                 if (const auto m = fn(pv, ov))
                     out.push_back({e, -m->normal, m->depth, m->surface});
             });

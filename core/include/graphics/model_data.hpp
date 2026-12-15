@@ -2,6 +2,7 @@
 
 #include "core/types.hpp"
 #include "graphics/render_state.hpp"
+#include "io/byte_blob.hpp"
 #include "math/matrix.hpp"
 #include "math/quaternion.hpp"
 #include "math/vector.hpp"
@@ -57,8 +58,9 @@ namespace graphics
         std::string name;
         u32 width = 0, height = 0;
         TextureFormat format = TextureFormat::RGBA8;
-        std::vector<std::vector<byte>> mips;
+        std::vector<filesys::ByteBlob> mips;
         bool srgb = false;
+        u32 swizzle = 0x00010203;
         std::string cacheKey;
     };
 
@@ -194,6 +196,8 @@ namespace graphics
         }
     };
 
+    struct CollisionGeometry;
+
     struct ModelData
     {
         std::vector<MeshData> meshes;
@@ -205,6 +209,7 @@ namespace graphics
         std::vector<MaterialAnimData> materialAnims;
         std::vector<VisibilityAnimData> visibilityAnims;
         std::shared_ptr<const void> source;
+        std::shared_ptr<const CollisionGeometry> collision;
     };
 
     struct CollisionGeometry

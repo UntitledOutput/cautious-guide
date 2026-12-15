@@ -105,6 +105,7 @@ namespace graphics::rhi
         u32 height = 1;
         u32 mipLevels = 1;
         u32 layers = 1;
+        u32 swizzle = default_swizzle;
         TextureUsage usage = TextureUsage::Sampled | TextureUsage::TransferDst;
         const char* label = nullptr;
     };

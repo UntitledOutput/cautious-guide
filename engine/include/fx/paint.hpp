@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,12 @@ namespace fx
         PaintSample result;
     };
 
+    struct PaintTile
+    {
+        math::vec3 min{1.0f, 1.0f, 1.0f};
+        math::vec3 max{-1.0f, -1.0f, -1.0f};
+    };
+
     struct PaintableObject
     {
         graphics::RenderTargetHandle bakeTarget = graphics::invalid_handle;
@@ -48,6 +55,7 @@ namespace fx
         graphics::TextureHandle displayTexture = graphics::invalid_handle;
         std::vector<Splat> pending;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
+        std::shared_ptr<const std::vector<PaintTile>> tiles;
         int size = 0;
     };
 
@@ -67,6 +75,7 @@ namespace fx
         graphics::ComputeShaderHandle splat;
         graphics::ComputeShaderHandle extend;
         graphics::ComputeShaderHandle query;
+        graphics::ComputeShaderHandle count = graphics::invalid_handle;
     };
 
     class PaintMgr
@@ -89,7 +98,8 @@ namespace fx
         float stampScale = 10.0f;
         float overwriteRate = 3.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
-        PaintCoverage count_coverage(const PaintableObject& paintable);
+        bool request_coverage(const PaintableObject& paintable);
+        std::optional<PaintCoverage> take_coverage();
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 
         int globalPaintTextureSize = 1024;
@@ -131,6 +141,11 @@ namespace fx
         void consume_probe_slot(ecs::World& world, ProbeSlot& slot);
 
         std::array<ProbeSlot, 3> probeSlots;
+        graphics::BufferHandle coverageBuffer = graphics::invalid_handle;
+        std::uint64_t coverageSerial = 0;
+        bool coveragePending = false;
+        std::vector<u32> tileStaging;
+        graphics::BufferHandle tileBuffer = graphics::invalid_handle;
         u32 nextProbeSlot = 0;
         std::vector<math::vec2> queryStaging;
         graphics::RenderMgr& renderer;

@@ -1,5 +1,6 @@
 #include "graphics/model.hpp"
 
+#include "core/profiler.hpp"
 #include "io/filesystem.hpp"
 #include "io/logger.hpp"
 
@@ -30,9 +31,18 @@ namespace
                 return PixelFormat::RGB8;
             case TextureFormat::RGBA8:
                 return PixelFormat::RGBA8;
-            default:
-                throw std::runtime_error("compressed textures aren't supported yet");
+            case TextureFormat::BC1:
+                return PixelFormat::BC1;
+            case TextureFormat::BC2:
+                return PixelFormat::BC2;
+            case TextureFormat::BC3:
+                return PixelFormat::BC3;
+            case TextureFormat::BC4:
+                return PixelFormat::BC4;
+            case TextureFormat::BC5:
+                return PixelFormat::BC5;
         }
+        throw std::runtime_error("unknown texture format");
     }
 
     void generate_normals(std::vector<Vertex>& verts, std::span<const u32> idx)
@@ -129,6 +139,16 @@ namespace
     }
 }
 
+TextureHandle graphics::create_texture(RenderMgr& r, const TextureData& t, bool generateMips)
+{
+    TextureDescriptor d{int(t.width), int(t.height), t.mips.at(0), pixel_format(t.format), t.srgb};
+    d.swizzle = t.swizzle;
+    d.generate_mips = generateMips;
+    if (t.mips.size() > 1 || is_compressed(d.format))
+        d.levels = t.mips;
+    return r.create_texture(d);
+}
+
 ModelHandle ModelCache::load(const std::string& path)
 {
     const std::string key = std::filesystem::path(path).lexically_normal().generic_string();
@@ -162,17 +182,50 @@ ModelHandle ModelCache::load(std::string key, std::span<const byte> data, std::s
 
 ModelHandle ModelCache::generate(std::string key, const ModelData& data)
 {
-    if (!resolver)
-        throw std::runtime_error("set a material resolver before loading models");
+    if (const ModelHandle cached = find_cached(key); cached != invalid_model)
+        return cached;
+    prof::Scope scope("model_upload");
+    ModelAsset asset = upload(key, data);
+    return store(std::move(key), std::move(asset));
+}
 
-    if (auto it = byPath.find(key); it != byPath.end())
-        return it->second;
+ModelHandle ModelCache::generate(std::string key, ModelData&& data)
+{
+    if (const ModelHandle cached = find_cached(key); cached != invalid_model)
+        return cached;
+    prof::Scope scope("model_upload");
+    ModelAsset asset = upload(key, data, &data);
+    return store(std::move(key), std::move(asset));
+}
 
-    assets.push_back(upload(key, data));
+ModelHandle ModelCache::store(std::string key, ModelAsset asset)
+{
+    assets.push_back(std::move(asset));
     const ModelHandle h = ModelHandle(assets.size() - 1);
-    byPath.emplace(key, h);
+    std::lock_guard lock(preparedMutex);
+    byPath.emplace(std::move(key), h);
     settings = {};
     return h;
+}
+
+std::optional<ModelData> ModelCache::take_prepared(const std::string& key)
+{
+    std::lock_guard lock(preparedMutex);
+    const auto it = prepared.find(key);
+    if (it == prepared.end())
+        return std::nullopt;
+    std::optional<ModelData> data(std::move(it->second));
+    prepared.erase(it);
+    preparing.erase(key);
+    return data;
+}
+
+void ModelCache::drop_prepared()
+{
+    std::lock_guard lock(preparedMutex);
+    for (const auto& [key, data] : prepared)
+        preparing.erase(key);
+    prepared.clear();
 }
 
 const ModelHandle ModelCache::find(std::string path)
@@ -181,6 +234,12 @@ const ModelHandle ModelCache::find(std::string path)
         return it->second;
 
     throw std::runtime_error("no model with key " + path);
+}
+
+ModelHandle ModelCache::find_cached(const std::string& key) const
+{
+    const auto it = byPath.find(key);
+    return it != byPath.end() ? it->second : invalid_model;
 }
 
 ModelData ModelCache::read(const std::string& path)
@@ -217,8 +276,10 @@ ModelData ModelCache::read(std::span<const byte> data, std::string ext)
     throw std::runtime_error("no model loader for " + ext);
 }
 
-ModelAsset ModelCache::upload(const std::string& key, const ModelData& data)
+ModelAsset ModelCache::upload(const std::string& key, const ModelData& data, ModelData* owned)
 {
+    if (!resolver)
+        throw std::runtime_error("set a material resolver before loading models");
     for (size_t i = 0; i < data.nodes.size(); ++i)
     {
         if (data.nodes[i].parent >= int(i))
@@ -252,8 +313,7 @@ ModelAsset ModelCache::upload(const std::string& key, const ModelData& data)
             continue;
         }
 
-        const TextureHandle h =
-            renderer.create_texture({int(t.width), int(t.height), t.mips[0], pixel_format(t.format), t.srgb});
+        const TextureHandle h = create_texture(renderer, t);
         if (!t.cacheKey.empty())
         {
             textureCache.emplace(t.cacheKey, h);
@@ -300,18 +360,27 @@ ModelAsset ModelCache::upload(const std::string& key, const ModelData& data)
                 throw std::runtime_error("animation targets a missing node");
 
     asset.nodes = data.nodes;
-    asset.animations = data.animations;
     asset.materialData = data.materials;
-    asset.materialAnims = data.materialAnims;
-    asset.visibilityAnims = data.visibilityAnims;
     asset.skins = data.skins;
     asset.restWorld.resize(asset.nodes.size());
     compute_node_world(asset.nodes, asset.restWorld);
 
     if (settings.keepCollisionGeometry)
-        asset.collision = build_collision_geometry(data, asset.restWorld);
+        asset.collision = data.collision ? data.collision : build_collision_geometry(data, asset.restWorld);
     if (uploadHook)
         uploadHook(key, data, asset);
+    if (owned)
+    {
+        asset.animations = std::move(owned->animations);
+        asset.materialAnims = std::move(owned->materialAnims);
+        asset.visibilityAnims = std::move(owned->visibilityAnims);
+    }
+    else
+    {
+        asset.animations = data.animations;
+        asset.materialAnims = data.materialAnims;
+        asset.visibilityAnims = data.visibilityAnims;
+    }
     return asset;
 }
 
@@ -342,6 +411,7 @@ void ModelCache::release(ModelHandle h)
         renderer.destroy_texture(t);
     }
 
+    std::lock_guard lock(preparedMutex);
     std::erase_if(byPath, [h](const auto& entry) { return entry.second == h; });
     asset = ModelAsset{};
     asset.released = true;
