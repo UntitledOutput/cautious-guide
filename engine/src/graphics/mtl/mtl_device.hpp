@@ -3,6 +3,8 @@
 #include "graphics/rhi/rhi_device.hpp"
 #include "graphics/rhi/rhi_pool.hpp"
 
+#include <unordered_map>
+#include <mutex>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -202,9 +204,12 @@ namespace graphics::mtl
         rhi::SamplerId create_sampler(const rhi::SamplerDesc& desc) override;
         void destroy(rhi::SamplerId sampler) override;
 
+        bool primes_shaders() const override { return true; }
+        void prime_shader(const rhi::ShaderDesc& desc) override;
         rhi::ShaderId create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection) override;
         void destroy(rhi::ShaderId shader) override;
         rhi::PipelineId create_pipeline(const rhi::GraphicsPipelineDesc& desc) override;
+        void create_pipelines(std::span<const rhi::GraphicsPipelineDesc> descs, std::span<rhi::PipelineId> ids) override;
         void destroy(rhi::PipelineId pipeline) override;
         rhi::ComputePipelineId create_pipeline(const rhi::ComputePipelineDesc& desc) override;
         void destroy(rhi::ComputePipelineId pipeline) override;
@@ -323,6 +328,11 @@ namespace graphics::mtl
         rhi::Pool<MtlTexture, rhi::TextureId> textures;
         rhi::Pool<MtlSampler, rhi::SamplerId> samplers;
         rhi::Pool<MtlShader, rhi::ShaderId> shaders;
+        MtlPipeline compile_pipeline(const rhi::GraphicsPipelineDesc& desc) const;
+        rhi::PipelineId add_pipeline(const rhi::GraphicsPipelineDesc& desc, MtlPipeline&& p);
+        MtlShader compile_functions(const rhi::ShaderDesc& desc) const;
+        std::mutex primedMutex;
+        std::unordered_map<std::string, MtlShader> primedShaders;
         rhi::Pool<MtlPipeline, rhi::PipelineId> pipelines;
         rhi::Pool<MtlComputePipeline, rhi::ComputePipelineId> computePipelines;
 

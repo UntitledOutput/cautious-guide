@@ -159,6 +159,7 @@ namespace graphics
         u32 push_joints(std::span<const math::mat4> joints);
 
         ShaderHandle create_shader(const ShaderDescriptor& descriptor);
+        void prime_shaders(std::span<const ShaderDescriptor> descriptors);
         MaterialHandle create_material(const ShaderHandle& shader);
         MaterialHandle clone_material(MaterialHandle src);
         MeshHandle create_mesh(const MeshDescriptor& descriptor);
@@ -212,6 +213,10 @@ namespace graphics
             return targets[h].colors[attachment];
         }
 
+        std::pair<math::vec3, math::vec3> mesh_bounds(MeshHandle h) const
+        {
+            return {meshes[h].boundsMin, meshes[h].boundsMax};
+        }
         TextureHandle render_target_depth(RenderTargetHandle h) const { return targets[h].depth; }
         void backbuffer_size(int& width, int& height) const
         {
@@ -420,6 +425,8 @@ namespace graphics
         void install_compute_shader(ComputeShaderHandle h, GpuShader&& fresh);
         void destroy_pipelines(ShaderHandle h);
         rhi::PipelineId pipeline(const PipelineKey& key);
+        rhi::GraphicsPipelineDesc pipeline_desc(const PipelineKey& key) const;
+        void prepare_pipelines(RenderTargetHandle mainTarget);
         PipelineKey key_for(ShaderHandle shader, LayoutKind layout, VertexFormat fmt, const RenderState& state,
                             bool depthTest) const;
         void begin_pass(RenderTargetHandle target, rhi::LoadOp load);

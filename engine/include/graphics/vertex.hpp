@@ -17,6 +17,7 @@ enum class VertexFormat : uint16_t
     Weights = 1 << 6,
     UV3 = 1 << 7,
     Color = 1 << 8,
+    Tangent = 1 << 9,
 };
 
 inline VertexFormat operator|(VertexFormat lhs, VertexFormat rhs)
@@ -48,4 +49,5 @@ struct Vertex
     math::vec4 weights;
     math::vec2 uv3;
     u8 color[4];
+    u8 tangent[4];
 };

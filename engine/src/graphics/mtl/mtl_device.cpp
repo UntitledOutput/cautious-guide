@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "core/parallel.hpp"
 #include "io/logger.hpp"
 
 namespace graphics::mtl
@@ -674,17 +675,19 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             s.state->release();
     }
 
-    rhi::ShaderId MtlDevice::create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection)
+    namespace
     {
-        if (desc.kind != rhi::ShaderCodeKind::Msl)
+        std::string shader_key(const rhi::ShaderDesc& desc)
         {
-            reflection = {};
-            if (!warnedShaders)
-                LOG(Error) << string_format("[metal] the Metal backend only takes MSL from the shader pipeline");
-            warnedShaders = true;
-            return {};
+            std::string key = desc.preciseMath ? "p" : "f";
+            for (const rhi::ShaderStageCode& stage : desc.stages)
+                key += std::format(":{}:{:x}:{}", int(stage.stage), std::hash<std::string>{}(stage.code), stage.code.size());
+            return key;
         }
+    }
 
+    MtlShader MtlDevice::compile_functions(const rhi::ShaderDesc& desc) const
+    {
         MtlShader shader;
         const auto release = [&]
         {
@@ -728,6 +731,64 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                 shader.compute = true;
             }
         }
+        return shader;
+    }
+
+    void MtlDevice::prime_shader(const rhi::ShaderDesc& desc)
+    {
+        if (desc.kind != rhi::ShaderCodeKind::Msl)
+            return;
+        std::string key = shader_key(desc);
+        {
+            std::lock_guard lock(primedMutex);
+            if (primedShaders.contains(key))
+                return;
+        }
+        NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+        MtlShader shader;
+        try
+        {
+            shader = compile_functions(desc);
+        }
+        catch (const std::exception&)
+        {
+            pool->release();
+            return;
+        }
+        pool->release();
+        std::lock_guard lock(primedMutex);
+        if (primedShaders.try_emplace(std::move(key), shader).second)
+            return;
+        for (MTL::Function* f : {shader.vertex, shader.fragment, shader.kernel})
+            if (f)
+                f->release();
+    }
+
+    rhi::ShaderId MtlDevice::create_shader(const rhi::ShaderDesc& desc, rhi::ShaderReflection& reflection)
+    {
+        if (desc.kind != rhi::ShaderCodeKind::Msl)
+        {
+            reflection = {};
+            if (!warnedShaders)
+                LOG(Error) << string_format("[metal] the Metal backend only takes MSL from the shader pipeline");
+            warnedShaders = true;
+            return {};
+        }
+
+        MtlShader shader;
+        bool primed = false;
+        {
+            std::lock_guard lock(primedMutex);
+            if (!primedShaders.empty())
+                if (const auto it = primedShaders.find(shader_key(desc)); it != primedShaders.end())
+                {
+                    shader = std::move(it->second);
+                    primedShaders.erase(it);
+                    primed = true;
+                }
+        }
+        if (!primed)
+            shader = compile_functions(desc);
         shader.bindings = reflection.bindings;
         for (int i = 0; i < 3; ++i)
             shader.localSize[i] = std::max<u32>(reflection.localSize[i], 1);
@@ -989,9 +1050,9 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         return state;
     }
 
-    rhi::PipelineId MtlDevice::create_pipeline(const rhi::GraphicsPipelineDesc& desc)
+    MtlPipeline MtlDevice::compile_pipeline(const rhi::GraphicsPipelineDesc& desc) const
     {
-        const MtlShader* shader = shaders.get(desc.shader);
+        const MtlShader* shader = const_cast<MtlDevice*>(this)->shaders.get(desc.shader);
         if (!shader || shader->compute || !shader->vertex)
             return {};
 
@@ -1079,6 +1140,14 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             return {};
         }
 
+        return p;
+    }
+
+    rhi::PipelineId MtlDevice::add_pipeline(const rhi::GraphicsPipelineDesc& desc, MtlPipeline&& p)
+    {
+        const MtlShader* shader = shaders.get(desc.shader);
+        if (!shader || !p.state)
+            return {};
         p.depth = depth_state(desc.depthFormat != PixelFormat::None ? desc.depth : rhi::DepthState{false, false});
         p.cull = desc.raster.cull == rhi::CullMode::Back    ? MTL::CullModeBack
                  : desc.raster.cull == rhi::CullMode::Front ? MTL::CullModeFront
@@ -1089,6 +1158,25 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         p.biasSlope = desc.raster.depthBiasSlope;
         p.bindings = shader->bindings;
         return pipelines.add(std::move(p));
+    }
+
+    rhi::PipelineId MtlDevice::create_pipeline(const rhi::GraphicsPipelineDesc& desc)
+    {
+        return add_pipeline(desc, compile_pipeline(desc));
+    }
+
+    void MtlDevice::create_pipelines(std::span<const rhi::GraphicsPipelineDesc> descs, std::span<rhi::PipelineId> ids)
+    {
+        std::vector<MtlPipeline> compiled(descs.size());
+        core::parallel_for(descs.size(),
+                           [&](size_t i)
+                           {
+                               NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+                               compiled[i] = compile_pipeline(descs[i]);
+                               pool->release();
+                           });
+        for (size_t i = 0; i < descs.size(); ++i)
+            ids[i] = add_pipeline(descs[i], std::move(compiled[i]));
     }
 
     void MtlDevice::destroy(rhi::PipelineId id)

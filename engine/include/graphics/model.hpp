@@ -3,6 +3,7 @@
 #include "graphics/model_data.hpp"
 #include "graphics/render.hpp"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -50,6 +51,7 @@ namespace graphics
     };
 
     using MaterialResolver = std::function<MaterialHandle(const MaterialData&, std::span<const TextureHandle>)>;
+    using PrimeHook = std::function<void(std::span<const ModelData* const>)>;
     using UploadHook = std::function<void(const std::string& key, const ModelData&, ModelAsset&)>;
 
     struct ModelCacheSettings
@@ -66,6 +68,12 @@ namespace graphics
 
         void set_material_resolver(MaterialResolver r) { resolver = std::move(r); }
         void set_upload_hook(UploadHook h) { uploadHook = std::move(h); }
+        void set_prime_hook(PrimeHook h) { primeHook = std::move(h); }
+        void prime(std::span<const ModelData* const> models) const
+        {
+            if (primeHook && !models.empty())
+                primeHook(models);
+        }
 
         ModelHandle load(const std::string& path);
         ModelHandle load(std::string key, std::span<const byte> data, std::string ext);
@@ -81,6 +89,7 @@ namespace graphics
                     return;
             }
             ModelData data = build();
+            prime(std::array<const ModelData*, 1>{&data});
             std::lock_guard lock(preparedMutex);
             prepared.insert_or_assign(key, std::move(data));
         }
@@ -108,6 +117,7 @@ namespace graphics
         filesys::FilesystemOperator& fs;
         MaterialResolver resolver;
         UploadHook uploadHook;
+        PrimeHook primeHook;
         std::vector<std::unique_ptr<ModelLoader>> loaders;
         std::vector<ModelAsset> assets;
         std::unordered_map<std::string, ModelHandle> byPath;

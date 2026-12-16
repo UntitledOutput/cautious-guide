@@ -1,5 +1,6 @@
 #include "graphics/render.hpp"
 #include "graphics/render_internal.hpp"
+#include "core/profiler.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,40 +87,86 @@ RenderMgr::PipelineKey RenderMgr::key_for(ShaderHandle shader, LayoutKind layout
     return k;
 }
 
+rhi::GraphicsPipelineDesc RenderMgr::pipeline_desc(const PipelineKey& key) const
+{
+    rhi::GraphicsPipelineDesc d;
+    d.shader = shaders[key.shader].id;
+    if (key.layout == LayoutKind::Mesh)
+        d.vertex = mesh_layout(key.format);
+    else if (key.layout == LayoutKind::Ui)
+        d.vertex = ui_layout();
+    d.raster.cull = key.state.cullBack ? rhi::CullMode::Back : rhi::CullMode::None;
+    d.raster.wireframe = key.state.wireframe;
+    d.raster.depthBias = key.state.decal;
+    d.raster.depthBiasConstant = -4.0f;
+    d.raster.depthBiasSlope = -1.0f;
+    d.depth.test = key.depthTest && key.depth != PixelFormat::None;
+    d.depth.write = key.state.depthWrite && key.depth != PixelFormat::None;
+    d.depth.compare = rhi::CompareOp::Less;
+    d.blend.enabled = key.state.blend;
+    d.blend.src = key.src;
+    d.blend.dst = key.dst;
+    d.blend.op = key.op;
+    d.colorFormats = key.colors;
+    d.colorCount = key.colorCount;
+    d.depthFormat = key.depth;
+    return d;
+}
+
 rhi::PipelineId RenderMgr::pipeline(const PipelineKey& key)
 {
     if (auto it = pipelines.find(key); it != pipelines.end())
         return it->second;
 
-    const GpuShader& s = shaders[key.shader];
     rhi::PipelineId id;
-    if (s.id)
-    {
-        rhi::GraphicsPipelineDesc d;
-        d.shader = s.id;
-        if (key.layout == LayoutKind::Mesh)
-            d.vertex = mesh_layout(key.format);
-        else if (key.layout == LayoutKind::Ui)
-            d.vertex = ui_layout();
-        d.raster.cull = key.state.cullBack ? rhi::CullMode::Back : rhi::CullMode::None;
-        d.raster.wireframe = key.state.wireframe;
-        d.raster.depthBias = key.state.decal;
-        d.raster.depthBiasConstant = -4.0f;
-        d.raster.depthBiasSlope = -1.0f;
-        d.depth.test = key.depthTest && key.depth != PixelFormat::None;
-        d.depth.write = key.state.depthWrite && key.depth != PixelFormat::None;
-        d.depth.compare = rhi::CompareOp::Less;
-        d.blend.enabled = key.state.blend;
-        d.blend.src = key.src;
-        d.blend.dst = key.dst;
-        d.blend.op = key.op;
-        d.colorFormats = key.colors;
-        d.colorCount = key.colorCount;
-        d.depthFormat = key.depth;
-        id = device->create_pipeline(d);
-    }
+    if (shaders[key.shader].id)
+        id = device->create_pipeline(pipeline_desc(key));
     pipelines.emplace(key, id);
     return id;
+}
+
+void RenderMgr::prepare_pipelines(RenderTargetHandle mainTarget)
+{
+    const PassFormats saved = passFormats;
+    std::vector<PipelineKey> keys;
+    std::vector<rhi::GraphicsPipelineDesc> descs;
+    u32 target = UINT32_MAX, material = UINT32_MAX;
+    VertexFormat format = VertexFormat::None;
+    for (const DrawCall& dc : drawCalls)
+    {
+        const VertexFormat fmt = meshes[dc.mesh].fmt;
+        const RenderTargetHandle to = dc.target == invalid_handle ? mainTarget : dc.target;
+        if (to == target && dc.material == material && fmt == format)
+            continue;
+        if (to != target)
+        {
+            const GpuRenderTarget& t = targets[to];
+            passFormats = {};
+            passFormats.colorCount = u8(t.colors.size());
+            for (size_t c = 0; c < t.colors.size(); ++c)
+                passFormats.colors[c] = textures[t.colors[c]].format;
+            if (t.depth != invalid_handle)
+                passFormats.depth = textures[t.depth].format;
+        }
+        target = to, material = dc.material, format = fmt;
+        const Material& m = materials[dc.material];
+        if (m.shader >= shaders.size() || !shaders[m.shader].id)
+            continue;
+        const PipelineKey key = key_for(m.shader, LayoutKind::Mesh, fmt, m.state, !m.state.noDepthTest);
+        if (pipelines.contains(key))
+            continue;
+        pipelines.emplace(key, rhi::PipelineId{});
+        keys.push_back(key);
+        descs.push_back(pipeline_desc(key));
+    }
+    passFormats = saved;
+    if (keys.empty())
+        return;
+    prof::Scope scope("pipelines");
+    std::vector<rhi::PipelineId> ids(keys.size());
+    device->create_pipelines(descs, ids);
+    for (size_t i = 0; i < keys.size(); ++i)
+        pipelines[keys[i]] = ids[i];
 }
 
 void RenderMgr::destroy_pipelines(ShaderHandle h)

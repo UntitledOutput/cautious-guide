@@ -478,6 +478,7 @@ void RenderMgr::flush()
         ensure_post_targets(vw, vh);
 
     const RenderTargetHandle mainTarget = postActive ? hdrTarget : backbuffer;
+    prepare_pipelines(mainTarget);
     rhi::PipelineId curPipeline;
     u32 curShader = invalid_handle;
     u32 curMaterial = UINT32_MAX;

@@ -91,9 +91,16 @@ namespace graphics::rhi
         virtual SamplerId create_sampler(const SamplerDesc& desc) = 0;
         virtual void destroy(SamplerId sampler) = 0;
 
+        virtual bool primes_shaders() const { return false; }
+        virtual void prime_shader(const ShaderDesc&) {}
         virtual ShaderId create_shader(const ShaderDesc& desc, ShaderReflection& reflection) = 0;
         virtual void destroy(ShaderId shader) = 0;
         virtual PipelineId create_pipeline(const GraphicsPipelineDesc& desc) = 0;
+        virtual void create_pipelines(std::span<const GraphicsPipelineDesc> descs, std::span<PipelineId> ids)
+        {
+            for (size_t i = 0; i < descs.size(); ++i)
+                ids[i] = create_pipeline(descs[i]);
+        }
         virtual void destroy(PipelineId pipeline) = 0;
         virtual ComputePipelineId create_pipeline(const ComputePipelineDesc& desc) = 0;
         virtual void destroy(ComputePipelineId pipeline) = 0;

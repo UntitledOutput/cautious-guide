@@ -116,7 +116,7 @@ int Engine::start(GameCtrl& game)
             frame = gif().frame_interval();
 
         previousCtr = nowCtr;
-        acc += std::min(frame, 0.25);
+        acc += std::min(frame, 0.1);
         std::optional<prof::Scope> stage(std::in_place, "input");
         _input->begin_frame();
         _window->poll_events(*_input);

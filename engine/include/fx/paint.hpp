@@ -57,6 +57,7 @@ namespace fx
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
         int size = 0;
+        u32 revision = 0;
     };
 
     void release_paintable(graphics::RenderMgr& renderer, PaintableObject& paintable);
