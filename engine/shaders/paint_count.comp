@@ -11,11 +11,26 @@ layout(std140) uniform Params
     float minY;
     float maxY;
     float floorCos;
+    float areaScale;
+    mat4 model;
 };
 
 layout(r32ui) readonly uniform uimage2D paintTex;
 layout(rgba32f) readonly uniform image2D positionTex;
 layout(rgba16f) readonly uniform image2D normalTex;
+
+vec3 edge(ivec2 px, vec3 center, ivec2 step)
+{
+    vec4 ahead = imageLoad(positionTex, min(px + step, imageSize(positionTex) - 1));
+    vec4 behind = imageLoad(positionTex, max(px - step, ivec2(0)));
+    vec3 a = ahead.w > 0.0 && px + step == min(px + step, imageSize(positionTex) - 1) ? ahead.xyz - center : vec3(0.0);
+    vec3 b = behind.w > 0.0 && px - step == max(px - step, ivec2(0)) ? center - behind.xyz : vec3(0.0);
+    if (dot(a, a) == 0.0)
+        return b;
+    if (dot(b, b) == 0.0)
+        return a;
+    return dot(a, a) < dot(b, b) ? a : b;
+}
 
 void main()
 {
@@ -24,12 +39,18 @@ void main()
         return;
 
     vec4 pos = imageLoad(positionTex, px);
-    if (pos.w <= 0.0 || pos.y < minY || pos.y > maxY || imageLoad(normalTex, px).y < floorCos)
+    if (pos.w <= 0.0)
+        return;
+    float height = (model * vec4(pos.xyz, 1.0)).y;
+    if (height < minY || height > maxY || normalize(mat3(model) * imageLoad(normalTex, px).xyz).y < floorCos)
         return;
 
-    atomicAdd(counts[4], 1u);
+    vec3 across = mat3(model) * edge(px, pos.xyz, ivec2(1, 0));
+    vec3 down = mat3(model) * edge(px, pos.xyz, ivec2(0, 1));
+    uint area = uint(length(cross(across, down)) * areaScale + 0.5);
+    atomicAdd(counts[4], area);
     uint bits = imageLoad(paintTex, px).r;
     if ((bits & 0xFFu) < 128u)
         return;
-    atomicAdd(counts[min(uint(float((bits >> 8) & 0xFFu) * 3.0 / 255.0 + 0.5), 3u)], 1u);
+    atomicAdd(counts[min(uint(float((bits >> 8) & 0xFFu) * 3.0 / 255.0 + 0.5), 3u)], area);
 }

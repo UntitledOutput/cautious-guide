@@ -30,6 +30,7 @@ namespace fx
 
         constexpr float coverage_floor_cos = 0.5f;
         constexpr size_t coverage_counters = 5;
+        constexpr float coverage_area_scale = 64.0f;
         constexpr int tile_texels = 64;
         constexpr float tile_margin = 4.0f;
 
@@ -142,11 +143,10 @@ namespace fx
         p.tiles.reset();
     }
 
-    bool PaintMgr::request_coverage(const PaintableObject& p)
+    bool PaintMgr::request_coverage(std::span<const CoverageTarget> targets)
     {
         coveragePending = false;
-        if (p.bakeTarget == graphics::invalid_handle || p.paintTexture == graphics::invalid_handle ||
-            shaders.count == graphics::invalid_handle)
+        if (targets.empty() || shaders.count == graphics::invalid_handle)
             return false;
 
         const std::array<u32, coverage_counters> zero{};
@@ -157,19 +157,27 @@ namespace fx
         else
             renderer.update_buffer(coverageBuffer, 0, bytes);
 
-        const u32 side = u32(p.size > 0 ? p.size : globalPaintTextureSize);
-        auto d = renderer.make_dispatch(shaders.count);
-        d.groups = renderer.groups_for(shaders.count, side, side);
-        renderer.set_dispatch_buffer(d, "Coverage", coverageBuffer, graphics::Access::ReadWrite);
-        renderer.set_dispatch_image(d, "paintTex", p.paintTexture, graphics::Access::Read);
-        renderer.set_dispatch_image(d, "positionTex", renderer.render_target_texture(p.bakeTarget, 0),
-                                    graphics::Access::Read);
-        renderer.set_dispatch_image(d, "normalTex", renderer.render_target_texture(p.bakeTarget, 1),
-                                    graphics::Access::Read);
-        renderer.set_dispatch_param(d, "minY", paintMinY);
-        renderer.set_dispatch_param(d, "maxY", paintMaxY);
-        renderer.set_dispatch_param(d, "floorCos", coverage_floor_cos);
-        renderer.submit_dispatch(std::move(d));
+        for (const CoverageTarget& target : targets)
+        {
+            const PaintableObject& p = *target.paintable;
+            if (p.bakeTarget == graphics::invalid_handle || p.paintTexture == graphics::invalid_handle)
+                continue;
+            const u32 side = u32(p.size > 0 ? p.size : globalPaintTextureSize);
+            auto d = renderer.make_dispatch(shaders.count);
+            d.groups = renderer.groups_for(shaders.count, side, side);
+            renderer.set_dispatch_buffer(d, "Coverage", coverageBuffer, graphics::Access::ReadWrite);
+            renderer.set_dispatch_image(d, "paintTex", p.paintTexture, graphics::Access::Read);
+            renderer.set_dispatch_image(d, "positionTex", renderer.render_target_texture(p.bakeTarget, 0),
+                                        graphics::Access::Read);
+            renderer.set_dispatch_image(d, "normalTex", renderer.render_target_texture(p.bakeTarget, 1),
+                                        graphics::Access::Read);
+            renderer.set_dispatch_param(d, "minY", paintMinY);
+            renderer.set_dispatch_param(d, "maxY", paintMaxY);
+            renderer.set_dispatch_param(d, "floorCos", coverage_floor_cos);
+            renderer.set_dispatch_param(d, "areaScale", coverage_area_scale);
+            renderer.set_dispatch_param(d, "model", target.model);
+            renderer.submit_dispatch(std::move(d));
+        }
         coverageSerial = renderer.frame_serial();
         coveragePending = true;
         return true;

@@ -53,6 +53,7 @@ namespace audio {
         float maxDistance = 1000.0f;
         bool force_loop = false;
         float startAt = 0.0f;
+        u32 maxInstances = 6;
     };
 
     struct MusicPlayParams {
@@ -77,6 +78,8 @@ namespace audio {
 
         void set_group_volume(SoundGroup g, float volume);
         float get_group_volume(SoundGroup g);
+
+        void set_low_pass(SoundGroup g, float cutoff);
 
         SoundHandle play(ClipHandle,PlayParams params);
         void stop(SoundHandle handle);
@@ -123,5 +126,4 @@ namespace audio {
     }
 
     constexpr u32 invalid_handle = UINT32_MAX;
-;
 }

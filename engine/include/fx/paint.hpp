@@ -99,7 +99,13 @@ namespace fx
         float stampScale = 10.0f;
         float overwriteRate = 3.0f;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
-        bool request_coverage(const PaintableObject& paintable);
+        struct CoverageTarget
+        {
+            const PaintableObject* paintable = nullptr;
+            math::mat4 model = math::mat4::identity();
+        };
+
+        bool request_coverage(std::span<const CoverageTarget> targets);
         std::optional<PaintCoverage> take_coverage();
         void flush(ecs::World& world, const physics::PhysicsWorld& physics);
 

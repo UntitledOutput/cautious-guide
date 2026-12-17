@@ -73,10 +73,17 @@ struct MusicDeck {
     bool ending = false;
 };
 
+struct LowPass {
+    ma_lpf_node node;
+    float cutoff = 0.0f;
+    bool active = false;
+};
+
 struct audio::AudioSystem::SysImpl {
     ma_engine engine;
     std::array<ma_sound_group, (size_t)SoundGroup::Count> groups;
     std::array<Voice, 64> voices;
+    std::array<LowPass, (size_t)SoundGroup::Count> lowPass;
     std::array<MusicDeck, 2> decks;
     int current = 0;
     u64 nextStartOrder = 0;
@@ -171,6 +178,10 @@ audio::AudioSystem::~AudioSystem() {
         }
     }
 
+    for (LowPass& pass : impl->lowPass)
+        if (pass.active)
+            ma_lpf_node_uninit(&pass.node, nullptr);
+
     for (auto it = impl->groups.rbegin(); it != impl->groups.rend(); ++it) {
         ma_sound_group_uninit(&*it);
     }
@@ -186,6 +197,37 @@ float audio::AudioSystem::get_group_volume(SoundGroup g) {
     return ma_sound_group_get_volume(&impl->groups[(int)g]);
 }
 
+void audio::AudioSystem::set_low_pass(SoundGroup g, float cutoff) {
+    if (g == SoundGroup::Master)
+        return;
+    LowPass& pass = impl->lowPass[(size_t)g];
+    if (pass.cutoff == cutoff)
+        return;
+    pass.cutoff = cutoff;
+
+    const u32 channels = ma_engine_get_channels(&impl->engine);
+    const u32 rate = ma_engine_get_sample_rate(&impl->engine);
+    ma_node* group = &impl->groups[(size_t)g];
+    ma_node* master = &impl->groups[0];
+    SDL_LockAudioDevice(deviceId);
+    if (cutoff <= 0.0f)
+        ma_node_attach_output_bus(group, 0, master, 0);
+    else {
+        if (!pass.active) {
+            const ma_lpf_node_config cfg = ma_lpf_node_config_init(channels, rate, cutoff, 2);
+            pass.active = ma_lpf_node_init(ma_engine_get_node_graph(&impl->engine), &cfg, nullptr, &pass.node) == MA_SUCCESS;
+            if (pass.active)
+                ma_node_attach_output_bus(&pass.node, 0, master, 0);
+        } else {
+            const ma_lpf_config cfg = ma_lpf_config_init(ma_format_f32, channels, rate, cutoff, 2);
+            ma_lpf_node_reinit(&cfg, &pass.node);
+        }
+        if (pass.active)
+            ma_node_attach_output_bus(group, 0, &pass.node, 0);
+    }
+    SDL_UnlockAudioDevice(deviceId);
+}
+
 constexpr float kWorldToAudio = 1.0f / 14.0f;
 
 static math::vec3 to_audio(math::vec3 p) { return p * kWorldToAudio; }
@@ -194,20 +236,36 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
     if (handle == invalid_handle)
         return {UINT32_MAX,UINT32_MAX};
 
-    int slot = -1;
+    if (handle >= clips.size()) return {};
+
+    int slot = -1, oldestSame = -1, oldest = -1;
+    u32 instances = 0;
 
     for (int i = 0; i < impl->voices.size(); ++i) {
-        if (!impl->voices[i].active) {
-            slot = i;
-            break;
+        Voice& v = impl->voices[i];
+        if (v.active && v.finished)
+            release(v);
+        if (!v.active) {
+            if (slot == -1)
+                slot = i;
+            continue;
         }
+        const bool same = v.clipIndex == handle;
+        instances += same ? 1 : 0;
+        if (same && (oldestSame == -1 || v.startOrder < impl->voices[oldestSame].startOrder))
+            oldestSame = i;
+        if (!ma_sound_is_looping(&v.sound) && (oldest == -1 || v.startOrder < impl->voices[oldest].startOrder))
+            oldest = i;
     }
 
-    if (slot == -1) {
+    if (params.maxInstances > 0 && instances >= params.maxInstances)
+        slot = oldestSame;
+    else if (slot == -1)
+        slot = oldest;
+    if (slot == -1)
         return {UINT32_MAX,UINT32_MAX};
-    }
-
-    if (handle >= clips.size()) return {};
+    if (impl->voices[slot].active)
+        release(impl->voices[slot]);
 
     Voice& _voice = impl->voices[slot];
     auto& clip = clips[handle];
