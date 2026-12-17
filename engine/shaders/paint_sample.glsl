@@ -22,5 +22,5 @@ vec2 sample_paint(sampler2D paintMap, vec2 uv)
         if (teamCoverage[i] > teamCoverage[team])
             team = i;
 
-    return vec2(teamCoverage[team], float(team));
+    return vec2(teamCoverage[0] + teamCoverage[1] + teamCoverage[2] + teamCoverage[3], float(team));
 }

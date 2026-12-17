@@ -297,7 +297,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
     void MtlDevice::select_device(int preference)
     {
         NS::Array* all = MTL::CopyAllDevices();
-        LOG(Info) << string_format("[metal] %lu device(s)", all ? static_cast<unsigned long>(all->count()) : 0ul);;
+        LOG(Info) << string_format("[metal] %lu device(s)", all ? static_cast<unsigned long>(all->count()) : 0ul);
         MTL::Device* discrete = nullptr;
         MTL::Device* integrated = nullptr;
         for (NS::UInteger i = 0; all && i < all->count(); ++i)
@@ -355,7 +355,7 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
                                      "RGBA16Uint RGBA16Sint RGBA8Unorm RGBA8Uint RGBA8Sint R16Float R16Uint R16Sint "
                                      "R8Unorm R8Uint R8Sint"
                                    : "R32Float R32Uint R32Sint");
-        LOG(Debug) << string_format("[metal]   paint texture: r32ui read_write (works on every tier)");;
+        LOG(Debug) << string_format("[metal]   paint texture: r32ui read_write (works on every tier)");
     }
 
     void MtlDevice::create_swapchain(const rhi::DeviceDesc& desc)

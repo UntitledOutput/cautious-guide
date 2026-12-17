@@ -27,7 +27,7 @@ vec2 sample_paint(texture2D tex, vec2 uv)
         if (teamCoverage[i] > teamCoverage[team])
             team = i;
 
-    return vec2(teamCoverage[team], float(team));
+    return vec2(teamCoverage[0] + teamCoverage[1] + teamCoverage[2] + teamCoverage[3], float(team));
 }
 
 void main()

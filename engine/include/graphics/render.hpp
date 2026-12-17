@@ -18,6 +18,7 @@
 #include <future>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -58,7 +59,14 @@ namespace graphics
             const auto& params = shaders[m.shader].layout.params;
             auto it = params.find(name);
             if (it == params.end())
+            {
+                if constexpr (std::is_same_v<T, float> || std::is_same_v<T, math::vec2> ||
+                              std::is_same_v<T, math::vec3> || std::is_same_v<T, math::vec4>)
+                    if (onStorageParam && m.storage != invalid_handle)
+                        onStorageParam(h, name,
+                                       {reinterpret_cast<const float*>(&value), sizeof(T) / sizeof(float)});
                 return;
+            }
             if (sizeof(T) > it->second.size)
                 throw std::runtime_error("param type doesn't match the shader");
 
@@ -83,6 +91,8 @@ namespace graphics
 
             m.state = state;
         }
+
+        std::function<void(MaterialHandle, std::string_view, std::span<const float>)> onStorageParam;
 
         void set_material_storage(MaterialHandle h, BufferHandle buffer) { materials[h].storage = buffer; }
         BufferHandle material_storage(MaterialHandle h) const

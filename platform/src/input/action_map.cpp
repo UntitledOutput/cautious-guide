@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace input;
 
@@ -38,7 +39,7 @@ void ActionMap::update(const Input& in)
 {
     for (Entry& a : actions)
     {
-        math::vec2 v{};
+        math::vec2 v = std::exchange(a.injected, {});
         for (const Binding& b : a.bindings)
             (b.component == 0 ? v.x : v.y) += sample(in, b) * b.scale;
 
@@ -68,5 +69,11 @@ ActionId ActionMap::find(std::string_view name) const
 }
 
 void ActionMap::bind(ActionId id, Binding b) { actions[id].bindings.push_back(b); }
+
+void ActionMap::inject(ActionId id, math::vec2 value)
+{
+    if (id < actions.size())
+        actions[id].injected = value;
+}
 
 void ActionMap::clear_bindings(ActionId id) { actions[id].bindings.clear(); }

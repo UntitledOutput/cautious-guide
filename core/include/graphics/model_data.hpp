@@ -115,6 +115,7 @@ namespace graphics
         float duration = 0.0f;
         bool loop = true;
         std::vector<Channel> channels;
+        std::vector<std::pair<u32, bool>> segmentScale;
     };
 
     struct SkinData
