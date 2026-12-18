@@ -50,7 +50,7 @@ namespace
 TEST_CASE("shaders: every program was compiled")
 {
     const std::vector<std::string> names = program_names();
-    CHECK(names.size() == 14);
+    CHECK(names.size() == 19);
     for (const std::string& n : names)
     {
         const shaderc::Program p = load(n);

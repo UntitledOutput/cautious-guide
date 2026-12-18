@@ -515,6 +515,58 @@ namespace
     }
 }
 
+namespace
+{
+    bool material_flag(const ModelData& data, const MeshData& mesh, const char* name, bool fallback)
+    {
+        if (mesh.material >= data.materials.size())
+            return fallback;
+        const auto& params = data.materials[mesh.material].params;
+        const auto it = params.find(name);
+        const int* v = it != params.end() ? std::get_if<int>(&it->second) : nullptr;
+        return v ? *v != 0 : fallback;
+    }
+
+    struct FloorTop
+    {
+        static constexpr int grid = 512;
+        static constexpr float clearance = 16.0f;
+        float extent;
+        std::vector<float> height = std::vector<float>(size_t(grid) * grid, -std::numeric_limits<float>::max());
+
+        template <typename F>
+        void cells(const math::vec3& a, const math::vec3& b, const math::vec3& c, F&& f) const
+        {
+            const float area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+            if (area == 0.0f)
+                return;
+            const float step = 2.0f * extent / float(grid);
+            const auto cell = [&](float v) { return std::clamp(int((v + extent) / step), 0, grid - 1); };
+            for (int z = cell(std::min({a.z, b.z, c.z})); z <= cell(std::max({a.z, b.z, c.z})); ++z)
+                for (int x = cell(std::min({a.x, b.x, c.x})); x <= cell(std::max({a.x, b.x, c.x})); ++x)
+                {
+                    const float px = (float(x) + 0.5f) * step - extent, pz = (float(z) + 0.5f) * step - extent;
+                    const float u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / area;
+                    const float v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / area;
+                    if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f)
+                        f(size_t(z) * grid + size_t(x), a.y + u * (b.y - a.y) + v * (c.y - a.y));
+                }
+        }
+
+        void add(const math::vec3& a, const math::vec3& b, const math::vec3& c)
+        {
+            cells(a, b, c, [&](size_t i, float y) { height[i] = std::max(height[i], y); });
+        }
+
+        bool covered(const math::vec3& a, const math::vec3& b, const math::vec3& c) const
+        {
+            bool hit = false;
+            cells(a, b, c, [&](size_t i, float y) { hit = hit || height[i] > y + clearance; });
+            return hit;
+        }
+    };
+}
+
 bool graphics::generate_paint_uvs(ModelData& data)
 {
     constexpr int grid = 512;
@@ -552,6 +604,21 @@ bool graphics::generate_paint_uvs(ModelData& data)
     {
         std::vector<int> chartOfTri;
     };
+    FloorTop floorTop{paint_map_extent};
+    for (const MeshData& mesh : data.meshes)
+    {
+        if (mesh.uvs[1].size() != mesh.positions.size() ||
+            !(material_flag(data, mesh, "wall_paintable", false) || material_flag(data, mesh, "floor_paintable", true)))
+            continue;
+        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+        {
+            const math::vec3 a = mesh.positions[mesh.indices[t]], b = mesh.positions[mesh.indices[t + 1]],
+                             c = mesh.positions[mesh.indices[t + 2]];
+            if (paint_facing(math::cross(b - a, c - a)) == 4)
+                floorTop.add(a, b, c);
+        }
+    }
+
     std::vector<MeshCharts> charts(data.meshes.size());
     std::vector<PaintRect> rects;
     std::unordered_map<u64, int> rectOf;
@@ -563,12 +630,8 @@ bool graphics::generate_paint_uvs(ModelData& data)
             continue;
         MeshCharts& mc = charts[mi];
         mc.chartOfTri.resize(tris);
-        bool wall = false;
-        if (mesh.material < data.materials.size())
-            if (const auto it = data.materials[mesh.material].params.find("wall_paintable");
-                it != data.materials[mesh.material].params.end())
-                if (const int* v = std::get_if<int>(&it->second))
-                    wall = *v != 0;
+        const bool wall = material_flag(data, mesh, "wall_paintable", false);
+        const bool floor = wall || material_flag(data, mesh, "floor_paintable", true);
         for (size_t t = 0; t < tris; ++t)
         {
             const math::vec3 a = mesh.positions[mesh.indices[t * 3]], b = mesh.positions[mesh.indices[t * 3 + 1]],
@@ -580,15 +643,16 @@ bool graphics::generate_paint_uvs(ModelData& data)
                 continue;
             }
             const int facing = paint_facing(math::cross(b - a, c - a));
-            if (facing == 5 || (facing < 4 && !wall))
+            if (facing == 5 || (facing < 4 && !wall) || (facing == 4 && !floor))
             {
                 mc.chartOfTri[t] = outside;
                 continue;
             }
             const math::vec2 p = paint_project(centre, facing);
-            const float depth = facing < 2 ? centre.x : centre.z;
+            const bool open = facing == 4 && !floorTop.covered(a, b, c);
+            const float depth = facing == 4 ? centre.y : facing < 2 ? centre.x : centre.z;
             const auto q = [](float v, float step) { return u64(u32(i32(std::floor(v / step)) + 0x8000) & 0xFFFFu); };
-            const u64 key = facing == 4 ? u64(4) << 48 : u64(facing) << 48 | q(p.x, cell) << 32 | q(p.y, cell) << 16 | q(depth, slab);
+            const u64 key = open ? u64(5) << 48 : u64(facing) << 48 | q(p.x, cell) << 32 | q(p.y, cell) << 16 | q(depth, slab);
             const auto [it, fresh] = rectOf.try_emplace(key, int(rects.size()));
             if (fresh)
             {
