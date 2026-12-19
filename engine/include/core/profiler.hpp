@@ -41,6 +41,7 @@ namespace prof
         void count(std::string_view name, double value);
         void note(std::string_view key, std::string value);
 
+        void restart(size_t frames);
         std::string dump(const std::string& directory);
 
         bool enabled = true;
@@ -50,7 +51,6 @@ namespace prof
         {
             std::vector<float> values;
             std::vector<float> calls;
-            size_t firstFrame = 0;
         };
 
         struct OpenScope
@@ -80,7 +80,6 @@ namespace prof
             std::vector<std::pair<std::string, float>> scopes;
         };
 
-        static constexpr size_t history = 600;
         static constexpr size_t spike_count = 12;
         static constexpr size_t gpu_latency = 4;
 
@@ -106,6 +105,7 @@ namespace prof
         std::vector<float> frameTimes;
         std::vector<Spike> spikes;
         std::chrono::steady_clock::time_point frameStart;
+        size_t history = 600;
         size_t frameIndex = 0;
         bool inFrame = false;
     };

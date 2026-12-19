@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <numeric>
+#include <span>
 
 namespace prof
 {
@@ -14,19 +15,20 @@ namespace prof
     {
         struct Stats
         {
-            float avg = 0, p50 = 0, p95 = 0, max = 0, calls = 0;
+            float avg = 0, p50 = 0, p95 = 0, p99 = 0, max = 0, calls = 0;
         };
 
-        Stats summarize(const std::vector<float>& values, const std::vector<float>& calls)
+        Stats summarize(std::span<const float> values, std::span<const float> calls)
         {
             Stats s;
             if (values.empty())
                 return s;
-            std::vector<float> sorted = values;
+            std::vector<float> sorted(values.begin(), values.end());
             std::sort(sorted.begin(), sorted.end());
             s.avg = std::accumulate(values.begin(), values.end(), 0.0f) / float(values.size());
             s.p50 = sorted[sorted.size() / 2];
             s.p95 = sorted[std::min(sorted.size() - 1, size_t(float(sorted.size()) * 0.95f))];
+            s.p99 = sorted[std::min(sorted.size() - 1, size_t(float(sorted.size()) * 0.99f))];
             s.max = sorted.back();
             if (!calls.empty())
                 s.calls = std::accumulate(calls.begin(), calls.end(), 0.0f) / float(calls.size());
@@ -35,9 +37,14 @@ namespace prof
 
         void push_capped(std::vector<float>& v, float value, size_t cap)
         {
-            if (v.size() >= cap)
-                v.erase(v.begin());
+            if (v.size() >= cap * 2)
+                v.erase(v.begin(), v.end() - std::ptrdiff_t(cap - 1));
             v.push_back(value);
+        }
+
+        std::span<const float> newest(const std::vector<float>& v, size_t cap)
+        {
+            return std::span<const float>(v).last(std::min(v.size(), cap));
         }
 
         int depth_of(const std::string& path) { return int(std::count(path.begin(), path.end(), '/')); }
@@ -121,7 +128,12 @@ namespace prof
     {
         Series& s = table[path];
         if (s.values.empty())
-            s.firstFrame = frame;
+        {
+            const size_t missed =
+                frameTimes.size() - std::min(frameTimes.size(), std::max<size_t>(frameIndex - frame, 1));
+            s.values.assign(missed, 0.0f);
+            s.calls.assign(missed, 0.0f);
+        }
         push_capped(s.values, value, history);
         push_capped(s.calls, calls, history);
     }
@@ -238,6 +250,16 @@ namespace prof
 
     void Profiler::note(std::string_view key, std::string value) { notes[std::string(key)] = std::move(value); }
 
+    void Profiler::restart(size_t frames)
+    {
+        history = std::max<size_t>(frames, 1);
+        cpu.clear();
+        gpu.clear();
+        counters.clear();
+        frameTimes.clear();
+        spikes.clear();
+    }
+
     std::string Profiler::dump(const std::string& directory)
     {
         std::filesystem::create_directories(directory);
@@ -253,10 +275,10 @@ namespace prof
         const std::string path = directory + "/profile_" + stamp + ".txt";
         std::ofstream out(path);
 
-        const Stats frame = summarize(frameTimes, {});
-        out << std::format("frames {}  avg {:.2f} ms ({:.1f} fps)  p50 {:.2f}  p95 {:.2f}  max {:.2f}\n",
-                           frameTimes.size(), frame.avg, frame.avg > 0 ? 1000.0f / frame.avg : 0.0f, frame.p50,
-                           frame.p95, frame.max);
+        const Stats frame = summarize(newest(frameTimes, history), {});
+        out << std::format("frames {}  avg {:.2f} ms ({:.1f} fps)  p50 {:.2f}  p95 {:.2f}  p99 {:.2f}  max {:.2f}\n",
+                           std::min(frameTimes.size(), history), frame.avg, frame.avg > 0 ? 1000.0f / frame.avg : 0.0f,
+                           frame.p50, frame.p95, frame.p99, frame.max);
         for (const auto& [k, v] : std::map<std::string, std::string>(notes.begin(), notes.end()))
             out << k << ": " << v << "\n";
 
@@ -267,13 +289,13 @@ namespace prof
             const std::map<std::string, Series> ordered(data.begin(), data.end());
             for (const auto& [p, s] : ordered)
             {
-                const Stats st = summarize(s.values, s.calls);
+                const Stats st = summarize(newest(s.values, history), newest(s.calls, history));
                 const std::string label = std::string(size_t(depth_of(p)) * 2, ' ') + leaf_of(p);
                 out << std::format("{:<52} {:>8.3f} {:>8.3f} {:>8.3f} {:>8.3f} {:>7.1f}\n", label, st.avg, st.p50,
                                    st.p95, st.max, st.calls);
             }
         };
-        out << "\nWorst frames since launch\n";
+        out << "\nWorst frames\n";
         for (const Spike& s : spikes)
         {
             out << std::format("frame {:>6}  {:>8.2f} ms ", s.frame, s.ms);
@@ -289,7 +311,7 @@ namespace prof
         const std::map<std::string, Series> ordered(counters.begin(), counters.end());
         for (const auto& [name, s] : ordered)
         {
-            const Stats st = summarize(s.values, {});
+            const Stats st = summarize(newest(s.values, history), {});
             out << std::format("{:<52} {:>12.1f} {:>12.1f} {:>12.1f}\n", name, st.avg, st.p95, st.max);
         }
         return path;
