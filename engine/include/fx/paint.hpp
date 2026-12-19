@@ -54,6 +54,8 @@ namespace fx
         graphics::TextureHandle paintTexture = graphics::invalid_handle;
         graphics::TextureHandle displayTexture = graphics::invalid_handle;
         std::vector<Splat> pending;
+        std::vector<Splat> pendingLocal;
+        bool clearing = false;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
         int size = 0;
@@ -77,6 +79,7 @@ namespace fx
         graphics::ComputeShaderHandle extend;
         graphics::ComputeShaderHandle query;
         graphics::ComputeShaderHandle count = graphics::invalid_handle;
+        graphics::ComputeShaderHandle clear = graphics::invalid_handle;
     };
 
     class PaintMgr
@@ -90,6 +93,7 @@ namespace fx
         int stamp_index(std::string_view name) const;
         void apply_paint(PaintableObject& paintable, math::vec3 position, math::vec3 normal, int color, float size,
                          int stamp = -1, math::vec3 direction = {}, float heightRange = 0.0f);
+        void clear_paint(PaintableObject& paintable);
 
         graphics::TextureHandle stampAtlas = graphics::invalid_handle;
         int stampCellSize = 64;
@@ -124,6 +128,8 @@ namespace fx
         }};
 
         std::function<PaintableObject*(ecs::Entity)> resolvePaintable;
+        std::function<void(ecs::Entity, std::span<const Splat>)> onSplats;
+        bool acceptPaint = true;
         float coverageThreshold = 0.5f;
         float layerHeight = 0.0f;
         float paintMinY = -1e30f;

@@ -7,6 +7,7 @@
     "paint_extend": { "comp": "paint_extend.comp" },
     "paint_query": { "comp": "paint_query.comp" },
     "paint_count": { "comp": "paint_count.comp" },
+    "paint_clear": { "comp": "paint_clear.comp" },
     "particle_emit": { "comp": "particle_emit.comp" },
     "particle_update": { "comp": "particle_update.comp" },
     "particle": { "vert": "particle.vert", "frag": "particle.frag" },
