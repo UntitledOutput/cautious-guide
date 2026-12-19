@@ -30,7 +30,7 @@ void main()
         return;
 
     vec4 pos = imageLoad(positionTex, px);
-    if (pos.w <= 0.0)
+    if (pos.w < least_inside)
         return;
     float height = (model * vec4(pos.xyz, 1.0)).y;
     vec4 facing = imageLoad(normalTex, px);

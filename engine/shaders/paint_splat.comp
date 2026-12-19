@@ -19,7 +19,8 @@ layout(std140) uniform Params
     uint splatOffset;
     uint splatCount;
     float floorCos;
-    float wallCos;
+    float ceilingCos;
+    float wallTurnCos;
     int stampCellSize;
     int stampColumns;
     float threshold;
@@ -72,14 +73,29 @@ int owner_of(vec2 paint)
     return paint.y > paint.x ? 1 : 0;
 }
 
-uint counted_area(ivec2 px, vec3 position, vec4 facing)
+uint counted_area(ivec2 px, vec4 position, vec4 facing)
 {
-    float height = (model * vec4(position, 1.0)).y;
-    if (height < minY || height > maxY ||
+    float height = (model * vec4(position.xyz, 1.0)).y;
+    if (position.w < least_inside || height < minY || height > maxY ||
         !is_floor(facing.w, normalize(mat3(model) * facing.xyz).y, countFloorCos))
         return 0u;
-    vec3 covers = texel_area(px, position, mat3(model));
+    vec3 covers = texel_area(px, position.xyz, mat3(model));
     return uint((fromAbove != 0u ? abs(covers.y) : length(covers)) * areaScale + 0.5);
+}
+
+bool takes_mark(vec3 normal, float kind, vec3 markNormal)
+{
+    bool markFloor = markNormal.y >= floorCos;
+    bool near = dot(normal, markNormal) >= wallTurnCos;
+    if (kind > surface_ignored - 0.5)
+        return false;
+    if (kind > surface_wall - 0.5)
+        return near;
+    if (kind > surface_floor - 0.5)
+        return markFloor || near;
+    if (normal.y >= floorCos)
+        return markFloor;
+    return normal.y >= ceilingCos && !markFloor && near;
 }
 
 vec4 sample_stamp(int layer, vec2 st)
@@ -109,8 +125,7 @@ void main()
         return;
 
     vec4 facing = imageLoad(normalTex, px);
-    vec3 normal = facing.xyz;
-    float wallBlend = 1.0 - smoothstep(wallCos, floorCos, normal.y);
+    vec3 normal = normalize(facing.xyz);
 
     uint bits = imageLoad(paintTex, px).r;
     vec2 paint = unpackUnorm2x16(bits);
@@ -121,6 +136,9 @@ void main()
     for (uint i = splatOffset; i < splatOffset + splatCount; ++i)
     {
         Splat s = splats[i];
+        vec3 axis = normalize(s.normalFalloff.xyz);
+        if (!takes_mark(normal, facing.w, axis))
+            continue;
         vec3 rel = pos.xyz - s.positionSize.xyz;
         float halfWidth = s.positionSize.w;
         float f;
@@ -146,7 +164,6 @@ void main()
             if (dot(rel, rel) >= reach * reach * 2.0 + range * range)
                 continue;
 
-            vec3 axis = normalize(mix(normalize(s.normalFalloff.xyz), normal, wallBlend));
             float h = dot(rel, axis);
             if (range > 0.0 && abs(h) > range)
                 continue;
@@ -166,7 +183,6 @@ void main()
             height = image.r;
         }
 
-        f *= smoothstep(-0.6, -0.2, dot(normal, s.normalFalloff.xyz));
         f = min(f * abs(s.colorStrength.y), 1.0);
         if (f <= 0.0)
             continue;
@@ -193,7 +209,7 @@ void main()
         if (tally == 0u || tally > tallyCount || after == before || after != (s.colorStrength.x < 0.5 ? 0 : 1))
             continue;
         if (!measured)
-            area = counted_area(px, pos.xyz, facing);
+            area = counted_area(px, pos, facing);
         measured = true;
         if (area > 0u)
             atomicAdd(gains[tally - 1u], area);

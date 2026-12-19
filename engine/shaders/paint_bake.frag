@@ -3,6 +3,7 @@
 layout(std140) uniform Material
 {
     float surface;
+    float inside;
 };
 
 in vec3 vPosition;
@@ -13,6 +14,6 @@ layout(location = 1) out vec4 oNormal;
 
 void main()
 {
-    oPosition = vec4(vPosition, 1.0);
+    oPosition = vec4(vPosition, inside);
     oNormal = vec4(normalize(vNormal), 1.0 + surface);
 }

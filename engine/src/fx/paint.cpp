@@ -160,13 +160,16 @@ namespace fx
         : renderer(_renderer)
         , shaders(_shaders)
     {
-        for (size_t i = 0; i < bakeMaterials.size(); ++i)
-        {
-            bakeMaterials[i] = renderer.create_material(shaders.bake);
-            renderer.set_material_param(bakeMaterials[i], "surface", float(i));
-            renderer.set_material_render_params(bakeMaterials[i],
-                                                {.blend = false, .depthWrite = false, .cullBack = false});
-        }
+        for (size_t rim = 0; rim < bakeMaterials.size(); ++rim)
+            for (size_t i = 0; i < bakeMaterials[rim].size(); ++i)
+            {
+                graphics::MaterialHandle& material = bakeMaterials[rim][i];
+                material = renderer.create_material(shaders.bake);
+                renderer.set_material_param(material, "surface", float(i));
+                renderer.set_material_param(material, "inside", rim ? 0.5f : 1.0f);
+                renderer.set_material_render_params(material,
+                                                    {.blend = false, .depthWrite = false, .cullBack = false});
+            }
         set_stamps({});
     }
 
@@ -200,7 +203,7 @@ namespace fx
         {
             const PaintFaces kind = faces ? faces(part.materialSlot) : PaintFaces::ByAngle;
             graphics::DrawCall dc{
-                .mesh = part.mesh, .material = bakeMaterials[size_t(kind)], .target = p.bakeTarget};
+                .mesh = part.mesh, .material = bakeMaterials[0][size_t(kind)], .target = p.bakeTarget};
             if (part.skin >= 0 && size_t(part.skin) < model.skins.size())
             {
                 const graphics::SkinData& skin = model.skins[size_t(part.skin)];
@@ -222,9 +225,9 @@ namespace fx
                 continue;
             p.patches.push_back(graphics::create_mesh(renderer, *patch.mesh));
             renderer.submit_draw_call({.mesh = p.patches.back(),
-                                       .material = bakeMaterials[size_t(patch.faces)],
+                                       .material = bakeMaterials[patch.rim][size_t(patch.faces)],
                                        .model = math::mat4::identity(),
-                                       .order = 1,
+                                       .order = patch.rim ? -1 : 1,
                                        .target = p.bakeTarget});
         }
 
@@ -714,8 +717,9 @@ namespace fx
             renderer.set_dispatch_image(splat, "stampTex", stampAtlas, graphics::Access::Read);
             renderer.set_dispatch_param(splat, "stampCellSize", stampCellSize);
             renderer.set_dispatch_param(splat, "stampColumns", stampColumns);
-            renderer.set_dispatch_param(splat, "floorCos", floorCos);
-            renderer.set_dispatch_param(splat, "wallCos", wallCos);
+            renderer.set_dispatch_param(splat, "floorCos", angles.floorCos);
+            renderer.set_dispatch_param(splat, "ceilingCos", angles.ceilingCos);
+            renderer.set_dispatch_param(splat, "wallTurnCos", angles.wallTurnCos);
             renderer.set_dispatch_param(splat, "threshold", coverageThreshold);
             renderer.set_dispatch_param(splat, "pressLeast", coverageThreshold + pressMargin);
             renderer.set_dispatch_buffer(splat, "Gains", gains, graphics::Access::ReadWrite);

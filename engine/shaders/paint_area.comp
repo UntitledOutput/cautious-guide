@@ -44,7 +44,7 @@ void main()
         return;
 
     vec4 pos = imageLoad(positionTex, px);
-    if (pos.w <= 0.0)
+    if (pos.w < least_inside)
         return;
     Circle circle = circles[job.y];
     vec3 normal = circle.normalHeight.xyz;

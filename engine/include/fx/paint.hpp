@@ -51,6 +51,7 @@ namespace fx
     {
         const graphics::MeshData* mesh = nullptr;
         PaintFaces faces = PaintFaces::Ignored;
+        bool rim = false;
     };
 
     struct PaintSample
@@ -78,6 +79,13 @@ namespace fx
         float radius = 0.0f;
         float height = 1.0f;
         PaintShares around;
+    };
+
+    struct PaintAngles
+    {
+        float floorCos = 0.0872f;
+        float ceilingCos = -0.0872f;
+        float wallTurnCos = 0.7f;
     };
 
     struct PaintTile
@@ -149,8 +157,7 @@ namespace fx
         graphics::TextureHandle stampAtlas = graphics::invalid_handle;
         int stampCellSize = 64;
         int stampColumns = 8;
-        float floorCos = 0.7071f;
-        float wallCos = 0.0872f;
+        PaintAngles angles;
         int sample_paint(PaintableObject& paintable, math::vec3 position);
         struct CoverageTarget
         {
@@ -257,7 +264,7 @@ namespace fx
         std::vector<math::vec2> queryStaging;
         graphics::RenderMgr& renderer;
         PaintShaders shaders;
-        std::array<graphics::MaterialHandle, 4> bakeMaterials;
+        std::array<std::array<graphics::MaterialHandle, 4>, 2> bakeMaterials;
         graphics::BufferHandle splatBuffer = graphics::invalid_handle;
         std::vector<Splat> splatStaging;
 

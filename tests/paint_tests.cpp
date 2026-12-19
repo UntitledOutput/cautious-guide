@@ -125,7 +125,7 @@ namespace
 
         static std::uint16_t half(float v)
         {
-            if (v == 0.0f)
+            if (std::fabs(v) < 1e-4f)
                 return 0;
             u32 bits;
             std::memcpy(&bits, &v, 4);
@@ -221,12 +221,14 @@ namespace
                     {0.0f, 0.0f, 0.0f, -1.0f}};
         }
 
-        std::vector<float> splat(const std::vector<fx::Splat>& marks, bool fromAbove = true)
+        std::vector<float> splat(const std::vector<fx::Splat>& marks, bool fromAbove = true,
+                                 float floorCos = fx::PaintAngles{}.floorCos)
         {
             Pass pass(dev, "paint_splat");
             pass.set("splatCount", u32(marks.size()));
-            pass.set("floorCos", 0.7071f);
-            pass.set("wallCos", 0.0872f);
+            pass.set("floorCos", floorCos);
+            pass.set("ceilingCos", -floorCos);
+            pass.set("wallTurnCos", fx::PaintAngles{}.wallTurnCos);
             pass.set("stampCellSize", 16);
             pass.set("stampColumns", 1);
             pass.set("threshold", threshold);
@@ -426,4 +428,27 @@ TEST_CASE("paint: the ground around a point is measured as shares of a circle")
         CHECK(middle.teams[0] + middle.teams[1] < 1.01f);
         CHECK(s.around(8.0f, 4.0f).teams[1] < 0.6f);
     }
+}
+
+TEST_CASE("paint: marks stay on their own side of the floor angle")
+{
+    const auto dev = gpu();
+    if (!dev)
+        return;
+    const auto lands = [&](float lean, float markLean, float floorAngle)
+    {
+        Surface s(*dev, lean, 1.0f);
+        fx::Splat mark = s.mark(0, 0.0f, 6.0f, 0);
+        mark.normalFalloff.y = std::cos(math::radians(markLean));
+        mark.normalFalloff.z = std::sin(math::radians(markLean));
+        s.splat({mark}, true, std::cos(math::radians(floorAngle)));
+        return s.thickness(side / 2, side / 2)[0] > threshold;
+    };
+    CHECK(lands(80.0f, 0.0f, 85.0f));
+    CHECK(!lands(80.0f, 90.0f, 85.0f));
+    CHECK(!lands(90.0f, 0.0f, 85.0f));
+    CHECK(lands(90.0f, 90.0f, 85.0f));
+    CHECK(!lands(50.0f, 0.0f, 45.0f));
+    CHECK(lands(50.0f, 60.0f, 45.0f));
+    CHECK(!lands(100.0f, 90.0f, 85.0f));
 }
