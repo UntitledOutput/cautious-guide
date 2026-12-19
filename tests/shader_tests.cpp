@@ -9,6 +9,7 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <shaderc/shader_compiler.hpp>
 #include <shaderc/shader_program.hpp>
 #include <string>
@@ -50,7 +51,11 @@ namespace
 TEST_CASE("shaders: every program was compiled")
 {
     const std::vector<std::string> names = program_names();
-    CHECK(names.size() == 19);
+    std::ifstream file(std::filesystem::path(ENGINE_TEST_SHADER_SOURCE) / "programs.json");
+    const nlohmann::json manifest = nlohmann::json::parse(file);
+    CHECK(!manifest.at("programs").empty());
+    for (const auto& [name, program] : manifest.at("programs").items())
+        CHECK_MESSAGE(std::binary_search(names.begin(), names.end(), name), name);
     for (const std::string& n : names)
     {
         const shaderc::Program p = load(n);

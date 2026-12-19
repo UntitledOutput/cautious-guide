@@ -237,6 +237,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             {
                 if (b.buffer)
                     b.buffer->release();
+                if (b.readbackCopy)
+                    b.readbackCopy->release();
             });
         textures.each(
             [](MtlTexture& t)
@@ -469,8 +471,24 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
     void MtlDevice::destroy(rhi::BufferId id)
     {
         MtlBuffer b;
-        if (buffers.remove(id, b) && b.buffer)
+        if (!buffers.remove(id, b))
+            return;
+        if (b.buffer)
             b.buffer->release();
+        if (b.readbackCopy)
+            b.readbackCopy->release();
+    }
+
+    MTL::Buffer* MtlDevice::readback_copy(MtlBuffer& b, std::uint64_t bytes)
+    {
+        if (b.readbackCopy && b.readbackCopy->length() >= bytes)
+            return b.readbackCopy;
+        if (b.readbackCopy)
+            b.readbackCopy->release();
+        b.readbackCopy = device->newBuffer(NS::UInteger(bytes), MTL::ResourceStorageModePrivate);
+        if (!b.readbackCopy)
+            throw std::runtime_error("[metal] buffer allocation failed");
+        return b.readbackCopy;
     }
 
     void MtlDevice::update_buffer(rhi::BufferId id, std::uint64_t offset, std::span<const byte> data)

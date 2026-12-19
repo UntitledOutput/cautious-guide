@@ -24,6 +24,7 @@ namespace graphics::mtl
     struct MtlBuffer
     {
         MTL::Buffer* buffer = nullptr;
+        MTL::Buffer* readbackCopy = nullptr;
         std::uint64_t size = 0;
         rhi::MemoryHint memory = rhi::MemoryHint::GpuOnly;
         std::uint64_t lastUse = 0;
@@ -270,6 +271,7 @@ namespace graphics::mtl
 
         rhi::TransientAlloc stage(std::uint64_t bytes);
         MTL::Buffer* native_buffer(rhi::BufferId id) const;
+        MTL::Buffer* readback_copy(MtlBuffer& b, std::uint64_t bytes);
 
     private:
         struct TransientChunk

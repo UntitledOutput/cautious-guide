@@ -37,6 +37,8 @@ namespace
     };
 
     constexpr RenderState post_state{.blend = false, .depthWrite = false, .cullBack = false};
+    constexpr RenderState post_additive_state{
+        .blend = true, .depthWrite = false, .cullBack = false, .additive = true};
 }
 
 void RenderMgr::copy_scene_color(RenderTargetHandle source)
@@ -129,6 +131,16 @@ void RenderMgr::ensure_post_targets(int w, int h)
     const rhi::SamplerId linear = sampler(linear_clamp_sampler(false));
     for (RenderTargetHandle t : {hdrTarget, bloomA, bloomB, dofA, dofB})
         textures[targets[t].colors[0]].sampler = linear;
+    if (postOverlay == invalid_handle)
+    {
+        targets.emplace_back();
+        postOverlay = RenderTargetHandle(targets.size() - 1);
+    }
+    GpuRenderTarget& overlay = targets[postOverlay];
+    overlay.alive = true;
+    overlay.width = w;
+    overlay.height = h;
+    overlay.colors = {targets[hdrTarget].colors[0]};
     if (lum64 == invalid_handle)
     {
         lum64 = create_render_target({64, 64, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
@@ -244,6 +256,29 @@ void RenderMgr::run_post(const FrameData& fd)
     if (post_.dof)
         blur(sceneTex, dofA, dofB, 2, 1.0f);
 
+    if (!postDraws.empty())
+    {
+        begin_pass(postOverlay, rhi::LoadOp::Load);
+        for (const PostDraw& d : postDraws)
+        {
+            const GpuShader& s = shaders[d.shader];
+            const rhi::PipelineId pso =
+                pipeline(key_for(d.shader, LayoutKind::Empty, VertexFormat::None, post_additive_state, false));
+            if (!pso)
+                continue;
+            cmd.set_pipeline(pso);
+            bind_frame(s.layout, fd);
+            std::vector<byte> block(s.layout.blockSize, 0);
+            std::memcpy(block.data(), d.params.data(), std::min(block.size(), d.params.size() * sizeof(math::vec4)));
+            bind_params(s.layout, block);
+            bind_named_samplers(s.layout);
+            bind_named_texture(s.layout, "uTexture", d.texture);
+            bind_named_texture(s.layout, "uDepth", targets[hdrTarget].depth);
+            cmd.draw(d.vertexCount, 1, 0);
+        }
+        end_pass();
+    }
+
     ParamBlock p(shaders[postComposite].layout);
     p.set("uPost",
           math::vec4{doBloom ? post_.bloomIntensity : 0.0f, post_.dof ? 1.0f : 0.0f, post_.dofStart, post_.dofEnd});
@@ -254,8 +289,8 @@ void RenderMgr::run_post(const FrameData& fd)
                                        post_.vignetteScale.y});
     p.set("uVignetteOffset", math::vec4{post_.vignetteOffset.x, post_.vignetteOffset.y,
                                         post_.vignette && post_.dof ? post_.vignetteBlur : 0.0f, 0.0f});
-    const auto curve = globalTextures.find("ccCurve");
-    const TextureHandle curveTex = curve != globalTextures.end() ? curve->second : whiteTexture;
+    const auto lut = globalTextures.find("ccLut");
+    const TextureHandle lutTex = lut != globalTextures.end() ? lut->second : whiteTexture;
     draw(backbuffer, postComposite, p,
          [&](const ShaderLayout& l)
          {
@@ -263,7 +298,7 @@ void RenderMgr::run_post(const FrameData& fd)
              bind_named_texture(l, "uBloom", targets[bloomA].colors[0]);
              bind_named_texture(l, "uDof", targets[dofB].colors[0]);
              bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
-             bind_named_texture(l, "ccCurve", curveTex);
+             bind_named_texture(l, "ccLut", lutTex);
              bind_named_texture(l, "uExposure", exposureTex);
          });
 }
