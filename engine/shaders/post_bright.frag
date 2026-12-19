@@ -51,7 +51,10 @@ void main()
         float dist = view_distance(depth, proj);
         vec3 c = texture(uSource, uv).rgb;
         if (uFocus.w > 0.0)
-            c = mix(c, texture(uSoft, uv).rgb, dof_amount(depth, proj, uFocus.xy, uFocus.z, edgeBlur));
+        {
+            vec4 soft = dof_picture(uSoft, uv, depth, proj, uFocus.xy, uFocus.z, edgeBlur);
+            c = mix(c, soft.rgb, soft.a);
+        }
         if (any(isnan(c)) || any(isinf(c)))
             c = vec3(0.0);
         color += clamp(c, vec3(0.0), vec3(MAX_BRIGHTNESS)) * 0.25;

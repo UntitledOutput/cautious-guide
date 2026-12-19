@@ -9,8 +9,10 @@ float view_distance(float depth, mat4 projection)
     return depth >= 1.0 ? 1e9 : projection[3][2] / ((depth * 2.0 - 1.0) + projection[2][2]);
 }
 
-float dof_amount(float depth, mat4 projection, vec2 range, float level, float edgeBlur)
+vec4 dof_picture(sampler2D halves, vec2 uv, float depth, mat4 projection, vec2 range, float level, float edgeBlur)
 {
     float dist = view_distance(depth, projection);
-    return max(clamp(smoothstep(range.x, range.y, dist) * level, 0.0, 1.0), edgeBlur);
+    float amount = clamp((dist - range.x) / max(range.y - range.x, 1e-4), 0.0, 1.0);
+    float reach = max(amount, edgeBlur) * level;
+    return vec4(textureLod(halves, uv, max(reach - 1.0, 0.0)).rgb, clamp(reach, 0.0, 1.0));
 }

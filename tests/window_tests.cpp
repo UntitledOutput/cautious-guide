@@ -26,6 +26,7 @@ namespace
         {
             shader = engine.renderer().create_shader({"post_blur"});
             hotReload = engine.renderer().shader_hot_reload();
+            capture = engine.renderer().create_render_target({64, 36, {graphics::PixelFormat::RGBA8Srgb}});
         }
 
         void on_update(Engine& engine, double) override
@@ -41,6 +42,15 @@ namespace
             ImGui::Text("frame %d", frame);
             ImGui::End();
 
+            if (frame == 12)
+                engine.renderer().capture_frame(capture);
+            if (frame == 14)
+            {
+                captured = engine.renderer().frame_captured();
+                std::vector<byte> px(64 * 36 * 4);
+                engine.renderer().read_texture(engine.renderer().render_target_texture(capture), px);
+                std::copy(px.begin(), px.begin() + 4, capturedPixel.begin());
+            }
             if (frame == 10)
             {
                 std::vector<byte> px(4 * 4 * 4);
@@ -67,6 +77,9 @@ namespace
         bool resizedReadOk = false;
         int resizedWidth = 0;
         std::array<byte, 4> clearPixel{};
+        graphics::RenderTargetHandle capture = graphics::invalid_handle;
+        bool captured = false;
+        std::array<byte, 4> capturedPixel{};
     };
 }
 
@@ -92,6 +105,8 @@ TEST_CASE("engine: window, swapchain, imgui and resize")
     CHECK(int(game.clearPixel[1]) == doctest::Approx(89).epsilon(0.05));
     CHECK(int(game.clearPixel[2]) == doctest::Approx(97).epsilon(0.05));
     CHECK(game.clearPixel[3] == 255);
+    CHECK(game.captured);
+    CHECK(game.capturedPixel == game.clearPixel);
     CHECK(game.resizedReadOk);
     CHECK(game.shader != graphics::invalid_handle);
     CHECK(game.errors == 0);
