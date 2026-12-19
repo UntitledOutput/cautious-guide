@@ -96,7 +96,27 @@ namespace fx
 
     constexpr int paint_block_texels = 8;
 
-    std::shared_ptr<const std::vector<PaintTile>> paint_blocks(const graphics::CollisionGeometry& geometry, int size);
+    struct PaintBlock
+    {
+        u32 place = 0;
+        PaintTile bounds;
+    };
+
+    std::vector<PaintBlock> paint_blocks(const graphics::CollisionGeometry& geometry, int size);
+
+    class PaintBlockTree
+    {
+    public:
+        explicit PaintBlockTree(std::span<const PaintBlock> blocks);
+
+        void find(math::vec3 center, math::vec3 half, std::vector<u32>& found) const;
+
+    private:
+        void visit(size_t level, size_t index, math::vec3 center, math::vec3 half, std::vector<u32>& found) const;
+
+        std::vector<u32> places;
+        std::vector<std::vector<PaintTile>> levels;
+    };
 
     struct PaintableObject
     {
@@ -111,7 +131,7 @@ namespace fx
         std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
         std::shared_ptr<const std::vector<PaintTile>> tiles;
-        std::shared_ptr<const std::vector<PaintTile>> blocks;
+        std::shared_ptr<const PaintBlockTree> blocks;
         int size = 0;
         u32 revision = 0;
     };

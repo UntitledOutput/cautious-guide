@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fx
@@ -37,6 +38,7 @@ namespace fx
         constexpr float tile_margin = 4.0f;
         constexpr float block_margin = 1.0f;
         constexpr u32 most_blocks = 65535;
+        constexpr size_t tree_branches = 8;
 
         std::shared_ptr<const std::vector<PaintTile>> build_tiles(const graphics::CollisionGeometry& geo, int size)
         {
@@ -66,6 +68,27 @@ namespace fx
             return tiles;
         }
 
+        u32 spread_bits(u32 v)
+        {
+            v = (v | v << 16) & 0x030000ffu;
+            v = (v | v << 8) & 0x0300f00fu;
+            v = (v | v << 4) & 0x030c30c3u;
+            return (v | v << 2) & 0x09249249u;
+        }
+
+        bool overlaps(const PaintTile& a, const PaintTile& b)
+        {
+            return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y &&
+                   a.min.z <= b.max.z && a.max.z >= b.min.z;
+        }
+
+        void grow(PaintTile& into, const PaintTile& by)
+        {
+            const bool empty = into.min.x > into.max.x;
+            into.min = empty ? by.min : vec_min(into.min, by.min);
+            into.max = empty ? by.max : vec_max(into.max, by.max);
+        }
+
         bool within(const PaintTile& tile, math::vec3 p, float reach)
         {
             const math::vec3 d = p - vec_max(tile.min, vec_min(tile.max, p));
@@ -86,6 +109,47 @@ namespace fx
             return within(tile, {s.positionSize.x, s.positionSize.y, s.positionSize.z}, splat_reach(s));
         }
 
+        struct Corner
+        {
+            math::vec2 at;
+            math::vec3 position;
+        };
+
+        struct Outline
+        {
+            std::array<Corner, 8> corners;
+            size_t count = 0;
+
+            void add(const Corner& c) { corners[count++] = c; }
+        };
+
+        Outline clipped(const std::array<Corner, 3>& triangle, math::vec2 min, math::vec2 max)
+        {
+            Outline out;
+            for (const Corner& c : triangle)
+                out.add(c);
+            const std::array<std::array<float, 3>, 4> edges{
+                {{1.0f, 0.0f, -min.x}, {-1.0f, 0.0f, max.x}, {0.0f, 1.0f, -min.y}, {0.0f, -1.0f, max.y}}};
+            for (const auto& [x, y, d] : edges)
+            {
+                const Outline in = out;
+                out.count = 0;
+                for (size_t i = 0; i < in.count; ++i)
+                {
+                    const Corner &from = in.corners[i], &to = in.corners[(i + 1) % in.count];
+                    const float inside = from.at.x * x + from.at.y * y + d, next = to.at.x * x + to.at.y * y + d;
+                    if (inside >= 0.0f)
+                        out.add(from);
+                    if ((inside >= 0.0f) != (next >= 0.0f))
+                    {
+                        const float t = inside / (inside - next);
+                        out.add({from.at + (to.at - from.at) * t, from.position + (to.position - from.position) * t});
+                    }
+                }
+            }
+            return out;
+        }
+
         template <typename T>
         std::span<const byte> bytes_of(const std::vector<T>& values)
         {
@@ -93,10 +157,10 @@ namespace fx
         }
     }
 
-    std::shared_ptr<const std::vector<PaintTile>> paint_blocks(const graphics::CollisionGeometry& geo, int size)
+    std::vector<PaintBlock> paint_blocks(const graphics::CollisionGeometry& geo, int size)
     {
         const int across = (size + paint_block_texels - 1) / paint_block_texels;
-        auto blocks = std::make_shared<std::vector<PaintTile>>(size_t(across) * size_t(across));
+        std::vector<std::vector<PaintTile>> parts(size_t(across) * size_t(across));
         for (size_t t = 0; t + 2 < geo.indices.size(); t += 3)
         {
             const u32 ia = geo.indices[t], ib = geo.indices[t + 1], ic = geo.indices[t + 2];
@@ -107,45 +171,108 @@ namespace fx
             const auto block = [&](float v)
             { return std::clamp(int(std::floor(v / float(paint_block_texels))), 0, across - 1); };
             const math::vec3 pa = geo.positions[ia], pb = geo.positions[ib], pc = geo.positions[ic];
-            const math::vec3 lo = vec_min(pa, vec_min(pb, pc)), hi = vec_max(pa, vec_max(pb, pc));
-            const math::vec2 ab = b - a, ac = c - a;
-            const float turn = ab.x * ac.y - ab.y * ac.x;
-            const bool flat = std::abs(turn) < 1e-4f;
-            const auto position = [&](float x, float y)
-            {
-                const float u = ((x - a.x) * ac.y - (y - a.y) * ac.x) / turn;
-                const float v = (ab.x * (y - a.y) - ab.y * (x - a.x)) / turn;
-                return pa + (pb - pa) * u + (pc - pa) * v;
-            };
             const int lastX = block(std::max({a.x, b.x, c.x}) + block_margin);
             const int lastY = block(std::max({a.y, b.y, c.y}) + block_margin);
             for (int y = block(std::min({a.y, b.y, c.y}) - block_margin); y <= lastY; ++y)
                 for (int x = block(std::min({a.x, b.x, c.x}) - block_margin); x <= lastX; ++x)
                 {
-                    math::vec3 low = lo, high = hi;
-                    if (!flat)
+                    const math::vec2 first{float(x * paint_block_texels) - block_margin,
+                                           float(y * paint_block_texels) - block_margin};
+                    const float side = float(paint_block_texels) + 2.0f * block_margin;
+                    const Outline part =
+                        clipped({{{a, pa}, {b, pb}, {c, pc}}}, first, {first.x + side, first.y + side});
+                    if (part.count == 0)
+                        continue;
+                    math::vec3 low = part.corners[0].position, high = low;
+                    for (size_t i = 1; i < part.count; ++i)
                     {
-                        const float x0 = float(x * paint_block_texels) - block_margin;
-                        const float y0 = float(y * paint_block_texels) - block_margin;
-                        const float x1 = x0 + float(paint_block_texels) + 2.0f * block_margin;
-                        const float y1 = y0 + float(paint_block_texels) + 2.0f * block_margin;
-                        const math::vec3 p0 = position(x0, y0), p1 = position(x1, y0);
-                        const math::vec3 p2 = position(x0, y1), p3 = position(x1, y1);
-                        low = vec_max(lo, vec_min(vec_min(p0, p1), vec_min(p2, p3)));
-                        high = vec_min(hi, vec_max(vec_max(p0, p1), vec_max(p2, p3)));
+                        low = vec_min(low, part.corners[i].position);
+                        high = vec_max(high, part.corners[i].position);
                     }
                     const math::vec3 slack{0.01f, 0.01f, 0.01f};
                     low = low - slack;
                     high = high + slack;
-                    if (low.x > high.x || low.y > high.y || low.z > high.z)
-                        continue;
-                    PaintTile& out = (*blocks)[size_t(y) * size_t(across) + size_t(x)];
-                    const bool empty = out.min.x > out.max.x;
-                    out.min = empty ? low : vec_min(out.min, low);
-                    out.max = empty ? high : vec_max(out.max, high);
+                    const PaintTile bounds{low, high};
+                    std::vector<PaintTile>& there = parts[size_t(y) * size_t(across) + size_t(x)];
+                    const auto near = std::find_if(there.begin(), there.end(),
+                                                   [&](const PaintTile& p) { return overlaps(p, bounds); });
+                    if (near == there.end())
+                        there.push_back(bounds);
+                    else
+                        grow(*near, bounds);
                 }
         }
+        std::vector<PaintBlock> blocks;
+        for (u32 i = 0; i < u32(parts.size()); ++i)
+            for (const PaintTile& part : parts[i])
+                blocks.push_back({i % u32(across) | i / u32(across) << 16, part});
         return blocks;
+    }
+
+    PaintBlockTree::PaintBlockTree(std::span<const PaintBlock> blocks)
+    {
+        PaintTile all;
+        std::vector<std::pair<u32, u32>> order;
+        for (u32 i = 0; i < u32(blocks.size()); ++i)
+        {
+            order.emplace_back(0u, i);
+            grow(all, blocks[i].bounds);
+        }
+        if (order.empty())
+            return;
+
+        const math::vec3 span = all.max - all.min;
+        for (auto& [key, i] : order)
+        {
+            const math::vec3 at = (blocks[i].bounds.min + blocks[i].bounds.max) * 0.5f - all.min;
+            const auto part = [](float v, float whole)
+            { return spread_bits(u32(std::clamp(v / std::max(whole, 1e-6f), 0.0f, 1.0f) * 1023.0f)); };
+            key = part(at.x, span.x) | part(at.y, span.y) << 1 | part(at.z, span.z) << 2;
+        }
+        std::sort(order.begin(), order.end());
+
+        levels.emplace_back();
+        places.reserve(order.size());
+        levels.back().reserve(order.size());
+        for (const auto& [key, i] : order)
+        {
+            places.push_back(blocks[i].place);
+            levels.back().push_back(blocks[i].bounds);
+        }
+        while (levels.back().size() > 1)
+        {
+            const std::vector<PaintTile>& below = levels.back();
+            std::vector<PaintTile> above((below.size() + tree_branches - 1) / tree_branches);
+            for (size_t i = 0; i < below.size(); ++i)
+                grow(above[i / tree_branches], below[i]);
+            levels.push_back(std::move(above));
+        }
+    }
+
+    void PaintBlockTree::find(math::vec3 center, math::vec3 half, std::vector<u32>& found) const
+    {
+        if (levels.empty())
+            return;
+        const auto first = std::ptrdiff_t(found.size());
+        visit(levels.size() - 1, 0, center, half, found);
+        std::sort(found.begin() + first, found.end());
+        found.erase(std::unique(found.begin() + first, found.end()), found.end());
+    }
+
+    void PaintBlockTree::visit(size_t level, size_t index, math::vec3 center, math::vec3 half,
+                               std::vector<u32>& found) const
+    {
+        if (!overlaps(levels[level][index], {center - half, center + half}))
+            return;
+        if (level == 0)
+        {
+            found.push_back(places[index]);
+            return;
+        }
+        const size_t first = index * tree_branches;
+        const size_t end = std::min(first + tree_branches, levels[level - 1].size());
+        for (size_t i = first; i < end; ++i)
+            visit(level - 1, i, center, half, found);
     }
 
     PaintShares paint_shares(float first, float second, float all, float whole)
@@ -190,7 +317,7 @@ namespace fx
         {
             p.tiles = build_tiles(*p.geometry, size);
             if (shaders.area != graphics::invalid_handle)
-                p.blocks = paint_blocks(*p.geometry, size);
+                p.blocks = std::make_shared<const PaintBlockTree>(paint_blocks(*p.geometry, size));
         }
 
         const std::vector<byte> blank(size_t(size) * size * 4, 0);
@@ -399,10 +526,17 @@ namespace fx
 
     void PaintMgr::flush(ecs::World& world, const physics::PhysicsWorld& physics)
     {
-        read_probe_results(world);
-        read_areas(world);
-        read_gains();
-        flush_splats(world);
+        {
+            prof::Scope scope("ink_read");
+            read_probe_results(world);
+            read_areas(world);
+            read_gains();
+        }
+        {
+            prof::Scope scope("ink_marks");
+            flush_splats(world);
+        }
+        prof::Scope scope("ink_probes");
         queue_probes(world, physics);
     }
 
@@ -489,31 +623,27 @@ namespace fx
         std::vector<Circle> circles;
         std::vector<std::array<u32, 2>> jobs;
         std::vector<u32> firstJob;
+        std::vector<u32> found;
         for (const AreaQuery& q : queries)
         {
             const PaintableObject& p = *q.paintable;
-            const u32 across = u32((p.size + tile_texels - 1) / tile_texels);
             const u32 blocksAcross = u32((p.size + paint_block_texels - 1) / paint_block_texels);
             const math::vec4 c = q.circle.centerRadius;
-            const math::vec3 center{c.x, c.y, c.z};
-            const float reach = std::hypot(c.w, q.circle.normalHeight.w);
             firstJob.push_back(u32(jobs.size()));
-            const auto near = [&](const std::shared_ptr<const std::vector<PaintTile>>& bounds, u32 index)
+            found.clear();
+            if (p.blocks)
             {
-                return !bounds || ((*bounds)[index].min.x <= (*bounds)[index].max.x &&
-                                   within((*bounds)[index], center, reach));
-            };
-            constexpr u32 split = u32(tile_texels / paint_block_texels);
-            for (u32 t = 0; t < across * across; ++t)
-            {
-                if (!near(p.tiles, t))
-                    continue;
-                const u32 left = t % across * split, top = t / across * split;
-                for (u32 y = top; y < std::min(top + split, blocksAcross); ++y)
-                    for (u32 x = left; x < std::min(left + split, blocksAcross); ++x)
-                        if (near(p.blocks, y * blocksAcross + x))
-                            jobs.push_back({x | y << 16, u32(circles.size())});
+                const math::vec4 n = q.circle.normalHeight;
+                const auto half = [&](float along)
+                { return std::abs(along) * n.w + std::sqrt(std::max(1.0f - along * along, 0.0f)) * c.w; };
+                p.blocks->find({c.x, c.y, c.z}, {half(n.x), half(n.y), half(n.z)}, found);
             }
+            else
+                for (u32 y = 0; y < blocksAcross; ++y)
+                    for (u32 x = 0; x < blocksAcross; ++x)
+                        found.push_back(x | y << 16);
+            for (u32 place : found)
+                jobs.push_back({place, u32(circles.size())});
             circles.push_back(q.circle);
             slot.owners.push_back(q.owner);
         }
@@ -813,7 +943,10 @@ namespace fx
                 probe.result.hit = true;
             });
 
-        queue_areas(areas);
+        {
+            prof::Scope scope("ink_areas");
+            queue_areas(areas);
+        }
         if (queries.empty())
             return;
 

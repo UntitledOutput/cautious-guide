@@ -4,13 +4,14 @@
 #include "math/math.hpp"
 
 #include <doctest/doctest.h>
-#include <shaderc/shader_program.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <shaderc/shader_program.hpp>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -299,7 +300,7 @@ TEST_CASE("paint: every spot lies inside the bounds of its block, and the bounds
     geo.indices = {0, 1, 2, 3, 4, 5};
     const auto blocks = fx::paint_blocks(geo, size);
     constexpr int across = size / fx::paint_block_texels, steps = 60;
-    REQUIRE(blocks->size() == size_t(across * across));
+    REQUIRE(blocks.size() <= size_t(across * across));
     int outside = 0;
     for (u32 t = 0; t < 6; t += 3)
         for (int i = 0; i <= steps; ++i)
@@ -309,15 +310,55 @@ TEST_CASE("paint: every spot lies inside the bounds of its block, and the bounds
                 const math::vec2 uv = geo.uv1[t] * w + geo.uv1[t + 1] * u + geo.uv1[t + 2] * v;
                 const math::vec3 p = geo.positions[t] * w + geo.positions[t + 1] * u + geo.positions[t + 2] * v;
                 const int x = int(uv.x * size) / fx::paint_block_texels, y = int(uv.y * size) / fx::paint_block_texels;
-                const fx::PaintTile& block = (*blocks)[size_t(y * across + x)];
-                outside += p.x < block.min.x || p.y < block.min.y || p.z < block.min.z || p.x > block.max.x ||
-                           p.y > block.max.y || p.z > block.max.z;
+                outside += std::none_of(blocks.begin(), blocks.end(),
+                                        [&](const fx::PaintBlock& b)
+                                        {
+                                            const auto& [min, max] = b.bounds;
+                                            return b.place == (u32(x) | u32(y) << 16) && p.x >= min.x && p.y >= min.y &&
+                                                   p.z >= min.z && p.x <= max.x && p.y <= max.y && p.z <= max.z;
+                                        });
             }
     CHECK(outside == 0);
     float widest = 0.0f;
-    for (const fx::PaintTile& block : *blocks)
-        widest = std::max(widest, block.max.x - block.min.x);
+    for (const fx::PaintBlock& block : blocks)
+        widest = std::max(widest, block.bounds.max.x - block.bounds.min.x);
     CHECK(widest < 30.0f);
+}
+
+TEST_CASE("paint: the block tree finds every block that touches a box")
+{
+    constexpr u32 across = 40;
+    std::vector<fx::PaintBlock> blocks;
+    for (u32 i = 0; i < across * across; ++i)
+        if (i % 5 != 0)
+        {
+            const float x = float(i % across) * 3.0f, z = float(i / across) * 3.0f, y = float(i * 7 % 11);
+            const u32 place = i % across | i / across << 16;
+            blocks.push_back({place, {{x, y, z}, {x + 3.0f, y + 0.5f, z + 3.0f}}});
+            if (i % 3 == 0)
+                blocks.push_back({place, {{z, y, x}, {z + 1.0f, y + 2.0f, x + 1.0f}}});
+        }
+    const fx::PaintBlockTree tree(blocks);
+    for (int k = 0; k < 60; ++k)
+    {
+        const math::vec3 p{float(k * 13 % 130) - 5.0f, float(k % 12), float(k * 29 % 130) - 5.0f};
+        const math::vec3 half{0.5f + float(k % 9) * 2.0f, 1.0f + float(k % 4), 0.5f + float(k % 7)};
+        std::vector<u32> found, expected;
+        tree.find(p, half, found);
+        for (const auto& [place, b] : blocks)
+        {
+            const math::vec3 lo = p - half, hi = p + half;
+            if (b.min.x <= hi.x && b.max.x >= lo.x && b.min.y <= hi.y && b.max.y >= lo.y && b.min.z <= hi.z &&
+                b.max.z >= lo.z)
+                expected.push_back(place);
+        }
+        std::sort(expected.begin(), expected.end());
+        expected.erase(std::unique(expected.begin(), expected.end()), expected.end());
+        CHECK(found == expected);
+    }
+    std::vector<u32> none;
+    fx::PaintBlockTree(std::span<const fx::PaintBlock>{}).find({0, 0, 0}, {9, 9, 9}, none);
+    CHECK(none.empty());
 }
 
 TEST_CASE("paint: gains are the floor that changed hands")
