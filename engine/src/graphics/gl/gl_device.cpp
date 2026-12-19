@@ -326,7 +326,13 @@ namespace graphics::gl
             glDeleteFramebuffers(1, &f.fbo);
         for (auto& [layout, vao] : vertexArrays)
             glDeleteVertexArrays(1, &vao);
-        buffers.each([](GlBuffer& b) { glDeleteBuffers(1, &b.name); });
+        buffers.each(
+            [](GlBuffer& b)
+            {
+                glDeleteBuffers(1, &b.name);
+                if (b.copy)
+                    glDeleteBuffers(1, &b.copy);
+            });
         textures.each(
             [](GlTexture& t)
             {
@@ -356,15 +362,27 @@ namespace graphics::gl
         glClearNamedBufferData(b.name, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, &zero);
         if (!initialData.empty())
             glNamedBufferSubData(b.name, 0, GLsizeiptr(initialData.size()), initialData.data());
+        if (b.memory == rhi::MemoryHint::Readback)
+        {
+            constexpr GLbitfield access = GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+            glCreateBuffers(1, &b.copy);
+            glNamedBufferStorage(b.copy, GLsizeiptr(desc.size), nullptr, access | GL_CLIENT_STORAGE_BIT);
+            b.view = static_cast<const byte*>(glMapNamedBufferRange(b.copy, 0, GLsizeiptr(desc.size), access));
+        }
         check_allocation("buffer", desc.size);
-        return buffers.add(std::move(b));
+        const rhi::BufferId id = buffers.add(std::move(b));
+        note_change(id, buffers.at(id));
+        return id;
     }
 
     void GlDevice::destroy(rhi::BufferId id)
     {
         GlBuffer b;
-        if (buffers.remove(id, b))
-            glDeleteBuffers(1, &b.name);
+        if (!buffers.remove(id, b))
+            return;
+        glDeleteBuffers(1, &b.name);
+        if (b.copy)
+            glDeleteBuffers(1, &b.copy);
     }
 
     void GlDevice::update_buffer(rhi::BufferId id, std::uint64_t offset, std::span<const byte> data)
@@ -372,8 +390,10 @@ namespace graphics::gl
         GlBuffer& b = buffers.at(id);
         if (offset + data.size() > b.size)
             throw std::runtime_error("buffer update out of range");
-        if (!data.empty())
-            glNamedBufferSubData(b.name, GLintptr(offset), GLsizeiptr(data.size()), data.data());
+        if (data.empty())
+            return;
+        glNamedBufferSubData(b.name, GLintptr(offset), GLsizeiptr(data.size()), data.data());
+        note_change(id, b);
     }
 
     void GlDevice::read_buffer(rhi::BufferId id, std::uint64_t offset, std::span<byte> out)
@@ -381,11 +401,40 @@ namespace graphics::gl
         GlBuffer& b = buffers.at(id);
         if (offset + out.size() > b.size)
             throw std::runtime_error("buffer read out of range");
+        if (b.view && !b.changed && (completed >= b.copySerial || completed_serial() >= b.copySerial))
+        {
+            std::memcpy(out.data(), b.view + offset, out.size());
+            return;
+        }
         glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
         glGetNamedBufferSubData(b.name, GLintptr(offset), GLsizeiptr(out.size()), out.data());
     }
 
     const byte* GlDevice::mapped(rhi::BufferId) { return nullptr; }
+
+    void GlDevice::note_change(rhi::BufferId id, GlBuffer& b)
+    {
+        if (!b.view || b.changed)
+            return;
+        b.changed = true;
+        changed.push_back(id);
+    }
+
+    void GlDevice::copy_changed()
+    {
+        if (changed.empty())
+            return;
+        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+        for (rhi::BufferId id : changed)
+            if (GlBuffer* b = buffers.get(id))
+            {
+                glCopyNamedBufferSubData(b->name, b->copy, 0, 0, GLsizeiptr(b->size));
+                b->changed = false;
+                b->copySerial = serial;
+            }
+        glMemoryBarrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
+        changed.clear();
+    }
 
     rhi::TextureId GlDevice::create_texture(const rhi::TextureDesc& desc)
     {
@@ -687,6 +736,7 @@ namespace graphics::gl
 
     void GlDevice::present()
     {
+        copy_changed();
         SDL_GL_SwapWindow(window);
         fences.emplace_back(serial, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
         ++serial;

@@ -36,6 +36,10 @@ namespace graphics::gl
         rhi::MemoryHint memory = rhi::MemoryHint::GpuOnly;
         int transientRing = -1;
         int transientChunk = -1;
+        GLuint copy = 0;
+        const byte* view = nullptr;
+        bool changed = false;
+        std::uint64_t copySerial = 0;
     };
 
     struct GlTexture
@@ -228,6 +232,7 @@ namespace graphics::gl
         GLuint framebuffer(const rhi::RenderPassDesc& desc);
         GLuint framebuffer_for(const rhi::TextureRegion& region);
         void flush_transient(GlBuffer& b);
+        void note_change(rhi::BufferId id, GlBuffer& b);
 
         u32 swapchain_width() const { return swapWidth; }
 
@@ -257,6 +262,7 @@ namespace graphics::gl
 
         void add_chunk(FrameRing& ring, std::uint64_t minBytes);
         void release_ring(FrameRing& ring);
+        void copy_changed();
         void forget_framebuffers(GLuint texture);
         GLuint vertex_array(const rhi::VertexLayout& layout);
 
@@ -276,6 +282,7 @@ namespace graphics::gl
         std::vector<std::pair<rhi::VertexLayout, GLuint>> vertexArrays;
         std::vector<FramebufferEntry> framebuffers;
         std::vector<FrameRing> rings;
+        std::vector<rhi::BufferId> changed;
         u32 ringIndex = 0;
         std::deque<std::pair<std::uint64_t, GLsync>> fences;
         std::uint64_t serial = 1;

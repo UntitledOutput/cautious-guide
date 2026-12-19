@@ -198,6 +198,7 @@ namespace graphics::gl
     {
         GlBuffer& b = dev.buffer(id);
         dev.flush_transient(b);
+        dev.note_change(id, b);
         if (offset == 0 && size == 0)
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot, b.name);
         else
@@ -342,16 +343,19 @@ namespace graphics::gl
             return;
         GlBuffer& s = dev.buffer(src);
         dev.flush_transient(s);
-        glCopyNamedBufferSubData(s.name, dev.buffer(dst).name, GLintptr(srcOffset), GLintptr(dstOffset),
-                                 GLsizeiptr(size));
+        GlBuffer& d = dev.buffer(dst);
+        glCopyNamedBufferSubData(s.name, d.name, GLintptr(srcOffset), GLintptr(dstOffset), GLsizeiptr(size));
+        dev.note_change(dst, d);
     }
 
     void GlCommandBuffer::fill_buffer(rhi::BufferId buffer, std::uint64_t offset, std::uint64_t size, u8 value)
     {
         if (size == 0)
             return;
-        glClearNamedBufferSubData(dev.buffer(buffer).name, GL_R8UI, GLintptr(offset), GLsizeiptr(size), GL_RED_INTEGER,
-                                  GL_UNSIGNED_BYTE, &value);
+        GlBuffer& b = dev.buffer(buffer);
+        glClearNamedBufferSubData(b.name, GL_R8UI, GLintptr(offset), GLsizeiptr(size), GL_RED_INTEGER, GL_UNSIGNED_BYTE,
+                                  &value);
+        dev.note_change(buffer, b);
     }
 
     void GlCommandBuffer::copy_texture(const rhi::TextureRegion& src, const rhi::TextureRegion& dst)
@@ -392,7 +396,7 @@ namespace graphics::gl
                                                  std::uint64_t dstOffset)
     {
         const GlTexture& s = dev.texture(src.texture);
-        const GlBuffer& b = dev.buffer(dst);
+        GlBuffer& b = dev.buffer(dst);
         const FormatInfo f = format_info(s.format);
         const u32 w = src.width ? src.width : std::max<u32>(s.width >> src.mip, 1);
         const u32 h = src.height ? src.height : std::max<u32>(s.height >> src.mip, 1);
@@ -403,6 +407,7 @@ namespace graphics::gl
                              GLsizei(h), 1, f.format, f.type, GLsizei(b.size - dstOffset),
                              reinterpret_cast<void*>(std::uintptr_t(dstOffset)));
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        dev.note_change(dst, b);
     }
 
     void GlCommandBuffer::generate_mipmaps(rhi::TextureId texture)
