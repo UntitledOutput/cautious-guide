@@ -172,6 +172,7 @@ RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(wi
     blackTexture = solid(0, 0, 0);
     normalTexture = solid(128, 128, 255);
     sceneColorTexture = create_texture({1, 1, {}, PixelFormat::RGBA8, true, false, false});
+    sceneDepthTexture = create_texture({1, 1, {}, PixelFormat::RGBA8, true, false, false});
     uiBackdropTexture = solid(255, 255, 255);
 
     blackCube = create_cubemap(1);
@@ -426,6 +427,8 @@ void RenderMgr::flush()
                   };
                   if (const int pa = pass(a), pb = pass(b); pa != pb)
                       return pa < pb;
+                  if (a.order != b.order)
+                      return a.order < b.order;
                   if (a.instanceBuffer != b.instanceBuffer)
                       return a.instanceBuffer < b.instanceBuffer;
                   if (a.material != b.material)
@@ -486,6 +489,14 @@ void RenderMgr::flush()
     bool fresh = true;
     bool dispatched = false;
     bool sceneCopied = false;
+    bool readsColor = false;
+    bool readsDepth = false;
+    for (const DrawCall& dc : drawCalls)
+        if (dc.target == invalid_handle)
+        {
+            readsColor |= materials[dc.material].state.sceneColor;
+            readsDepth |= materials[dc.material].state.sceneDepth;
+        }
     bool mainBound = false;
     rhi::BufferId curInstances;
 
@@ -517,9 +528,13 @@ void RenderMgr::flush()
             fresh = true;
         }
 
-        if (dc.target == invalid_handle && !sceneCopied && materials[dc.material].state.sceneColor)
+        const RenderState& wanted = materials[dc.material].state;
+        if (dc.target == invalid_handle && !sceneCopied && (wanted.sceneColor || wanted.sceneDepth))
         {
-            copy_scene_color(mainTarget);
+            if (readsColor)
+                copy_scene_color(mainTarget);
+            if (readsDepth)
+                copy_scene_depth(mainTarget);
             begin_pass(mainTarget, rhi::LoadOp::Load);
             sceneCopied = true;
             fresh = true;

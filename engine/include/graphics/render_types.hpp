@@ -121,6 +121,7 @@ namespace graphics
 
         u32 instanceCount = 1;
         BufferHandle instanceBuffer = invalid_handle;
+        i32 order = 0;
 
         RenderTargetHandle target = invalid_handle;
 

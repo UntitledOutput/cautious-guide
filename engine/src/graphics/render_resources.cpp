@@ -46,6 +46,7 @@ bool RenderMgr::PipelineKey::operator==(const PipelineKey& o) const
 {
     return shader == o.shader && layout == o.layout && format == o.format && state.blend == o.state.blend &&
            state.depthWrite == o.state.depthWrite && state.cullBack == o.state.cullBack &&
+           state.cullFront == o.state.cullFront &&
            state.wireframe == o.state.wireframe && state.decal == o.state.decal && depthTest == o.depthTest &&
            src == o.src && dst == o.dst && op == o.op && colors == o.colors && colorCount == o.colorCount &&
            depth == o.depth;
@@ -58,7 +59,8 @@ size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
     mix(size_t(k.layout));
     mix(size_t(k.format));
     mix(size_t(k.state.blend) | size_t(k.state.depthWrite) << 1 | size_t(k.state.cullBack) << 2 |
-        size_t(k.state.wireframe) << 3 | size_t(k.state.decal) << 4 | size_t(k.depthTest) << 5);
+        size_t(k.state.wireframe) << 3 | size_t(k.state.decal) << 4 | size_t(k.depthTest) << 5 |
+        size_t(k.state.cullFront) << 6);
     mix(size_t(k.src) | size_t(k.dst) << 8 | size_t(k.op) << 16);
     for (u8 i = 0; i < k.colorCount; ++i)
         mix(size_t(k.colors[i]));
@@ -76,11 +78,30 @@ RenderMgr::PipelineKey RenderMgr::key_for(ShaderHandle shader, LayoutKind layout
     k.state.blend = state.blend;
     k.state.depthWrite = state.depthWrite;
     k.state.cullBack = state.cullBack;
+    k.state.cullFront = state.cullFront;
     k.state.wireframe = state.wireframe;
     k.state.decal = state.decal;
     k.depthTest = depthTest;
-    if (state.additive)
-        k.dst = BlendFactor::One;
+    switch (state.additive ? BlendMode::Additive : state.blendMode)
+    {
+        case BlendMode::Alpha:
+            break;
+        case BlendMode::Additive:
+            k.dst = BlendFactor::One;
+            break;
+        case BlendMode::Subtract:
+            k.dst = BlendFactor::One;
+            k.op = BlendOp::ReverseSubtract;
+            break;
+        case BlendMode::Screen:
+            k.src = BlendFactor::InvDstColor;
+            k.dst = BlendFactor::One;
+            break;
+        case BlendMode::Multiply:
+            k.src = BlendFactor::Zero;
+            k.dst = BlendFactor::SrcColor;
+            break;
+    }
     k.colors = passFormats.colors;
     k.colorCount = passFormats.colorCount;
     k.depth = passFormats.depth;
@@ -95,7 +116,9 @@ rhi::GraphicsPipelineDesc RenderMgr::pipeline_desc(const PipelineKey& key) const
         d.vertex = mesh_layout(key.format);
     else if (key.layout == LayoutKind::Ui)
         d.vertex = ui_layout();
-    d.raster.cull = key.state.cullBack ? rhi::CullMode::Back : rhi::CullMode::None;
+    d.raster.cull = key.state.cullFront  ? rhi::CullMode::Front
+                    : key.state.cullBack ? rhi::CullMode::Back
+                                         : rhi::CullMode::None;
     d.raster.wireframe = key.state.wireframe;
     d.raster.depthBias = key.state.decal;
     d.raster.depthBiasConstant = -4.0f;
@@ -713,7 +736,8 @@ TextureHandle RenderMgr::store_texture(GpuTexture&& texture)
 
 bool RenderMgr::builtin_texture(TextureHandle h) const
 {
-    return h == whiteTexture || h == blackTexture || h == normalTexture || h == sceneColorTexture || h == blackCube;
+    return h == whiteTexture || h == blackTexture || h == normalTexture || h == sceneColorTexture || h == sceneDepthTexture ||
+           h == blackCube;
 }
 
 void RenderMgr::destroy_texture(TextureHandle h)

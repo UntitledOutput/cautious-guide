@@ -15,14 +15,26 @@ namespace graphics
 
     constexpr u32 invalid_handle = UINT32_MAX;
 
+    enum class BlendMode : u8
+    {
+        Alpha,
+        Additive,
+        Subtract,
+        Screen,
+        Multiply
+    };
+
     struct RenderState
     {
         bool blend = false, depthWrite = true, cullBack = true;
+        bool cullFront = false;
         bool wireframe = false;
         bool decal = false;
         bool sceneColor = false;
+        bool sceneDepth = false;
         bool background = false;
         bool noDepthTest = false;
         bool additive = false;
+        BlendMode blendMode = BlendMode::Alpha;
     };
 }
