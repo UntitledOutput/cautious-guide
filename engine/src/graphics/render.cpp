@@ -793,14 +793,33 @@ RenderMgr::FormatPool& RenderMgr::get_pool(VertexFormat fmt)
 
 void RenderMgr::upload_materials()
 {
+    constexpr size_t joined_gap = 4;
     double uploaded = 0.0;
-    for (Material& m : materials)
+    size_t first = 0, last = 0;
+    const auto send = [&]
     {
+        if (first == last)
+            return;
+        materialStaging.assign((last - first) * materialStride, byte(0));
+        for (size_t i = first; i < last; ++i)
+            std::copy(materials[i].params.begin(), materials[i].params.end(),
+                      materialStaging.begin() + std::ptrdiff_t((i - first) * materialStride));
+        device->update_buffer(materialBuffer, first * materialStride, materialStaging);
+    };
+    for (size_t i = 0; i < materials.size(); ++i)
+    {
+        Material& m = materials[i];
         if (!m.dirty || m.params.empty())
             continue;
-        device->update_buffer(materialBuffer, m.gpuOffset, m.params);
+        if (first == last || i - last > joined_gap)
+        {
+            send();
+            first = i;
+        }
+        last = i + 1;
         m.dirty = false;
         uploaded += 1.0;
     }
+    send();
     prof::Profiler::get().count("materials_uploaded", uploaded);
 }

@@ -742,14 +742,13 @@ void RenderMgr::set_global_storage(std::string_view block, BufferHandle buffer)
 void RenderMgr::set_global_texture(std::string_view sampler, TextureHandle texture)
 {
     globalTextures[std::string(sampler)] = texture;
+    std::vector<u32> units(shaders.size(), no_slot);
+    for (size_t i = 0; i < shaders.size(); ++i)
+        if (const auto it = shaders[i].layout.samplers.find(sampler); it != shaders[i].layout.samplers.end())
+            units[i] = it->second;
     for (auto& m : materials)
-    {
-        if (!m.alive)
-            continue;
-        const auto& samplers = shaders[m.shader].layout.samplers;
-        if (auto it = samplers.find(sampler); it != samplers.end())
-            m.textures[it->second] = texture;
-    }
+        if (m.alive && units[m.shader] != no_slot)
+            m.textures[units[m.shader]] = texture;
 }
 
 TextureHandle RenderMgr::store_texture(GpuTexture&& texture)

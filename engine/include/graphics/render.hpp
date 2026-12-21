@@ -157,6 +157,8 @@ namespace graphics
             Material& m = materials[h];
             if (size_t(offset) + bytes.size() > m.params.size())
                 return;
+            if (std::memcmp(m.params.data() + offset, bytes.data(), bytes.size()) == 0)
+                return;
             std::memcpy(m.params.data() + offset, bytes.data(), bytes.size());
             m.dirty = true;
         }
@@ -650,6 +652,7 @@ namespace graphics
         rhi::BufferId materialBuffer;
         u32 materialStride = 256;
         u32 materialCap = 0;
+        std::vector<byte> materialStaging;
 
         std::vector<math::mat4> jointStaging;
 
