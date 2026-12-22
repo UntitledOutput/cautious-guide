@@ -101,7 +101,11 @@ void Input::handle_event(const SDL_Event& e)
             {
                 keys.fill(false);
                 mouseButtons.fill(false);
+                set_rumble(0.0f, 0.0f);
+                focused = false;
             }
+            else if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+                focused = true;
             break;
     }
 }
@@ -148,6 +152,15 @@ void Input::set_mouse_captured(bool captured)
 
 void Input::toggle_mouse_captured() { set_mouse_captured(!mouse_captured); }
 
+void Input::set_rumble(float low, float high)
+{
+    constexpr u32 longest = 250;
+    if (!pad || !focused)
+        return;
+    const auto level = [](float share) { return u16(std::lround(std::clamp(share, 0.0f, 1.0f) * 65535.0f)); };
+    SDL_GameControllerRumble(pad, level(low), level(high), longest);
+}
+
 void Input::open_pad(int deviceIndex)
 {
     pad = SDL_GameControllerOpen(deviceIndex);
@@ -158,7 +171,10 @@ void Input::open_pad(int deviceIndex)
 void Input::close_pad()
 {
     if (pad)
+    {
+        SDL_GameControllerRumble(pad, 0, 0, 0);
         SDL_GameControllerClose(pad);
+    }
     pad = nullptr;
     gyroRate = {};
 }

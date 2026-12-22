@@ -46,6 +46,8 @@ namespace input
 
         math::vec3 gyro() const { return gyroRate; }
 
+        void set_rumble(float low, float high);
+
     private:
         void open_pad(int deviceIndex);
         void close_pad();
@@ -60,5 +62,6 @@ namespace input
         u32 gyroSamples = 0;
 
         bool mouse_captured = false;
+        bool focused = true;
     };
 }
