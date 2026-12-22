@@ -274,9 +274,9 @@ void RenderMgr::ensure_post_targets(int w, int h)
 {
     if (hdrTarget != invalid_handle && w == postW && h == postH)
         return;
-    const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
-    for (RenderTargetHandle t : {hdrTarget, bloomMask, dofA, dofB})
+    for (RenderTargetHandle t : {hdrTarget, bloomMask})
         destroy_render_target(t);
+    destroy_dof_halves();
     for (BlurPair& level : bloomLevels)
         destroy_blur_pair(level);
     for (BlurPair& round : bloomStreakTargets)
@@ -288,8 +288,6 @@ void RenderMgr::ensure_post_targets(int w, int h)
     radialTargets.clear();
     hdrTarget = create_render_target({w, h, {PixelFormat::RGBA16F}, PixelFormat::Depth32F, {0.1f, 0.1f, 0.12f, 1.0f}});
     textures[targets[hdrTarget].colors[0]].sampler = sampler(linear_clamp_sampler(false));
-    dofA = create_blur_target(hw, hh);
-    dofB = create_blur_target(hw, hh);
     bloomMask = create_blur_target(w / 4, h / 4);
     int levelW = w / 4, levelH = h / 4;
     for (BlurPair& level : bloomLevels)
@@ -336,6 +334,51 @@ void RenderMgr::destroy_blur_pair(BlurPair& pair)
     destroy_render_target(pair.result);
     destroy_render_target(pair.scratch);
     pair = {};
+}
+
+void RenderMgr::destroy_dof_halves()
+{
+    for (RenderTargetHandle t : dofHalves)
+        destroy_render_target(t);
+    dofHalves.clear();
+    if (dofPicture != invalid_handle)
+        destroy_texture(dofPicture);
+    dofPicture = invalid_handle;
+}
+
+void RenderMgr::ensure_dof_halves()
+{
+    int w = std::max(1, postW / 2), h = std::max(1, postH / 2);
+    const int most = 1 + int(std::floor(std::log2(float(std::max(w, h)))));
+    const int count = std::clamp(int(std::ceil(post_.dofLevel)), 1, most);
+    if (int(dofHalves.size()) == count)
+        return;
+    destroy_dof_halves();
+    rhi::TextureDesc d;
+    d.format = PixelFormat::RGBA16F;
+    d.width = u32(w);
+    d.height = u32(h);
+    d.mipLevels = u32(count);
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+    dofPicture = make_texture(d, linear_clamp_sampler(true));
+    for (int i = 0; i < count; ++i)
+    {
+        dofHalves.push_back(create_blur_target(w, h));
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+    }
+}
+
+void RenderMgr::copy_captured_frame()
+{
+    if (frameCapture == invalid_handle)
+        return;
+    end_pass();
+    rhi::TextureRegion from, to;
+    from.texture = textures[targets[backbuffer].colors[0]].id;
+    to.texture = textures[targets[frameCapture].colors[0]].id;
+    device->commands().blit_texture(from, to, rhi::Filter::Linear);
+    frameCapture = invalid_handle;
 }
 
 void RenderMgr::ensure_bloom_streaks()
@@ -413,31 +456,13 @@ void RenderMgr::run_post(const FrameData& fd)
     const auto draw = [&](RenderTargetHandle target, ShaderHandle shader, const ParamBlock& params,
                           const auto& bindTextures) { draw_with(post_state, target, shader, params, bindTextures); };
 
-    const auto blur =
-        [&](TextureHandle src, RenderTargetHandle tmp, RenderTargetHandle dst, int iterations, float spread)
-    {
-        const ShaderLayout& layout = shaders[postBlur].layout;
-        TextureHandle in = src;
-        for (int i = 0; i < iterations; ++i)
-        {
-            ParamBlock horizontal(layout);
-            horizontal.set("uDirection", math::vec2{spread, 0.0f});
-            draw(tmp, postBlur, horizontal, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", in); });
-            ParamBlock vertical(layout);
-            vertical.set("uDirection", math::vec2{0.0f, spread});
-            const TextureHandle mid = targets[tmp].colors[0];
-            draw(dst, postBlur, vertical, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", mid); });
-            in = targets[dst].colors[0];
-        }
-    };
-
     const TextureHandle sceneTex = targets[hdrTarget].colors[0];
     const math::vec4 vignetteShape{post_.vignetteRange.x, post_.vignetteRange.y, post_.vignetteScale.x,
                                    post_.vignetteScale.y};
+    bool dofPending = post_.dof && postDofHalf != invalid_handle && postDof != invalid_handle;
     const math::vec4 vignetteOffset{post_.vignetteOffset.x, post_.vignetteOffset.y,
-                                    post_.vignette && post_.dof ? post_.vignetteBlur : 0.0f, 0.0f};
+                                    post_.vignette && dofPending ? post_.vignetteBlur : 0.0f, 0.0f};
     const math::vec4 focus{post_.dofStart, post_.dofEnd, post_.dofLevel, 0.0f};
-    bool dofPending = post_.dof;
     const auto mix_dof = [&]
     {
         if (!dofPending)
@@ -449,13 +474,33 @@ void RenderMgr::run_post(const FrameData& fd)
         draw_with(post_blend_state(BlendMode::Alpha), postOverlay, postDof, p,
                   [&](const ShaderLayout& l)
                   {
-                      bind_named_texture(l, "uSource", targets[dofB].colors[0]);
+                      bind_named_texture(l, "uSource", dofPicture);
                       bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
                   });
         dofPending = false;
     };
-    if (post_.dof)
-        blur(sceneTex, dofA, dofB, 2, 1.0f);
+    if (dofPending)
+    {
+        ensure_dof_halves();
+        TextureHandle above = sceneTex;
+        for (size_t i = 0; i < dofHalves.size(); ++i)
+        {
+            const RenderTargetHandle half = dofHalves[i];
+            const math::vec2 size{float(targets[half].width), float(targets[half].height)};
+            ParamBlock p(shaders[postDofHalf].layout);
+            p.set("uSize", size);
+            draw(half, postDofHalf, p, [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", above); });
+            above = targets[half].colors[0];
+            rhi::TextureRegion from, to;
+            from.texture = textures[above].id;
+            to.texture = textures[dofPicture].id;
+            to.mip = u32(i);
+            from.width = to.width = u32(targets[half].width);
+            from.height = to.height = u32(targets[half].height);
+            cmd.copy_texture(from, to);
+        }
+    }
+    const TextureHandle softTex = dofPending ? dofPicture : sceneTex;
 
     const bool radial = offscreenDepth == 0 && !radialBlurs.empty() && postDof != invalid_handle &&
                         postRadialBlur != invalid_handle && postRadialDisc != invalid_handle;
@@ -543,7 +588,7 @@ void RenderMgr::run_post(const FrameData& fd)
                  [&](const ShaderLayout& l)
                  {
                      bind_named_texture(l, "uSource", sceneTex);
-                     bind_named_texture(l, "uSoft", targets[dofB].colors[0]);
+                     bind_named_texture(l, "uSoft", softTex);
                      bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
                  });
         };
@@ -648,7 +693,7 @@ void RenderMgr::run_post(const FrameData& fd)
          {
              bind_named_texture(l, "uScene", sceneTex);
              bind_named_texture(l, "uBloom", bloomTex);
-             bind_named_texture(l, "uDof", targets[dofB].colors[0]);
+             bind_named_texture(l, "uDof", softTex);
              bind_named_texture(l, "uDepth", targets[hdrTarget].depth);
              bind_named_texture(l, "ccLut", lutTex);
              bind_named_texture(l, "uExposure", exposureTex);
