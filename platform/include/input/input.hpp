@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.hpp"
+#include "input/pad_motion.hpp"
 #include "math/vector.hpp"
 
 #include <array>
@@ -44,7 +45,9 @@ namespace input
         float pad_axis(u8 axis) const;
         float pad_axis_raw(u8 axis) const;
 
-        math::vec3 gyro() const { return gyroRate; }
+        const PadMotion& motion() const { return padMotion; }
+
+        void set_rumble(float low, float high);
 
     private:
         void open_pad(int deviceIndex);
@@ -55,10 +58,9 @@ namespace input
         math::vec2 mouseDelta{};
 
         SDL_GameController* pad = nullptr;
-        math::vec3 gyroRate{};
-        math::vec3 gyroSum{};
-        u32 gyroSamples = 0;
+        PadMotion padMotion;
 
         bool mouse_captured = false;
+        bool focused = true;
     };
 }
