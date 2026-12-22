@@ -26,6 +26,5 @@ layout(std140) uniform Params
 void main()
 {
     float edgeBlur = vignette_amount(vUV, uVignetteShape, uVignetteOffset.xy) * uVignetteOffset.z;
-    float amount = dof_amount(texture(uDepth, vUV).r, proj, uFocus.xy, uFocus.z, edgeBlur);
-    FragColor = vec4(texture(uSource, vUV).rgb, amount);
+    FragColor = dof_picture(uSource, vUV, texture(uDepth, vUV).r, proj, uFocus.xy, uFocus.z, edgeBlur);
 }

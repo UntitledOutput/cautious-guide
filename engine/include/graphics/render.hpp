@@ -176,9 +176,14 @@ namespace graphics
             postAdapt = adapt;
         }
 
-        void set_radial_blur_shaders(ShaderHandle dof, ShaderHandle blur, ShaderHandle disc)
+        void set_dof_shaders(ShaderHandle half, ShaderHandle mix)
         {
-            postDof = dof;
+            postDofHalf = half;
+            postDof = mix;
+        }
+
+        void set_radial_blur_shaders(ShaderHandle blur, ShaderHandle disc)
+        {
             postRadialBlur = blur;
             postRadialDisc = disc;
         }
@@ -200,6 +205,9 @@ namespace graphics
             if (offscreenDepth == 0)
                 radialBlurs.push_back(blur);
         }
+
+        void capture_frame(RenderTargetHandle target) { frameCapture = target; }
+        bool frame_captured() const { return frameCapture == invalid_handle; }
 
         VideoRecorder& video_recorder() { return video; }
 
@@ -586,6 +594,7 @@ namespace graphics
         ShaderHandle postLum = invalid_handle;
         ShaderHandle postAdapt = invalid_handle;
         ShaderHandle postDof = invalid_handle;
+        ShaderHandle postDofHalf = invalid_handle;
         ShaderHandle postRadialBlur = invalid_handle;
         ShaderHandle postRadialDisc = invalid_handle;
         RenderTargetHandle lum64 = invalid_handle, lum16 = invalid_handle, lum4 = invalid_handle, lum1 = invalid_handle;
@@ -603,13 +612,18 @@ namespace graphics
         std::vector<BlurPair> bloomStreakTargets;
         BloomStreaks bloomStreakKind = BloomStreaks::None;
         int bloomStreakCount = 0;
-        RenderTargetHandle dofA = invalid_handle, dofB = invalid_handle;
+        std::vector<RenderTargetHandle> dofHalves;
+        TextureHandle dofPicture = invalid_handle;
+        RenderTargetHandle frameCapture = invalid_handle;
         int postW = 0, postH = 0;
         bool postActive = false;
         PixelFormat sceneColorFormat = PixelFormat::None;
         void ensure_post_targets(int w, int h);
         RenderTargetHandle create_blur_target(int w, int h);
         void destroy_blur_pair(BlurPair& pair);
+        void ensure_dof_halves();
+        void destroy_dof_halves();
+        void copy_captured_frame();
         void ensure_bloom_streaks();
         RenderTargetHandle radial_target(float resolution);
         void prepare_radial_pipelines();

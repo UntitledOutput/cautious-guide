@@ -640,6 +640,7 @@ void RenderMgr::flush()
 
     if (offscreenDepth == 0)
     {
+        copy_captured_frame();
         prof::Scope uiScope("ui");
         prof::GpuScope uiGpu("ui");
         profiler.count("main.ui_batches", double(uiBatches.size()));
