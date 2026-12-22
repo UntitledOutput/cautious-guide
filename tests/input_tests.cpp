@@ -54,6 +54,18 @@ namespace
         std::vector<std::pair<Uint16, Uint16>> rumbles;
     };
 
+    void sense(input::Input& in, SDL_JoystickID which, SDL_SensorType sensor, math::vec3 value, Uint64 time)
+    {
+        SDL_Event e{};
+        e.type = SDL_CONTROLLERSENSORUPDATE;
+        e.csensor.which = which;
+        e.csensor.sensor = sensor;
+        e.csensor.timestamp_us = time;
+        for (int i = 0; i < 3; ++i)
+            e.csensor.data[i] = value[i];
+        in.handle_event(e);
+    }
+
     void focus(input::Input& in, bool gained)
     {
         SDL_Event e{};
@@ -98,4 +110,36 @@ TEST_CASE("input: rumble stops when the window isn't in front, and when the pad 
     CHECK(pad.rumbles.back().first == 0);
     in.set_rumble(1.0f, 1.0f);
     CHECK(pad.rumbles.back().first == 0);
+}
+
+TEST_CASE("input: motion comes only from the pad in use, and ends when it goes")
+{
+    TestPad pad;
+    input::Input in;
+    const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(pad.device);
+    const auto turn = [&](SDL_JoystickID which)
+    {
+        in.begin_frame();
+        for (Uint64 i = 1; i <= 10; ++i)
+        {
+            sense(in, which, SDL_SENSOR_GYRO, {0.0f, 1.0f, 0.0f}, i * 5000);
+            sense(in, which, SDL_SENSOR_ACCEL, {0.0f, 9.81f, 0.0f}, i * 5000);
+        }
+    };
+    turn(id);
+    CHECK_FALSE(in.motion().active());
+    pad.plug_into(in);
+    turn(id + 1);
+    CHECK_FALSE(in.motion().active());
+    turn(id);
+    CHECK(in.motion().active());
+    CHECK(in.motion().turned() == doctest::Approx(0.045f).epsilon(0.001));
+    in.begin_frame();
+    CHECK(in.motion().turned() == 0.0f);
+    pad.unplug_from(in);
+    CHECK_FALSE(in.motion().active());
+    CHECK(math::length(in.motion().rate()) == 0.0f);
+    pad.plug_into(in);
+    turn(id);
+    CHECK(in.motion().active());
 }

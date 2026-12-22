@@ -19,8 +19,7 @@ Input::~Input() { close_pad(); }
 void Input::begin_frame()
 {
     mouseDelta = {};
-    gyroSum = {};
-    gyroSamples = 0;
+    padMotion.begin_frame();
 
     keysPressed.fill(false);
     keysReleased.fill(false);
@@ -87,13 +86,17 @@ void Input::handle_event(const SDL_Event& e)
             break;
 
         case SDL_CONTROLLERSENSORUPDATE:
+        {
+            if (!pad || e.csensor.which != SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)))
+                break;
+            const math::vec3 value{e.csensor.data[0], e.csensor.data[1], e.csensor.data[2]};
+            const u64 time = e.csensor.timestamp_us ? e.csensor.timestamp_us : u64(e.csensor.timestamp) * 1000;
             if (e.csensor.sensor == SDL_SENSOR_GYRO)
-            {
-                gyroSum += math::vec3{e.csensor.data[0], e.csensor.data[1], e.csensor.data[2]};
-                gyroSamples++;
-                gyroRate = gyroSum / float(gyroSamples);
-            }
+                padMotion.add_gyro(value, time);
+            else if (e.csensor.sensor == SDL_SENSOR_ACCEL)
+                padMotion.add_accel(value, time);
             break;
+        }
 
         case SDL_WINDOWEVENT:
 
@@ -164,8 +167,10 @@ void Input::set_rumble(float low, float high)
 void Input::open_pad(int deviceIndex)
 {
     pad = SDL_GameControllerOpen(deviceIndex);
-    if (pad && SDL_GameControllerHasSensor(pad, SDL_SENSOR_GYRO))
-        SDL_GameControllerSetSensorEnabled(pad, SDL_SENSOR_GYRO, SDL_TRUE);
+    padMotion.clear();
+    if (pad && SDL_GameControllerHasSensor(pad, SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(pad, SDL_SENSOR_ACCEL))
+        for (const SDL_SensorType sensor : {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL})
+            SDL_GameControllerSetSensorEnabled(pad, sensor, SDL_TRUE);
 }
 
 void Input::close_pad()
@@ -176,5 +181,5 @@ void Input::close_pad()
         SDL_GameControllerClose(pad);
     }
     pad = nullptr;
-    gyroRate = {};
+    padMotion.clear();
 }
