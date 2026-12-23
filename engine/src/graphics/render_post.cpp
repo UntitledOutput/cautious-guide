@@ -133,6 +133,46 @@ TextureHandle RenderMgr::capture_ui_backdrop(const FrameData& fd)
     return targets[backdropA].colors[0];
 }
 
+void RenderMgr::remap_cubemap(TextureHandle source, TextureHandle cube, ShaderHandle shader, const math::vec4& params)
+{
+    if (!texture_alive(source) || !texture_alive(cube) || shader == invalid_handle)
+        return;
+    end_pass();
+    const int size = textures[cube].size;
+    const GpuShader& s = shaders[shader];
+    const rhi::PipelineId pso = pipeline(key_for(shader, LayoutKind::Empty, VertexFormat::None, post_state, false));
+    if (!pso)
+        return;
+    if (cubeRemapTarget == invalid_handle || targets[cubeRemapTarget].width != size)
+    {
+        destroy_render_target(cubeRemapTarget);
+        cubeRemapTarget = create_render_target({size, size, {PixelFormat::RGBA16F}, PixelFormat::None, {0, 0, 0, 0}});
+    }
+    rhi::CommandBuffer& cmd = device->commands();
+    for (int face = 0; face < 6; ++face)
+    {
+        begin_pass(cubeRemapTarget, rhi::LoadOp::DontCare);
+        cmd.set_pipeline(pso);
+        ParamBlock block(s.layout);
+        block.set("uParams", params);
+        block.set("uFace", face);
+        bind_params(s.layout, block.bytes());
+        bind_named_samplers(s.layout);
+        bind_named_texture(s.layout, "uSource", source);
+        cmd.draw(3, 1, 0);
+        end_pass();
+
+        rhi::TextureRegion from, to;
+        from.texture = textures[targets[cubeRemapTarget].colors[0]].id;
+        to.texture = textures[cube].id;
+        to.slice = u32(face);
+        from.width = to.width = u32(size);
+        from.height = to.height = u32(size);
+        cmd.copy_texture(from, to);
+    }
+    cmd.generate_mipmaps(textures[cube].id);
+}
+
 void RenderMgr::set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite)
 {
     postBright = bright;

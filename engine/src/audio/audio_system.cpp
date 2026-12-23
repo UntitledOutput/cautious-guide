@@ -1,5 +1,8 @@
 #include "audio/audio_system.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
 #include <miniaudio.h>
 #include <SDL_audio.h>
 
@@ -167,7 +170,74 @@ audio::AudioSystem::AudioSystem(): impl(std::make_unique<SysImpl>()) {
     }
 }
 
+static void write_wav_header(std::FILE* file, u32 channels, u32 rate, u32 dataBytes) {
+    std::array<byte, 44> h{};
+    const auto put = [&](size_t at, u32 value, size_t bytes) {
+        for (size_t i = 0; i < bytes; ++i)
+            h[at + i] = byte(value >> (8 * i));
+    };
+    const auto tag = [&](size_t at, const char* text) {
+        for (size_t i = 0; i < 4; ++i)
+            h[at + i] = byte(text[i]);
+    };
+    tag(0, "RIFF");
+    put(4, 36 + dataBytes, 4);
+    tag(8, "WAVE");
+    tag(12, "fmt ");
+    put(16, 16, 4);
+    put(20, 1, 2);
+    put(22, channels, 2);
+    put(24, rate, 4);
+    put(28, rate * channels * 2, 4);
+    put(32, channels * 2, 2);
+    put(34, 16, 2);
+    tag(36, "data");
+    put(40, dataBytes, 4);
+    std::fseek(file, 0, SEEK_SET);
+    std::fwrite(h.data(), 1, h.size(), file);
+}
+
+bool audio::AudioSystem::begin_capture(const std::string& path) {
+    end_capture();
+    captureFile = std::fopen(path.c_str(), "wb");
+    if (!captureFile)
+        return false;
+    captureTime = 0.0;
+    captureFrames = 0;
+    write_wav_header(captureFile, ma_engine_get_channels(&impl->engine), ma_engine_get_sample_rate(&impl->engine), 0);
+    SDL_PauseAudioDevice(deviceId, 1);
+    return true;
+}
+
+void audio::AudioSystem::capture(double seconds) {
+    if (!captureFile)
+        return;
+    const u32 channels = ma_engine_get_channels(&impl->engine);
+    captureTime += seconds;
+    const u64 wanted = u64(captureTime * double(ma_engine_get_sample_rate(&impl->engine)));
+    const u64 frames = wanted > captureFrames ? wanted - captureFrames : 0;
+    captureMix.assign(size_t(frames * channels), 0.0f);
+    if (frames > 0)
+        ma_engine_read_pcm_frames(&impl->engine, captureMix.data(), frames, nullptr);
+    captureSamples.resize(captureMix.size());
+    for (size_t i = 0; i < captureMix.size(); ++i)
+        captureSamples[i] = i16(std::clamp(captureMix[i], -1.0f, 1.0f) * 32767.0f);
+    std::fwrite(captureSamples.data(), sizeof(i16), captureSamples.size(), captureFile);
+    captureFrames = std::max(captureFrames, wanted);
+}
+
+void audio::AudioSystem::end_capture() {
+    if (!captureFile)
+        return;
+    const u32 channels = ma_engine_get_channels(&impl->engine);
+    write_wav_header(captureFile, channels, ma_engine_get_sample_rate(&impl->engine), u32(captureFrames * channels * 2));
+    std::fclose(captureFile);
+    captureFile = nullptr;
+    SDL_PauseAudioDevice(deviceId, 0);
+}
+
 audio::AudioSystem::~AudioSystem() {
+    end_capture();
     SDL_CloseAudioDevice(deviceId);
 
     stop_music();

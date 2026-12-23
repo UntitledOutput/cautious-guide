@@ -1418,6 +1418,22 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         }
     }
 
+    static void flip_draw_data(ImDrawData& data)
+    {
+        const float sum = data.DisplayPos.y * 2.0f + data.DisplaySize.y;
+        for (int n = 0; n < data.CmdListsCount; ++n)
+        {
+            for (ImDrawVert& v : data.CmdLists[n]->VtxBuffer)
+                v.pos.y = sum - v.pos.y;
+            for (ImDrawCmd& c : data.CmdLists[n]->CmdBuffer)
+            {
+                const float top = c.ClipRect.y;
+                c.ClipRect.y = sum - c.ClipRect.w;
+                c.ClipRect.w = sum - top;
+            }
+        }
+    }
+
     void MtlDevice::imgui_render(rhi::TextureId target)
     {
         if (!target || !imguiReady)
@@ -1434,6 +1450,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
         color->setStoreAction(MTL::StoreActionStore);
         imgui_frame(pass);
         ImGui::Render();
+        if (!t.swapchain)
+            flip_draw_data(*ImGui::GetDrawData());
         MTL::RenderCommandEncoder* encoder = cmd.native()->renderCommandEncoder(pass);
         encoder->pushDebugGroup(NS::String::string("imgui", NS::UTF8StringEncoding));
         imgui_draw(ImGui::GetDrawData(), cmd.native(), encoder);
