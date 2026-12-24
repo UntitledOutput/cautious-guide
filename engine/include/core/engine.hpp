@@ -86,6 +86,8 @@ public:
 
     float tick_alpha() const { return _tick_alpha; }
 
+    void set_time_scale(double scale) { _time_scale = scale; }
+
 private:
     void setup_file_operators();
 
@@ -118,6 +120,7 @@ private:
     std::vector<std::function<void(ecs::World&)>> _worldHooks;
     core::SystemRegistry _systems;
     float _tick_alpha = 1.0f;
+    double _time_scale = 1.0;
 
     int _frame_count = 0;
     float _frame_time = 0;

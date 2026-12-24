@@ -3,6 +3,7 @@
 #include "graphics/model.hpp"
 #include "physics/geometry.hpp"
 
+#include <cstring>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -46,6 +47,27 @@ namespace physics
         nodes_.reserve(tris_.size() * 2 / kLeafSize + 1);
         nodes_.emplace_back();
         build_node(0, 0, u32(tris_.size()), 0);
+    }
+
+    u64 TriangleMesh::content_hash() const
+    {
+        u64 h = 1469598103934665603ull;
+        const auto mix = [&](const void* data, size_t bytes)
+        {
+            const auto* words = static_cast<const unsigned char*>(data);
+            for (; bytes >= sizeof(u32); bytes -= sizeof(u32), words += sizeof(u32))
+            {
+                u32 word;
+                std::memcpy(&word, words, sizeof(word));
+                h = (h ^ word) * 1099511628211ull;
+            }
+            for (; bytes > 0; --bytes, ++words)
+                h = (h ^ *words) * 1099511628211ull;
+        };
+        mix(vertices_.data(), vertices_.size() * sizeof(math::vec3));
+        mix(indices_.data(), indices_.size() * sizeof(u32));
+        mix(attributes_.data(), attributes_.size() * sizeof(u16));
+        return h;
     }
 
     void TriangleMesh::corners(u32 tri, math::vec3& a, math::vec3& b, math::vec3& c) const
