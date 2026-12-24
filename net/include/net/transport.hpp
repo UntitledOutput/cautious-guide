@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <utility>
 
@@ -14,6 +15,14 @@ namespace net {
         Disconnected = 0,
         Connecting = 1,
         Connected = 2
+    };
+
+    struct PeerStats {
+        u32 pingMs = 0;
+        u32 jitterMs = 0;
+        float packetLoss = 0.0f;
+        u32 sentBytesPerSecond = 0;
+        u32 receivedBytesPerSecond = 0;
     };
 
     class NetworkTransport {
@@ -35,6 +44,7 @@ namespace net {
         void kick(PeerId id);
 
         NetworkTransportState state() {return _state;}
+        PeerStats stats();
 
     private:
         NetworkTransportState _state = Disconnected;
@@ -44,5 +54,7 @@ namespace net {
 
         std::unordered_map<PeerId, _ENetPeer*> peers;
         PeerId nextPeerId = 1;
+        PeerStats measured;
+        std::chrono::steady_clock::time_point measuredAt{};
     };
 }
