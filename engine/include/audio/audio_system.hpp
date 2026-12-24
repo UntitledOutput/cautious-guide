@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <array>
 #include <span>
 #include <vector>
@@ -52,6 +53,9 @@ namespace audio {
         float pitch = 1.0f;
         float minDistance = 1.0f;
         float maxDistance = 1000.0f;
+        float rolloff = 1.0f;
+        float fadeDistance = 0.0f;
+        bool listenerCone = true;
         bool force_loop = false;
         float startAt = 0.0f;
         u32 maxInstances = 6;
@@ -63,6 +67,13 @@ namespace audio {
         float volume = 1.0f;
         float pitch = 1.0f;
         u64 startFrame = 0;
+    };
+
+    struct ListenerCone {
+        float innerDegrees = 0.0f;
+        float outerDegrees = 0.0f;
+        float innerDistance = 1.0f;
+        float outerDistance = 1.0f;
     };
 
     using ClipHandle = u32;
@@ -81,6 +92,10 @@ namespace audio {
         float get_group_volume(SoundGroup g);
 
         void set_low_pass(SoundGroup g, float cutoff);
+
+        void set_listener_focus(math::vec3 lookAt, float blend);
+        void set_listener_cone(ListenerCone cone) { listenerCone = cone; }
+        void set_world_scale(float unitsPerMeter) { worldToAudio = 1.0f / unitsPerMeter; }
 
         SoundHandle play(ClipHandle,PlayParams params);
         void stop(SoundHandle handle);
@@ -113,6 +128,8 @@ namespace audio {
         void update(Engine &engine, float dt);
 
     private:
+        float heard_volume(const PlayParams& params) const;
+
         struct SysImpl;
         std::unique_ptr<SysImpl> impl;
         std::vector<std::unique_ptr<SoundClip>> clips;
@@ -123,6 +140,12 @@ namespace audio {
         u64 captureFrames = 0;
         std::vector<float> captureMix;
         std::vector<i16> captureSamples;
+        std::optional<math::vec3> listenerFocus;
+        float listenerBlend = 0.0f;
+        math::vec3 listenerPosition{};
+        math::vec3 listenerForward{0.0f, 0.0f, -1.0f};
+        ListenerCone listenerCone;
+        float worldToAudio = 1.0f / 10.0f;
     };
 
     struct AudioEmitter {

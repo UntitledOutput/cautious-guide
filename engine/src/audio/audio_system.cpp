@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <miniaudio.h>
 #include <SDL_audio.h>
@@ -19,6 +20,8 @@ struct Voice {
     u64 startOrder = 0;
     std::string clip;
     u32 clipIndex = UINT32_MAX;
+    bool spatial = false;
+    audio::PlayParams params;
 };
 
 struct MusicSource {
@@ -298,9 +301,42 @@ void audio::AudioSystem::set_low_pass(SoundGroup g, float cutoff) {
     SDL_UnlockAudioDevice(deviceId);
 }
 
-constexpr float kWorldToAudio = 1.0f / 14.0f;
+static float distance_volume(const audio::PlayParams& p, float distance) {
+    const float reference = std::max(p.minDistance, 1e-3f);
+    const float reach = std::clamp(distance, reference, std::max(p.maxDistance, reference));
+    float volume = reference / (reference + p.rolloff * (reach - reference));
+    const float fadeStart = p.maxDistance - p.fadeDistance;
+    if (distance >= p.maxDistance)
+        return 0.0f;
+    if (distance > fadeStart) {
+        const float left = 1.0f - (distance - fadeStart) / p.fadeDistance;
+        volume *= left * left;
+    }
+    return volume;
+}
 
-static math::vec3 to_audio(math::vec3 p) { return p * kWorldToAudio; }
+static float cone_distance(const audio::ListenerCone& cone, math::vec3 listener, math::vec3 forward, math::vec3 at) {
+    const math::vec3 out = at - listener;
+    const float length = math::length(out);
+    if (length < 1e-4f)
+        return cone.innerDistance;
+    const float angle = std::acos(std::clamp(math::dot(out / length, forward), -1.0f, 1.0f));
+    const float inner = math::radians(cone.innerDegrees);
+    const float outer = std::max(math::radians(cone.outerDegrees), inner + 1e-4f);
+    const float t = std::clamp((angle - inner) / (outer - inner), 0.0f, 1.0f);
+    return cone.innerDistance + (cone.outerDistance - cone.innerDistance) * t;
+}
+
+float audio::AudioSystem::heard_volume(const PlayParams& params) const {
+    const float cone = params.listenerCone
+        ? cone_distance(listenerCone, listenerPosition, listenerForward, params.position) : 1.0f;
+    return distance_volume(params, math::length(params.position - listenerPosition) * cone);
+}
+
+void audio::AudioSystem::set_listener_focus(math::vec3 lookAt, float blend) {
+    listenerFocus = lookAt;
+    listenerBlend = blend;
+}
 
 audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params) {
     if (handle == invalid_handle)
@@ -347,21 +383,22 @@ audio::SoundHandle audio::AudioSystem::play(ClipHandle handle,PlayParams params)
     _voice.ref.sampleRate = clip->sampleRate;
 
     SoundGroup group = params.group;
-    params.position = to_audio(params.position);
+    params.position = params.position * worldToAudio;
 
     ma_uint32 flags = 0;
-    if (group == SoundGroup::Music || group == SoundGroup::UI || group == SoundGroup::Voice || !params.spatial)
+    if (group == SoundGroup::Music || group == SoundGroup::UI || !params.spatial)
         flags |= MA_SOUND_FLAG_NO_SPATIALIZATION;
     ma_sound_init_from_data_source(&impl->engine, &_voice.ref, flags, &impl->groups[(int)group], &_voice.sound);
     ma_sound_set_end_callback(&_voice.sound, on_sound_end, &_voice);
     ma_sound_set_looping(&_voice.sound, clip->hasLoop || params.force_loop);
     ma_sound_set_attenuation_model(&_voice.sound, ma_attenuation_model_inverse);
+    ma_sound_set_rolloff(&_voice.sound, 0.0f);
     ma_sound_set_doppler_factor(&_voice.sound, 0.0f);
     ma_sound_set_position(&_voice.sound,params.position.x,params.position.y,params.position.z);
     ma_sound_set_pitch(&_voice.sound,params.pitch);
-    ma_sound_set_volume(&_voice.sound,params.volume);
-    ma_sound_set_min_distance(&_voice.sound,params.minDistance);
-    ma_sound_set_max_distance(&_voice.sound,params.maxDistance);
+    _voice.spatial = (flags & MA_SOUND_FLAG_NO_SPATIALIZATION) == 0;
+    _voice.params = params;
+    ma_sound_set_volume(&_voice.sound, params.volume * (_voice.spatial ? heard_volume(params) : 1.0f));
 
     _voice.active = true;
     _voice.finished = false;
@@ -391,8 +428,9 @@ void audio::AudioSystem::set_sound_position(SoundHandle h, math::vec3 position) 
     auto& v = impl->voices[h.index];
     if (!v.active || v.generation != h.generation) return;
 
-    position = to_audio(position);
+    position = position * worldToAudio;
 
+    v.params.position = position;
     ma_sound_set_position(&v.sound, position.x,position.y,position.z);
 }
 
@@ -542,7 +580,10 @@ void audio::AudioSystem::update(Engine& engine, float dt) {
         stop_music();
 
     auto pos = engine.renderer().camera().position.to_v3();
-    pos = to_audio(pos);
+    if (listenerFocus)
+        pos = pos + (*listenerFocus - pos) * listenerBlend;
+    listenerFocus.reset();
+    pos = pos * worldToAudio;
     auto view = engine.renderer().camera().view;
 
     auto fwd = math::vec3{-view[0][2], -view[1][2], -view[2][2]};
@@ -550,6 +591,12 @@ void audio::AudioSystem::update(Engine& engine, float dt) {
     ma_engine_listener_set_position(&impl->engine, 0, pos.x,pos.y,pos.z);
     ma_engine_listener_set_direction(&impl->engine, 0, fwd.x,fwd.y,fwd.z);
     ma_engine_listener_set_world_up(&impl->engine, 0, 0, 1, 0);
+
+    listenerPosition = pos;
+    listenerForward = math::length(fwd) > 1e-4f ? math::normalize(fwd) : math::vec3{0.0f, 0.0f, -1.0f};
+    for (Voice& voice : impl->voices)
+        if (voice.active && voice.spatial)
+            ma_sound_set_volume(&voice.sound, voice.params.volume * heard_volume(voice.params));
 }
 
 void audio::scene::update_emitters(ecs::World &world, AudioSystem &system) {

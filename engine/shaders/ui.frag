@@ -7,6 +7,7 @@ in vec4 vColor;
 uniform sampler2D uTexture0;
 uniform sampler2D uTexture1;
 uniform sampler2D uTexture2;
+uniform sampler2D uSceneDepth;
 layout(std140) uniform Params
 {
     vec2 uHalfCanvas;
@@ -18,6 +19,7 @@ layout(std140) uniform Params
     int uTextureCount;
     int uShade;
     vec4 uIndirect;
+    int uBehindScene;
 };
 
 out vec4 FragColor;
@@ -63,6 +65,23 @@ bool alpha_passes(float a)
     return true;
 }
 
+float scene_gap()
+{
+    if (uBehindScene == 0)
+        return 1.0;
+    ivec2 size = textureSize(uSceneDepth, 0);
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    float open = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+        {
+            float weight = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+            ivec2 p = clamp(at + ivec2(x, y), ivec2(0), size - 1);
+            open += weight * step(1.0, texelFetch(uSceneDepth, p, 0).r);
+        }
+    return max(open / 8.0 - 1.0, 0.0);
+}
+
 void main()
 {
     if (uShade == 1)
@@ -71,7 +90,7 @@ void main()
         float fill = clamp(v * 2.0 - 1.0, 0.0, 1.0);
         float cover = mix(fill, clamp(v * 2.0, 0.0, 1.0), uBlack.a);
         vec3 color = mix(uBlack.rgb, vColor.rgb * uWhite.rgb, mix(1.0, fill, uBlack.a));
-        FragColor = vec4(color, cover * vColor.a * uWhite.a);
+        FragColor = vec4(color, cover * vColor.a * uWhite.a * scene_gap());
         return;
     }
 
@@ -121,4 +140,5 @@ void main()
     FragColor = c * vColor;
     if (!alpha_passes(FragColor.a))
         discard;
+    FragColor.a *= scene_gap();
 }
