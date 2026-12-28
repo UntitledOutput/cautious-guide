@@ -39,10 +39,24 @@ namespace graphics
         DistanceRamp streakDistance;
     };
 
+    struct StarSettings
+    {
+        bool enabled = false;
+        float threshold = 1.0f;
+        float intensity = 1.0f;
+        float spread = 1.6f;
+        math::vec2 angles{45.0f, 45.0f};
+        int passes = 3;
+        int maskSmooths = 1;
+        int smooths = 1;
+        int halvings = 3;
+    };
+
     struct PostSettings
     {
         bool enabled = false;
         BloomSettings bloom;
+        StarSettings stars;
         bool dof = false;
         float dofStart = 250.0f;
         float dofEnd = 5000.0f;

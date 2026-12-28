@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace graphics;
@@ -16,6 +17,8 @@ using namespace graphics::detail;
 
 namespace
 {
+    constexpr int star_picture_height = 720;
+
     class ParamBlock
     {
     public:
@@ -283,6 +286,7 @@ void RenderMgr::ensure_post_targets(int w, int h)
         destroy_blur_pair(round);
     bloomStreakTargets.clear();
     bloomStreakKind = BloomStreaks::None;
+    ensure_star_targets(0);
     for (RenderTargetHandle t : radialTargets)
         destroy_render_target(t);
     radialTargets.clear();
@@ -402,6 +406,18 @@ void RenderMgr::ensure_bloom_streaks()
             break;
         bloomStreakTargets.push_back({create_blur_target(w, h), create_blur_target(w, h)});
     }
+}
+
+void RenderMgr::ensure_star_targets(int halvings)
+{
+    if (starHalvings == halvings)
+        return;
+    destroy_blur_pair(starTargets);
+    starHalvings = halvings;
+    if (halvings == 0)
+        return;
+    const int h = star_picture_height >> halvings, w = std::max(1, h * postW / std::max(1, postH));
+    starTargets = {create_blur_target(w, h), create_blur_target(w, h)};
 }
 
 RenderTargetHandle RenderMgr::radial_target(float resolution)
@@ -571,6 +587,20 @@ void RenderMgr::run_post(const FrameData& fd)
         exposureTex = targets[next].colors[0];
     }
 
+    const auto mix = [&](const RenderState& state, RenderTargetHandle to, RenderTargetHandle wide,
+                         const math::vec3& wideColor, RenderTargetHandle narrow, const math::vec3& narrowColor)
+    {
+        ParamBlock p(shaders[postBloomMix].layout);
+        p.set("uWideColor", math::vec4{wideColor.x, wideColor.y, wideColor.z, 0.0f});
+        p.set("uNarrowColor", math::vec4{narrowColor.x, narrowColor.y, narrowColor.z, 0.0f});
+        draw_with(state, to, postBloomMix, p,
+                  [&](const ShaderLayout& l)
+                  {
+                      bind_named_texture(l, "uWide", targets[wide].colors[0]);
+                      bind_named_texture(l, "uNarrow", targets[narrow].colors[0]);
+                  });
+    };
+
     TextureHandle bloomTex = whiteTexture;
     if (doBloom)
     {
@@ -606,20 +636,6 @@ void RenderMgr::run_post(const FrameData& fd)
             draw(to, postBloomBlur, p,
                  [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", targets[from].colors[0]); });
         };
-        const auto mix = [&](const RenderState& state, RenderTargetHandle to, RenderTargetHandle wide,
-                             const math::vec3& wideColor, RenderTargetHandle narrow, const math::vec3& narrowColor)
-        {
-            ParamBlock p(shaders[postBloomMix].layout);
-            p.set("uWideColor", math::vec4{wideColor.x, wideColor.y, wideColor.z, 0.0f});
-            p.set("uNarrowColor", math::vec4{narrowColor.x, narrowColor.y, narrowColor.z, 0.0f});
-            draw_with(state, to, postBloomMix, p,
-                      [&](const ShaderLayout& l)
-                      {
-                          bind_named_texture(l, "uWide", targets[wide].colors[0]);
-                          bind_named_texture(l, "uNarrow", targets[narrow].colors[0]);
-                      });
-        };
-
         mask({}, post_.bloom.distance, post_.bloom.intensity);
         RenderTargetHandle above = bloomMask;
         for (const BlurPair& level : bloomLevels)
@@ -677,6 +693,55 @@ void RenderMgr::run_post(const FrameData& fd)
             cmd.draw(d.vertexCount, 1, 0);
         }
         end_pass();
+    }
+
+    const StarSettings& stars = post_.stars;
+    const bool doStars = stars.enabled && stars.intensity > 0.0f && postStarMask != invalid_handle &&
+                         postStarSmooth != invalid_handle && postStarBlur != invalid_handle &&
+                         postBloomMix != invalid_handle;
+    ensure_star_targets(doStars ? std::clamp(stars.halvings, 1, 8) : 0);
+    if (doStars)
+    {
+        mix_dof();
+        BlurPair& pair = starTargets;
+        const auto redraw = [&](ShaderHandle shader, const ParamBlock& params)
+        {
+            draw(pair.scratch, shader, params,
+                 [&](const ShaderLayout& l)
+                 {
+                     bind_named_texture(l, "uSource", targets[pair.result].colors[0]);
+                 });
+            std::swap(pair.result, pair.scratch);
+        };
+        const auto smooth = [&](int times)
+        {
+            for (int i = 0; i < times * 2; ++i)
+            {
+                ParamBlock p(shaders[postStarSmooth].layout);
+                p.set("uDirection", i % 2 == 0 ? math::vec2{1.0f, 0.0f} : math::vec2{0.0f, 1.0f});
+                redraw(postStarSmooth, p);
+            }
+        };
+
+        ParamBlock mask(shaders[postStarMask].layout);
+        mask.set("uThreshold", stars.threshold);
+        draw(pair.result, postStarMask, mask,
+             [&](const ShaderLayout& l) { bind_named_texture(l, "uSource", sceneTex); });
+        smooth(stars.maskSmooths);
+        const float first = math::radians(stars.angles.x), second = math::radians(-stars.angles.y);
+        for (int i = 0; i < stars.passes; ++i)
+        {
+            const float reach = 2.0f * std::pow(stars.spread, float(i));
+            const float h = i == 0 ? star_picture_height * 0.5f : float(targets[pair.result].height);
+            const float w = h * float(postW) / float(postH);
+            ParamBlock p(shaders[postStarBlur].layout);
+            p.set("uSteps", math::vec4{std::cos(first) * reach / w, std::sin(first) * reach / h,
+                                       std::cos(second) * reach / w, std::sin(second) * reach / h});
+            p.set("uIntensity", stars.intensity);
+            redraw(postStarBlur, p);
+        }
+        smooth(stars.smooths);
+        mix(post_additive_state, postOverlay, pair.result, {1.0f, 1.0f, 1.0f}, pair.result, {});
     }
 
     ParamBlock p(shaders[postComposite].layout);
