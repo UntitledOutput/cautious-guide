@@ -196,6 +196,13 @@ namespace graphics
             postBloomMix = mix;
         }
 
+        void set_star_shaders(ShaderHandle mask, ShaderHandle smooth, ShaderHandle blur)
+        {
+            postStarMask = mask;
+            postStarSmooth = smooth;
+            postStarBlur = blur;
+        }
+
         void set_post_shaders(ShaderHandle bright, ShaderHandle blur, ShaderHandle composite);
 
         PostSettings& post_settings() { return post_; }
@@ -593,6 +600,9 @@ namespace graphics
         ShaderHandle postComposite = invalid_handle;
         ShaderHandle postBloomBlur = invalid_handle;
         ShaderHandle postBloomMix = invalid_handle;
+        ShaderHandle postStarMask = invalid_handle;
+        ShaderHandle postStarSmooth = invalid_handle;
+        ShaderHandle postStarBlur = invalid_handle;
         ShaderHandle postLum = invalid_handle;
         ShaderHandle postAdapt = invalid_handle;
         ShaderHandle postDof = invalid_handle;
@@ -614,6 +624,8 @@ namespace graphics
         std::vector<BlurPair> bloomStreakTargets;
         BloomStreaks bloomStreakKind = BloomStreaks::None;
         int bloomStreakCount = 0;
+        BlurPair starTargets;
+        int starHalvings = 0;
         std::vector<RenderTargetHandle> dofHalves;
         TextureHandle dofPicture = invalid_handle;
         RenderTargetHandle frameCapture = invalid_handle;
@@ -627,6 +639,7 @@ namespace graphics
         void destroy_dof_halves();
         void copy_captured_frame();
         void ensure_bloom_streaks();
+        void ensure_star_targets(int halvings);
         RenderTargetHandle radial_target(float resolution);
         void prepare_radial_pipelines();
         void run_post(const FrameData& fd);
