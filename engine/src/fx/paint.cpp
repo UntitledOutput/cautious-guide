@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -281,6 +282,15 @@ namespace fx
             return {};
         const float total = std::max(all, whole);
         return {{first / total, second / total}, true};
+    }
+
+    std::array<float, 3> join_areas(std::array<float, 3> middle, std::array<float, 3> beside, float circle)
+    {
+        const float missing = std::max(circle - middle[2], 0.0f);
+        const float used = beside[2] > missing ? missing / beside[2] : 1.0f;
+        for (size_t i = 0; i < middle.size(); ++i)
+            middle[i] += beside[i] * used;
+        return middle;
     }
 
     PaintMgr::PaintMgr(graphics::RenderMgr& _renderer, const PaintShaders& _shaders)
@@ -603,10 +613,22 @@ namespace fx
             std::vector<std::array<u32, 3>> areas(slot.owners.size());
             renderer.read_buffer(slot.areaBuffer, 0,
                                  {reinterpret_cast<byte*>(areas.data()), areas.size() * sizeof(areas[0])});
+            constexpr float circle = std::numbers::pi_v<float> * circle_area_scale;
             for (size_t i = 0; i < areas.size(); ++i)
-                if (PaintProbe* probe = world.try_get<PaintProbe>(slot.owners[i]))
-                    probe->around = paint_shares(float(areas[i][0]), float(areas[i][1]), float(areas[i][2]),
-                                                 std::numbers::pi_v<float> * circle_area_scale * circle_filled);
+            {
+                const AreaOwner& owner = slot.owners[i];
+                PaintProbe* probe = owner.beside ? nullptr : world.try_get<PaintProbe>(owner.entity);
+                if (!probe)
+                    continue;
+                std::array<float, 3> beside{};
+                for (size_t other = 0; other < areas.size(); ++other)
+                    if (slot.owners[other].beside && slot.owners[other].entity == owner.entity)
+                        for (size_t part = 0; part < beside.size(); ++part)
+                            beside[part] += float(areas[other][part]);
+                const auto [first, second, all] =
+                    join_areas({float(areas[i][0]), float(areas[i][1]), float(areas[i][2])}, beside, circle);
+                probe->around = paint_shares(first, second, all, circle * circle_filled);
+            }
             slot.owners.clear();
         }
     }
@@ -645,7 +667,7 @@ namespace fx
             for (u32 place : found)
                 jobs.push_back({place, u32(circles.size())});
             circles.push_back(q.circle);
-            slot.owners.push_back(q.owner);
+            slot.owners.push_back({q.owner, q.beside});
         }
         firstJob.push_back(u32(jobs.size()));
         slot.serial = renderer.frame_serial();
@@ -873,6 +895,38 @@ namespace fx
         prof::Profiler::get().count("paint_tiles", tiles);
     }
 
+    void PaintMgr::queue_beside(ecs::World& world, const physics::PhysicsWorld& physics, const PaintProbe& probe,
+                                ecs::Entity owner, const physics::CastHit& middle, std::vector<AreaQuery>& areas) const
+    {
+        std::vector<physics::Overlap> touched;
+        physics.overlap_sphere(world, middle.point, probe.radius, touched, {.mask = probe.mask, .ignore = owner});
+        const math::vec3 up = middle.normal;
+        const size_t first = areas.size() - 1;
+        for (const physics::Overlap& near : touched)
+        {
+            const PaintableObject* paintable = near.entity == middle.entity ? nullptr : resolvePaintable(near.entity);
+            if (!paintable || !paintable->geometry || paintable->bakeTarget == graphics::invalid_handle ||
+                std::any_of(areas.begin() + std::ptrdiff_t(first), areas.end(),
+                            [&](const AreaQuery& q) { return q.paintable == paintable; }))
+                continue;
+            math::mat4 inside = math::mat4::identity();
+            world.view<scene::WorldTransform, PaintableObject>().each(
+                [&](ecs::Entity, scene::WorldTransform& place, PaintableObject& p)
+                {
+                    if (&p == paintable)
+                        inside = math::inverse(place.matrix);
+                });
+            const float scale = math::length(math::transform_dir(inside, {1, 0, 0}));
+            const math::vec3 center = math::transform_point(inside, middle.point);
+            const math::vec3 normal = math::normalize(math::transform_dir(inside, up));
+            areas.push_back({paintable,
+                             {{center.x, center.y, center.z, probe.radius * scale},
+                              {normal.x, normal.y, normal.z, probe.height * scale}},
+                             owner,
+                             true});
+        }
+    }
+
     void PaintMgr::queue_probes(ecs::World& world, const physics::PhysicsWorld& physics)
     {
         struct Query
@@ -934,6 +988,7 @@ namespace fx
                                          {{center.x, center.y, center.z, probe.radius * scale},
                                           {n.x, n.y, n.z, probe.height * scale}},
                                          e});
+                        queue_beside(world, physics, probe, e, *hit, areas);
                     }
                 }
                 const math::vec2 at = uv[a] * w.x + uv[b] * w.y + uv[c] * w.z;

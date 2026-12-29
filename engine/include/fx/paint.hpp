@@ -69,6 +69,7 @@ namespace fx
     };
 
     PaintShares paint_shares(float first, float second, float all, float whole);
+    std::array<float, 3> join_areas(std::array<float, 3> middle, std::array<float, 3> beside, float circle);
 
     struct PaintProbe
     {
@@ -246,6 +247,13 @@ namespace fx
             const PaintableObject* paintable;
             Circle circle;
             ecs::Entity owner;
+            bool beside = false;
+        };
+
+        struct AreaOwner
+        {
+            ecs::Entity entity;
+            bool beside = false;
         };
 
         struct AreaSlot
@@ -253,7 +261,7 @@ namespace fx
             graphics::BufferHandle circleBuffer = graphics::invalid_handle;
             graphics::BufferHandle jobBuffer = graphics::invalid_handle;
             graphics::BufferHandle areaBuffer = graphics::invalid_handle;
-            std::vector<ecs::Entity> owners;
+            std::vector<AreaOwner> owners;
             std::uint64_t serial = 0;
         };
 
@@ -265,6 +273,8 @@ namespace fx
         };
 
         void queue_areas(std::vector<AreaQuery>& queries);
+        void queue_beside(ecs::World& world, const physics::PhysicsWorld& physics, const PaintProbe& probe,
+                          ecs::Entity owner, const physics::CastHit& middle, std::vector<AreaQuery>& areas) const;
         void read_areas(ecs::World& world);
         void read_gains();
         GainSlot& free_gain_slot(u32 count);

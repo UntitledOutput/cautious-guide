@@ -290,6 +290,23 @@ namespace
     };
 }
 
+TEST_CASE("paint: a second model fills only what the first leaves of the circle")
+{
+    const auto half = fx::join_areas({50, 0, 50}, {50, 0, 50}, 100);
+    CHECK(half[0] == doctest::Approx(100.0f));
+    CHECK(half[2] == doctest::Approx(100.0f));
+
+    const auto below = fx::join_areas({100, 0, 100}, {0, 80, 80}, 100);
+    CHECK(below[0] == doctest::Approx(100.0f));
+    CHECK(below[1] == doctest::Approx(0.0f));
+
+    const auto lapping = fx::join_areas({60, 0, 60}, {0, 80, 80}, 100);
+    CHECK(lapping[1] == doctest::Approx(40.0f));
+    CHECK(lapping[2] == doctest::Approx(100.0f));
+
+    CHECK(fx::join_areas({30, 10, 60}, {0, 0, 0}, 100)[2] == doctest::Approx(60.0f));
+}
+
 TEST_CASE("paint: shares never count less ground than the circle")
 {
     CHECK_FALSE(fx::paint_shares(0, 0, 0, 10).measured);
