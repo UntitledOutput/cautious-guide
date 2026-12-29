@@ -82,6 +82,7 @@ Window::Window(const WindowDescription& desc) : _api(desc.api)
             begin_ui_frame();
             break;
     }
+    ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual);
 }
 
 Window::~Window() { destroy(); }

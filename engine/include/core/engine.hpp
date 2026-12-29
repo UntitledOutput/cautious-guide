@@ -97,6 +97,8 @@ private:
         ~SDLContext();
         SDLContext(const SDLContext&) = delete;
         SDLContext& operator=(const SDLContext&) = delete;
+
+        std::unique_ptr<input::PadThread> pads;
     };
 
     EngineConfiguration _cfg;

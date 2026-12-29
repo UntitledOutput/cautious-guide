@@ -1,20 +1,19 @@
 #pragma once
 #include "core/types.hpp"
 #include "input/pad_motion.hpp"
+#include "input/pad_thread.hpp"
 #include "math/vector.hpp"
 
 #include <array>
 
 union SDL_Event;
-struct _SDL_GameController;
-typedef struct _SDL_GameController SDL_GameController;
 
 namespace input
 {
     class Input
     {
     public:
-        Input() = default;
+        explicit Input(PadThread* pads = nullptr) : pads(pads) {}
         ~Input();
         Input(const Input&) = delete;
         Input& operator=(const Input&) = delete;
@@ -44,6 +43,7 @@ namespace input
         bool pad_down(u8 button) const;
         float pad_axis(u8 axis) const;
         float pad_axis_raw(u8 axis) const;
+        int pad_type() const;
 
         const PadMotion& motion() const { return padMotion; }
 
@@ -52,11 +52,14 @@ namespace input
     private:
         void open_pad(int deviceIndex);
         void close_pad();
+        int pad_id() const;
 
         std::array<bool, 512> keys{}, keysPressed{}, keysReleased{};
         std::array<bool, 8> mouseButtons{}, mousePressed{}, mouseReleased{};
         math::vec2 mouseDelta{};
 
+        PadThread* pads = nullptr;
+        PadState padState;
         SDL_GameController* pad = nullptr;
         PadMotion padMotion;
 
