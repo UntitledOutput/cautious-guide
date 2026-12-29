@@ -30,7 +30,8 @@ namespace
 
         ~TestPad()
         {
-            SDL_JoystickDetachVirtual(device);
+            if (device >= 0)
+                SDL_JoystickDetachVirtual(device);
             SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
         }
 
@@ -142,4 +143,46 @@ TEST_CASE("input: motion comes only from the pad in use, and ends when it goes")
     pad.plug_into(in);
     turn(id);
     CHECK(in.motion().active());
+}
+
+TEST_CASE("input: a pad read on its own thread gives buttons, sticks and rumble, and the next pad takes over")
+{
+    input::PadThread pads;
+    input::Input in(&pads);
+    const auto wait = [&](const auto& done)
+    {
+        for (int i = 0; i < 2000 && !done(); ++i)
+        {
+            SDL_Delay(1);
+            in.begin_frame();
+        }
+        return done();
+    };
+    CHECK_FALSE(in.pad_down(SDL_CONTROLLER_BUTTON_A));
+    {
+        TestPad first;
+        REQUIRE(wait([&] { return pads.state().id >= 0; }));
+        const int firstId = pads.state().id;
+        SDL_Joystick* joystick = SDL_JoystickFromInstanceID(firstId);
+        REQUIRE(joystick);
+        SDL_JoystickSetVirtualButton(joystick, SDL_CONTROLLER_BUTTON_A, 1);
+        SDL_JoystickSetVirtualAxis(joystick, SDL_CONTROLLER_AXIS_LEFTX, 32767);
+        CHECK(wait([&] { return in.pad_down(SDL_CONTROLLER_BUTTON_A); }));
+        CHECK(wait([&] { return in.pad_axis(SDL_CONTROLLER_AXIS_LEFTX) > 0.9f; }));
+        in.set_rumble(1.0f, 0.0f);
+        CHECK(wait([&]
+                   {
+                       SDL_LockJoysticks();
+                       const bool any = !first.rumbles.empty();
+                       SDL_UnlockJoysticks();
+                       return any;
+                   }));
+        TestPad second;
+        SDL_JoystickDetachVirtual(first.device);
+        first.device = -1;
+        CHECK(wait([&] { return pads.state().id >= 0 && pads.state().id != firstId; }));
+        CHECK(wait([&] { return !in.pad_down(SDL_CONTROLLER_BUTTON_A); }));
+        second.device = 0;
+    }
+    CHECK(wait([&] { return pads.state().id < 0; }));
 }

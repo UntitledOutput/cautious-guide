@@ -36,7 +36,7 @@ Engine::Engine(EngineConfiguration cfg)
     , _window(std::make_unique<Window>(_cfg.window))
     , _renderMgr(std::make_unique<graphics::RenderMgr>(_cfg.renderer, *_window))
     , _filesystem(std::make_unique<filesys::FilesystemOperator>(std::move(_cfg.filesystem)))
-    , _input(std::make_unique<input::Input>())
+    , _input(std::make_unique<input::Input>(_sdl.pads.get()))
     , _actions(std::make_unique<input::ActionMap>())
     , _network(std::make_unique<net::NetworkTransport>())
     , _audio(std::make_unique<::audio::AudioSystem>())
@@ -263,8 +263,20 @@ Engine::SDLContext::SDLContext()
 #endif
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
-    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0)
+#if _WIN32
+    constexpr Uint32 pad_system = 0;
+#else
+    constexpr Uint32 pad_system = SDL_INIT_GAMECONTROLLER;
+#endif
+    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER | SDL_INIT_AUDIO | pad_system) != 0)
         throw std::runtime_error(SDL_GetError());
+#if _WIN32
+    pads = std::make_unique<input::PadThread>();
+#endif
 }
 
-Engine::SDLContext::~SDLContext() { SDL_Quit(); }
+Engine::SDLContext::~SDLContext()
+{
+    pads.reset();
+    SDL_Quit();
+}

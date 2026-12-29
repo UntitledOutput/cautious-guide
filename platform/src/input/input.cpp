@@ -20,6 +20,13 @@ void Input::begin_frame()
 {
     mouseDelta = {};
     padMotion.begin_frame();
+    if (pads)
+    {
+        const PadState now = pads->state();
+        if (now.id != padState.id)
+            padMotion.clear();
+        padState = now;
+    }
 
     keysPressed.fill(false);
     keysReleased.fill(false);
@@ -76,18 +83,18 @@ void Input::handle_event(const SDL_Event& e)
             break;
 
         case SDL_CONTROLLERDEVICEADDED:
-            if (!pad)
+            if (!pads && !pad)
                 open_pad(e.cdevice.which);
             break;
 
         case SDL_CONTROLLERDEVICEREMOVED:
-            if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)))
+            if (pad && e.cdevice.which == pad_id())
                 close_pad();
             break;
 
         case SDL_CONTROLLERSENSORUPDATE:
         {
-            if (!pad || e.csensor.which != SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)))
+            if (pad_id() < 0 || e.csensor.which != pad_id())
                 break;
             const math::vec3 value{e.csensor.data[0], e.csensor.data[1], e.csensor.data[2]};
             const u64 time = e.csensor.timestamp_us ? e.csensor.timestamp_us : u64(e.csensor.timestamp) * 1000;
@@ -113,17 +120,33 @@ void Input::handle_event(const SDL_Event& e)
     }
 }
 
+int Input::pad_id() const
+{
+    if (pads)
+        return padState.id;
+    return pad ? SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) : -1;
+}
+
+int Input::pad_type() const
+{
+    if (pads)
+        return padState.type;
+    return pad ? SDL_GameControllerGetType(pad) : SDL_CONTROLLER_TYPE_UNKNOWN;
+}
+
 bool Input::pad_down(u8 button) const
 {
+    if (pads)
+        return padState.down(button);
     return pad && SDL_GameControllerGetButton(pad, SDL_GameControllerButton(button));
 }
 
 float Input::pad_axis_raw(u8 axis) const
 {
-    if (!pad)
-        return 0.0f;
-
-    return std::clamp(SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(axis)) / 32767.0f, -1.0f, 1.0f);
+    const i16 value = pads  ? padState.axis(axis)
+                      : pad ? SDL_GameControllerGetAxis(pad, SDL_GameControllerAxis(axis))
+                            : i16(0);
+    return std::clamp(value / 32767.0f, -1.0f, 1.0f);
 }
 
 float Input::pad_axis(u8 axis) const
@@ -158,19 +181,19 @@ void Input::toggle_mouse_captured() { set_mouse_captured(!mouse_captured); }
 void Input::set_rumble(float low, float high)
 {
     constexpr u32 longest = 250;
-    if (!pad || !focused)
+    if (pad_id() < 0 || !focused)
         return;
     const auto level = [](float share) { return u16(std::lround(std::clamp(share, 0.0f, 1.0f) * 65535.0f)); };
-    SDL_GameControllerRumble(pad, level(low), level(high), longest);
+    if (pads)
+        pads->rumble(level(low), level(high), longest);
+    else
+        SDL_GameControllerRumble(pad, level(low), level(high), longest);
 }
 
 void Input::open_pad(int deviceIndex)
 {
-    pad = SDL_GameControllerOpen(deviceIndex);
+    pad = open_controller(deviceIndex);
     padMotion.clear();
-    if (pad && SDL_GameControllerHasSensor(pad, SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(pad, SDL_SENSOR_ACCEL))
-        for (const SDL_SensorType sensor : {SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL})
-            SDL_GameControllerSetSensorEnabled(pad, sensor, SDL_TRUE);
 }
 
 void Input::close_pad()
