@@ -37,6 +37,7 @@ namespace fx
         float halfLength = 0.0f;
         float depth = 0.0f;
         int tally = -1;
+        int coats = 1;
     };
 
     enum class PaintFaces

@@ -185,6 +185,13 @@ namespace
             return s;
         }
 
+        fx::Splat coated(int team, float radius, float coats, int tally) const
+        {
+            fx::Splat s = press(team, radius, tally);
+            s.colorStrength.y = coats;
+            return s;
+        }
+
         ~Surface()
         {
             for (const rhi::TextureId t : {position, normal, paint, stamps})
@@ -429,6 +436,50 @@ TEST_CASE("paint: a press leaves thin paint and the other side's paint alone")
     CHECK(kept(0.7f, 0.8f, 0));
     CHECK_FALSE(kept(0.0f, 1.0f, 1));
     CHECK(floor.thickness(8, 8)[1] == doctest::Approx(1.05f * threshold).epsilon(0.01));
+}
+
+TEST_CASE("paint: each coat adds to the thin parts of a mark")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    const float thin = 26.0f / 255.0f;
+    floor.set_stamp(1.0f, thin);
+    const auto painted = [&](float first, float second, float coats)
+    {
+        floor.fill(first, second);
+        const float gained = floor.splat({floor.coated(0, 4.0f, coats, 0)})[0];
+        const auto now = floor.thickness(8, 8);
+        return std::array<float, 3>{now[0], now[1], gained};
+    };
+    CHECK(painted(0.0f, 0.0f, 1.0f)[0] == doctest::Approx(thin).epsilon(0.001));
+    CHECK(painted(0.0f, 0.0f, 1.0f)[2] == 0.0f);
+    CHECK(painted(0.0f, 0.0f, 4.0f)[0] == doctest::Approx(1.0f - std::pow(1.0f - thin, 4.0f)).epsilon(0.001));
+    CHECK(painted(0.0f, 0.0f, 4.0f)[2] == doctest::Approx(64.0f));
+    CHECK(painted(0.0f, 1.0f, 4.0f)[1] == doctest::Approx(std::pow(1.0f - thin, 4.0f)).epsilon(0.001));
+    CHECK(painted(0.0f, 1.0f, 4.0f)[2] == 0.0f);
+}
+
+TEST_CASE("paint: several coats equal the same mark several times, also where the old owner holds on")
+{
+    auto dev = gpu();
+    if (!dev)
+        return;
+    Surface floor(*dev, 0.0f, 1.0f);
+    for (const float strength : {0.05f, 0.08f, 0.1f, 0.3f, 1.0f})
+        for (const float enemy : {0.0f, 0.32f, 0.42f, 0.6f, 1.0f})
+            for (const float own : {0.0f, 0.2f, 0.35f})
+            {
+                floor.set_stamp(1.0f, strength);
+                floor.fill(own, enemy);
+                const auto once = floor.splat({floor.coated(0, 4.0f, 4.0f, 0)});
+                const auto together = floor.thickness(8, 8);
+                floor.fill(own, enemy);
+                const auto apart = floor.splat(std::vector<fx::Splat>(4, floor.coated(0, 4.0f, 1.0f, 0)));
+                CHECK(floor.thickness(8, 8) == together);
+                CHECK(apart == once);
+            }
 }
 
 TEST_CASE("paint: walls and ignored faces give nothing, slopes count from above")

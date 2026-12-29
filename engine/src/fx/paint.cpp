@@ -504,7 +504,7 @@ namespace fx
         if (!acceptPaint || !takes_mark(mark))
             return;
         paintable.pending.push_back(
-            make_splat(mark, 1.0f, paintable.tallied ? float(std::max(mark.tally, -1) + 1) : 0.0f));
+            make_splat(mark, float(std::max(mark.coats, 1)), paintable.tallied ? float(std::max(mark.tally, -1) + 1) : 0.0f));
     }
 
     void PaintMgr::press_paint(PaintableObject& paintable, const PaintMark& mark)
