@@ -13,6 +13,22 @@ function(engine_compile_shaders TARGET_NAME)
         list(APPEND sourceArgs --source-dir "${dir}")
     endforeach()
 
+    # a cross build can't run the shaderc it builds, so it borrows one from a PC build
+    if(NINTENDO_SWITCH)
+        if(NOT ENGINE_HOST_SHADERC)
+            message(FATAL_ERROR "Set ENGINE_HOST_SHADERC to a shaderc built for this computer")
+        endif()
+        set(compiler "${ENGINE_HOST_SHADERC}")
+        set(compilerDepends "${ENGINE_HOST_SHADERC}")
+        set(compilerArgs --uam "${NX_UAM_EXE}")
+        set(extensions glsl dksh)
+    else()
+        set(compiler $<TARGET_FILE:shaderc>)
+        set(compilerDepends shaderc)
+        set(compilerArgs)
+        set(extensions spv glsl msl)
+    endif()
+
     set(outputs)
     foreach(i RANGE ${lastProgram})
         string(JSON name MEMBER "${programs}" ${i})
@@ -35,7 +51,7 @@ function(engine_compile_shaders TARGET_NAME)
                 message(FATAL_ERROR "shader ${file} for program ${name} isn't in any of: ${ARG_SOURCE_DIRS}")
             endif()
             list(APPEND inputs "${found}")
-            foreach(ext spv glsl msl)
+            foreach(ext IN LISTS extensions)
                 list(APPEND byproducts "${ARG_OUTPUT_DIR}/${name}.${stage}.${ext}")
             endforeach()
         endforeach()
@@ -44,13 +60,14 @@ function(engine_compile_shaders TARGET_NAME)
         add_custom_command(
             OUTPUT "${json}"
             BYPRODUCTS ${byproducts}
-            COMMAND $<TARGET_FILE:shaderc>
+            COMMAND "${compiler}"
+                ${compilerArgs}
                 --manifest "${ARG_MANIFEST}"
                 ${sourceArgs}
                 --out-dir "${ARG_OUTPUT_DIR}"
                 --program "${name}"
                 --depfile "${ARG_OUTPUT_DIR}/${name}.d"
-            DEPENDS shaderc "${ARG_MANIFEST}" ${inputs}
+            DEPENDS ${compilerDepends} "${ARG_MANIFEST}" ${inputs}
             DEPFILE "${ARG_OUTPUT_DIR}/${name}.d"
             COMMENT "Compiling shader program ${name}"
             VERBATIM

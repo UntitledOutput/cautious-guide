@@ -1,3 +1,4 @@
+#include "shaderc/dksh.hpp"
 #include "shaderc/shader_compiler.hpp"
 
 #include <cstdio>
@@ -39,14 +40,14 @@ std::string string_format(const std::string& format, Args ... args) {
     int usage()
     {
         std::fprintf(stderr, "usage: shaderc --manifest <programs.json> --source-dir <dir> --out-dir <dir> "
-                             "[--program <name>] [--include-dir <dir>] [--depfile <file>]");
+                             "[--program <name>] [--include-dir <dir>] [--depfile <file>] [--uam <path>]");
         return 2;
     }
 }
 
 int main(int argc, char* argv[])
 {
-    std::string manifest, outDir, only, depfile;
+    std::string manifest, outDir, only, depfile, uam;
     std::vector<std::string> sourceDirs, includeDirs;
     for (int i = 1; i < argc; ++i)
     {
@@ -66,6 +67,8 @@ int main(int argc, char* argv[])
             includeDirs.push_back(v);
         else if (a == "--depfile")
             depfile = v;
+        else if (a == "--uam")
+            uam = v;
         else
             return usage();
     }
@@ -93,7 +96,16 @@ int main(int argc, char* argv[])
             ++failures;
             continue;
         }
-        if (!shaderc::write_program(program, outDir, &error))
+        if (!uam.empty() && !shaderc::compile_dksh(program, uam, log))
+        {
+            std::cerr << string_format("[shaderc] %s", log.c_str());
+            ++failures;
+            continue;
+        }
+
+        const shaderc::Outputs outputs =
+            uam.empty() ? shaderc::Outputs::All : shaderc::Outputs::Glsl | shaderc::Outputs::Dksh;
+        if (!shaderc::write_program(program, outDir, &error, outputs))
         {
             std::cerr << string_format("[shaderc] %s", error.c_str());
             ++failures;

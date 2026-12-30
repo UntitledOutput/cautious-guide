@@ -114,16 +114,19 @@ namespace shaderc
             const std::string spv = has(outputs, Outputs::Spirv) ? stage_file(p.name, s.stage, "spv") : "";
             const std::string glsl = has(outputs, Outputs::Glsl) ? stage_file(p.name, s.stage, "glsl") : "";
             const std::string msl = has(outputs, Outputs::Msl) ? stage_file(p.name, s.stage, "msl") : "";
+            const std::string dksh = has(outputs, Outputs::Dksh) ? stage_file(p.name, s.stage, "dksh") : "";
             std::string bytes(reinterpret_cast<const char*>(s.spirv.data()), s.spirv.size() * sizeof(std::uint32_t));
             if ((!spv.empty() && !write_text(dir / spv, bytes, error)) ||
                 (!glsl.empty() && !write_text(dir / glsl, s.glsl, error)) ||
-                (!msl.empty() && !write_text(dir / msl, s.msl, error)))
+                (!msl.empty() && !write_text(dir / msl, s.msl, error)) ||
+                (!dksh.empty() && !write_text(dir / dksh, s.dksh, error)))
                 return false;
             stages.push_back({{"stage", stage_name(s.stage)},
                               {"source", s.source},
                               {"spv", spv},
                               {"glsl", glsl},
                               {"msl", msl},
+                              {"dksh", dksh},
                               {"mslEntry", s.mslEntry}});
         }
         j["stages"] = stages;
@@ -193,10 +196,11 @@ namespace shaderc
                 std::string spv;
                 const auto read_optional = [&](const char* key, std::string& into)
                 {
-                    const std::string file = s.at(key).get<std::string>();
+                    const std::string file = s.value(key, "");
                     return file.empty() || read_text(dir / file, into, error);
                 };
-                if (!read_optional("glsl", so.glsl) || !read_optional("msl", so.msl) || !read_optional("spv", spv))
+                if (!read_optional("glsl", so.glsl) || !read_optional("msl", so.msl) || !read_optional("spv", spv) ||
+                    !read_optional("dksh", so.dksh))
                     return false;
                 so.spirv.resize(spv.size() / sizeof(std::uint32_t));
                 if (!so.spirv.empty())
