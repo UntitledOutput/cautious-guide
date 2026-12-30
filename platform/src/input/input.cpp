@@ -1,4 +1,5 @@
 #include "input/input.hpp"
+#include "input/switch_pad.hpp"
 
 #include <imgui.h>
 #include <SDL.h>
@@ -26,6 +27,7 @@ Input::Input(PadThread* pads) : pads(pads)
 {
 #ifdef __SWITCH__
     SDL_GameControllerAddMapping(switch_buttons);
+    switchPad = std::make_unique<SwitchPad>();
 #endif
 }
 
@@ -35,6 +37,9 @@ void Input::begin_frame()
 {
     mouseDelta = {};
     padMotion.begin_frame();
+#ifdef __SWITCH__
+    switchPad->update(padMotion);
+#endif
     if (pads)
     {
         const PadState now = pads->state();
@@ -199,10 +204,14 @@ void Input::set_rumble(float low, float high)
     if (pad_id() < 0 || !focused)
         return;
     const auto level = [](float share) { return u16(std::lround(std::clamp(share, 0.0f, 1.0f) * 65535.0f)); };
+#ifdef __SWITCH__
+    switchPad->rumble(level(low), level(high), longest);
+#else
     if (pads)
         pads->rumble(level(low), level(high), longest);
     else
         SDL_GameControllerRumble(pad, level(low), level(high), longest);
+#endif
 }
 
 void Input::open_pad(int deviceIndex)
@@ -215,7 +224,9 @@ void Input::close_pad()
 {
     if (pad)
     {
+#ifndef __SWITCH__
         SDL_GameControllerRumble(pad, 0, 0, 0);
+#endif
         SDL_GameControllerClose(pad);
     }
     pad = nullptr;
