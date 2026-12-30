@@ -126,6 +126,7 @@ namespace graphics
 
         RenderTargetHandle target = invalid_handle;
 
+        bool late = false; // over the finished picture and under the ui
         bool castShadow = true;
         bool cull = true;
         u8 shadowLayers = all_shadow_layers;

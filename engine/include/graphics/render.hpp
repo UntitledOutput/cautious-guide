@@ -596,6 +596,7 @@ namespace graphics
         std::vector<RadialBlur> radialBlurs;
         std::vector<RenderTargetHandle> radialTargets;
         RenderTargetHandle postOverlay = invalid_handle;
+        RenderTargetHandle lateTarget = invalid_handle;
         ShaderHandle postBright = invalid_handle;
         ShaderHandle postBlur = invalid_handle;
         ShaderHandle postComposite = invalid_handle;
@@ -634,6 +635,7 @@ namespace graphics
         bool postActive = false;
         PixelFormat sceneColorFormat = PixelFormat::None;
         void ensure_post_targets(int w, int h);
+        void ensure_late_target();
         RenderTargetHandle create_blur_target(int w, int h);
         void destroy_blur_pair(BlurPair& pair);
         void ensure_dof_halves();

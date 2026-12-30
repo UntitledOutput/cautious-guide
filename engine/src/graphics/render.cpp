@@ -448,6 +448,8 @@ void RenderMgr::flush()
               {
                   if (a.target != b.target)
                       return a.target < b.target;
+                  if (a.late != b.late && a.target == invalid_handle)
+                      return b.late;
                   const auto pass = [this](const DrawCall& d)
                   {
                       const RenderState& s = materials[d.material].state;
@@ -506,7 +508,10 @@ void RenderMgr::flush()
 
     postActive = post_.enabled && postComposite != invalid_handle && vw > 0 && vh > 0;
     if (postActive)
+    {
         ensure_post_targets(vw, vh);
+        ensure_late_target();
+    }
 
     const RenderTargetHandle mainTarget = postActive ? hdrTarget : backbuffer;
     prepare_pipelines(drawCalls, mainTarget);
@@ -526,7 +531,27 @@ void RenderMgr::flush()
             readsDepth |= materials[dc.material].state.sceneDepth;
         }
     bool mainBound = false;
+    bool postDone = false;
     rhi::BufferId curInstances;
+
+    const auto finish_picture = [&](const char* next)
+    {
+        end_pass();
+        drawGpuScope.reset();
+        drawScope.reset();
+        if (postActive)
+        {
+            prof::Scope postScope("post");
+            prof::GpuScope postGpu("post");
+            run_post(fd);
+        }
+        postDone = true;
+        if (next)
+        {
+            drawScope.emplace(next);
+            drawGpuScope.emplace(next);
+        }
+    };
 
     for (u32 i = 0; i < count; ++i)
     {
@@ -556,6 +581,14 @@ void RenderMgr::flush()
             fresh = true;
         }
 
+        const bool late = dc.late && dc.target == invalid_handle;
+        if (late && !postDone)
+        {
+            finish_picture("late_draws");
+            begin_pass(postActive ? lateTarget : backbuffer, rhi::LoadOp::Load);
+            fresh = true;
+        }
+
         const RenderState& wanted = materials[dc.material].state;
         if (dc.target == invalid_handle && !sceneCopied && (wanted.sceneColor || wanted.sceneDepth))
         {
@@ -563,7 +596,7 @@ void RenderMgr::flush()
                 copy_scene_color(mainTarget);
             if (readsDepth)
                 copy_scene_depth(mainTarget);
-            begin_pass(mainTarget, rhi::LoadOp::Load);
+            begin_pass(late && postActive ? lateTarget : mainTarget, rhi::LoadOp::Load);
             sceneCopied = true;
             fresh = true;
         }
@@ -628,12 +661,8 @@ void RenderMgr::flush()
     drawGpuScope.reset();
     drawScope.reset();
 
-    if (mainBound && postActive)
-    {
-        prof::Scope postScope("post");
-        prof::GpuScope postGpu("post");
-        run_post(fd);
-    }
+    if (mainBound && !postDone)
+        finish_picture(nullptr);
     else if (offscreenDepth == 0 && !mainBound)
     {
         begin_pass(backbuffer, rhi::LoadOp::Clear);

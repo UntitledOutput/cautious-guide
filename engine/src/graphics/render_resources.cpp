@@ -191,7 +191,8 @@ void RenderMgr::prepare_pipelines(std::span<const DrawCall> draws, RenderTargetH
     for (const DrawCall& dc : draws)
     {
         const VertexFormat fmt = meshes[dc.mesh].fmt;
-        const RenderTargetHandle to = dc.target == invalid_handle ? mainTarget : dc.target;
+        const RenderTargetHandle shared = dc.late && postActive ? lateTarget : mainTarget;
+        const RenderTargetHandle to = dc.target == invalid_handle ? shared : dc.target;
         if (to == target && dc.material == material && fmt == format)
             continue;
         if (to != target)

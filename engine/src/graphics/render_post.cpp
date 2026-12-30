@@ -325,6 +325,23 @@ void RenderMgr::ensure_post_targets(int w, int h)
     prepare_radial_pipelines();
 }
 
+void RenderMgr::ensure_late_target()
+{
+    if (lateTarget == invalid_handle)
+    {
+        targets.emplace_back();
+        lateTarget = RenderTargetHandle(targets.size() - 1);
+    }
+
+    // finished colour with the scene's depth
+    GpuRenderTarget& late = targets[lateTarget];
+    late.alive = true;
+    late.width = backbufferW;
+    late.height = backbufferH;
+    late.colors = {targets[backbuffer].colors[0]};
+    late.depth = targets[hdrTarget].depth;
+}
+
 RenderTargetHandle RenderMgr::create_blur_target(int w, int h)
 {
     const RenderTargetHandle made = create_render_target(
