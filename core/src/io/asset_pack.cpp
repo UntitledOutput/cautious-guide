@@ -1,5 +1,7 @@
 #include "io/asset_pack.hpp"
 
+#include "io/filesystem.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -136,7 +138,7 @@ void pack::write_file(const std::string& path, std::span<const byte> bytes)
             throw std::runtime_error("couldn't write " + path);
         }
     }
-    std::filesystem::rename(temp, target);
+    filesys::replace_file(temp, target);
 }
 
 bool pack::is_record(std::span<const byte> bytes)

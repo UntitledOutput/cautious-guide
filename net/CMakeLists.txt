@@ -27,6 +27,13 @@ if (WIN32)
     target_link_libraries(engine_net PUBLIC ws2_32 winmm)
 endif()
 
+if (NINTENDO_SWITCH)
+    # see enet_switch.cpp
+    foreach(function enet_socket_send enet_socket_receive)
+        target_link_options(engine_net INTERFACE "LINKER:--wrap=${function}" "LINKER:-u,__wrap_${function}")
+    endforeach()
+endif()
+
 target_compile_features(engine_net PUBLIC cxx_std_20)
 
 target_precompile_headers(engine_net PRIVATE ${ENGINE_PCH_HEADERS})

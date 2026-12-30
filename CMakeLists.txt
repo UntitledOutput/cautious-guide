@@ -55,7 +55,11 @@ endif()
 
 set(ENGINE_SHADER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders" CACHE INTERNAL "")
 
-add_subdirectory(third_party/glad)
+if(NINTENDO_SWITCH)
+    include(cmake/switch/switch.cmake)
+else()
+    add_subdirectory(third_party/glad)
+endif()
 add_subdirectory(third_party/imgui_sdl2)
 add_subdirectory(third_party/miniaudio)
 

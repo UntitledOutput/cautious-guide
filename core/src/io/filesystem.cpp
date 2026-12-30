@@ -15,6 +15,22 @@
 
 using namespace filesys;
 
+void filesys::replace_file(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec)
+{
+#ifdef __SWITCH__
+    std::filesystem::remove(to, ec);
+#endif
+    std::filesystem::rename(from, to, ec);
+}
+
+void filesys::replace_file(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+    std::error_code ec;
+    replace_file(from, to, ec);
+    if (ec)
+        throw std::filesystem::filesystem_error("couldn't replace a file", from, to, ec);
+}
+
 FilesystemOperator::FilesystemOperator(FilesystemConfiguration&& cfg)
     : _cfg(std::move(cfg))
     , file_operators(std::move(_cfg.fileOperators))

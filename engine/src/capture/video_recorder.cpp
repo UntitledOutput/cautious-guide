@@ -11,6 +11,10 @@
 #ifdef _WIN32
 #define popen _popen
 #define pclose _pclose
+#elif defined(__SWITCH__)
+// nothing to start ffmpeg with on a console
+#define popen(command, mode) nullptr
+#define pclose(pipe)
 #endif
 
 namespace graphics

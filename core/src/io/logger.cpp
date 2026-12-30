@@ -8,6 +8,10 @@
 #include <system_error>
 #include <vector>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 static std::ofstream log_file;
 static std::string log_path;
 static constexpr size_t kept_logs = 20;
@@ -60,6 +64,11 @@ Logger::~Logger() {
     buffer_ << '\n';
     std::lock_guard<std::mutex> lock(getMutex());
     std::ostream& out = (level_ == LogLevel::Error) ? std::cerr : std::cout;
+#ifdef __SWITCH__
+    // shows up in an emulator or an attached debugger
+    const std::string text = buffer_.str();
+    svcOutputDebugString(text.c_str(), text.size());
+#endif
     out << buffer_.str();
     out.flush();
 
@@ -72,6 +81,15 @@ Logger::~Logger() {
     }
     log_file << line_time() << buffer_.str();
     log_file.flush();
+
+#ifdef __SWITCH__
+    // the SD card only keeps what was written once the file is closed
+    if (level_ >= LogLevel::Warn)
+    {
+        log_file.close();
+        log_file.open(log_path, std::ios::app);
+    }
+#endif
 }
 
 void Logger::setMinLevel(LogLevel level) { minLevel_ = level; }

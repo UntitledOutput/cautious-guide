@@ -8,6 +8,11 @@
 #include <SDL.h>
 #include <SDL_metal.h>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
+#include <algorithm>
 #include <stdexcept>
 
 Window::Window(const WindowDescription& desc) : _api(desc.api)
@@ -16,6 +21,18 @@ Window::Window(const WindowDescription& desc) : _api(desc.api)
         SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
+
+    // SDL would put its own OpenGL on the screen here so the renderer takes it directly
+    if (_api == WindowApi::Deko3d)
+    {
+        update_drawable_size();
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.BackendPlatformName = "switch";
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_IsTouchScreen;
+        return;
+    }
 
     u32 flags = SDL_WINDOW_ALLOW_HIGHDPI;
     if (desc.resizable)
@@ -81,6 +98,8 @@ Window::Window(const WindowDescription& desc) : _api(desc.api)
             ImGui_ImplSDLRenderer2_Init(_renderer);
             begin_ui_frame();
             break;
+        case WindowApi::Deko3d:
+            break;
     }
     ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual);
 }
@@ -100,7 +119,24 @@ void Window::update_drawable_size()
         case WindowApi::SdlRenderer:
             SDL_GetRendererOutputSize(_renderer, &fb_width, &fb_height);
             break;
+        case WindowApi::Deko3d:
+#ifdef __SWITCH__
+        {
+            const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+            fb_width = docked ? 1920 : 1280;
+            fb_height = docked ? 1080 : 720;
+        }
+#endif
+            break;
     }
+}
+
+void Window::logical_size(int& width, int& height) const
+{
+    width = fb_width;
+    height = fb_height;
+    if (_window)
+        SDL_GetWindowSize(_window, &width, &height);
 }
 
 void Window::poll_events(input::Input& in)
@@ -109,7 +145,10 @@ void Window::poll_events(input::Input& in)
     SDL_Event e;
     while (SDL_PollEvent(&e))
     {
-        ImGui_ImplSDL2_ProcessEvent(&e);
+        if (_api == WindowApi::Deko3d)
+            console_touch(e);
+        else
+            ImGui_ImplSDL2_ProcessEvent(&e);
         in.handle_event(e);
 
         switch (e.type)
@@ -128,13 +167,48 @@ void Window::poll_events(input::Input& in)
                 break;
         }
     }
+
+    // the screen changes size when the console goes in or out of the dock
+    if (_api == WindowApi::Deko3d)
+    {
+        const int oldWidth = fb_width;
+        update_drawable_size();
+        _resized = fb_width != oldWidth;
+    }
+}
+
+void Window::console_touch(const SDL_Event& e)
+{
+    if (e.type != SDL_FINGERDOWN && e.type != SDL_FINGERUP && e.type != SDL_FINGERMOTION)
+        return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    io.AddMousePosEvent(e.tfinger.x * io.DisplaySize.x, e.tfinger.y * io.DisplaySize.y);
+    if (e.type != SDL_FINGERMOTION)
+        io.AddMouseButtonEvent(0, e.type == SDL_FINGERDOWN);
+}
+
+void Window::begin_console_frame()
+{
+    const u64 now = SDL_GetPerformanceCounter();
+    const float elapsed = lastFrame ? float(double(now - lastFrame) / double(SDL_GetPerformanceFrequency())) : 0.0f;
+    lastFrame = now;
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(float(fb_width), float(fb_height));
+    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    io.DeltaTime = std::max(elapsed, 0.0001f); // ImGui refuses zero
 }
 
 void Window::begin_ui_frame()
 {
     if (_api == WindowApi::SdlRenderer)
         ImGui_ImplSDLRenderer2_NewFrame();
-    ImGui_ImplSDL2_NewFrame();
+    if (_api == WindowApi::Deko3d)
+        begin_console_frame();
+    else
+        ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
 }
 
@@ -164,7 +238,8 @@ void Window::destroy()
     {
         if (_renderer)
             ImGui_ImplSDLRenderer2_Shutdown();
-        ImGui_ImplSDL2_Shutdown();
+        if (_api != WindowApi::Deko3d)
+            ImGui_ImplSDL2_Shutdown();
         ImGui::DestroyContext();
     }
 
