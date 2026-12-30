@@ -12,6 +12,21 @@ using namespace input;
 namespace
 {
     constexpr float stick_deadzone = 0.15f;
+
+#ifdef __SWITCH__
+    // SDL goes by where the buttons are but A should be the one that says A
+    constexpr const char* switch_buttons =
+        "000038f853776974636820436f6e7400,Switch Controller,a:b0,b:b1,x:b2,y:b3,back:b11,start:b10,"
+        "dpleft:b12,dpup:b13,dpright:b14,dpdown:b15,leftshoulder:b6,rightshoulder:b7,leftstick:b4,rightstick:b5,"
+        "lefttrigger:b8,righttrigger:b9,leftx:a0,lefty:a1,rightx:a2,righty:a3,";
+#endif
+}
+
+Input::Input(PadThread* pads) : pads(pads)
+{
+#ifdef __SWITCH__
+    SDL_GameControllerAddMapping(switch_buttons);
+#endif
 }
 
 Input::~Input() { close_pad(); }

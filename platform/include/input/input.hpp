@@ -13,7 +13,7 @@ namespace input
     class Input
     {
     public:
-        explicit Input(PadThread* pads = nullptr) : pads(pads) {}
+        explicit Input(PadThread* pads = nullptr);
         ~Input();
         Input(const Input&) = delete;
         Input& operator=(const Input&) = delete;
