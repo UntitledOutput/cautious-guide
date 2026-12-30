@@ -358,6 +358,8 @@ namespace fx
             renderer.create_texture({size, size, blank, graphics::PixelFormat::R32Uint, false, false, true, true});
         p.displayTexture =
             renderer.create_texture({size, size, blank, graphics::PixelFormat::RG8, false, false, true, true});
+        p.nearestTexture =
+            renderer.create_texture({size, size, blank, graphics::PixelFormat::R32Uint, false, false, true, true});
 
         for (const auto& part : model.parts)
         {
@@ -399,12 +401,15 @@ namespace fx
         renderer.destroy_render_target(p.bakeTarget);
         renderer.destroy_texture(p.paintTexture);
         renderer.destroy_texture(p.displayTexture);
+        renderer.destroy_texture(p.nearestTexture);
         for (graphics::MeshHandle patch : p.patches)
             renderer.destroy_mesh(patch);
         p.patches.clear();
         p.bakeTarget = graphics::invalid_handle;
         p.paintTexture = graphics::invalid_handle;
         p.displayTexture = graphics::invalid_handle;
+        p.nearestTexture = graphics::invalid_handle;
+        p.nearestReady = false;
         p.pending.clear();
         p.pendingLocal.clear();
         p.presses.clear();
@@ -786,6 +791,20 @@ namespace fx
                     ++p.revision;
                 }
                 p.clearing = false;
+
+                if (!p.nearestReady)
+                {
+                    const u32 size = u32(p.size > 0 ? p.size : globalPaintTextureSize);
+                    auto nearest = renderer.make_dispatch(shaders.nearest);
+                    nearest.groups = renderer.groups_for(shaders.nearest, size, size);
+                    renderer.set_dispatch_image(nearest, "positionTex", renderer.render_target_texture(p.bakeTarget, 0),
+                                                graphics::Access::Read);
+                    renderer.set_dispatch_image(nearest, "nearestTex", p.nearestTexture, graphics::Access::Write);
+                    renderer.set_dispatch_param(nearest, "extendRadius", extendRadius);
+                    renderer.submit_dispatch(std::move(nearest));
+                    p.nearestReady = true;
+                }
+
                 if (p.pending.empty() && p.pendingLocal.empty() && p.presses.empty())
                     return;
 
@@ -931,9 +950,8 @@ namespace fx
             auto extend = renderer.make_dispatch(shaders.extend);
             target_tiles(extend, shaders.extend);
             renderer.set_dispatch_image(extend, "paintTex", p.paintTexture, graphics::Access::Read);
-            renderer.set_dispatch_image(extend, "positionTex", position, graphics::Access::Read);
+            renderer.set_dispatch_image(extend, "nearestTex", p.nearestTexture, graphics::Access::Read);
             renderer.set_dispatch_image(extend, "displayTex", p.displayTexture, graphics::Access::Write);
-            renderer.set_dispatch_param(extend, "extendRadius", extendRadius);
             renderer.submit_dispatch(std::move(extend));
         }
         prof::Profiler::get().count("paint_tiles", tiles);
