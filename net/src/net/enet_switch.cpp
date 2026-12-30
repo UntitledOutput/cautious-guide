@@ -68,4 +68,14 @@ extern "C" int __wrap_enet_socket_receive(ENetSocket socket, ENetAddress* addres
     return int(received);
 }
 
+extern "C" int __real_enet_socket_set_option(ENetSocket socket, ENetSocketOption option, int value);
+
+// every socket shares a few MB and ENet asks for 512 KB each so the console picks the sizes
+extern "C" int __wrap_enet_socket_set_option(ENetSocket socket, ENetSocketOption option, int value)
+{
+    if (option == ENET_SOCKOPT_RCVBUF || option == ENET_SOCKOPT_SNDBUF)
+        return 0;
+    return __real_enet_socket_set_option(socket, option, value);
+}
+
 #endif

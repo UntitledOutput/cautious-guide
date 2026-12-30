@@ -29,7 +29,7 @@ endif()
 
 if (NINTENDO_SWITCH)
     # see enet_switch.cpp
-    foreach(function enet_socket_send enet_socket_receive)
+    foreach(function enet_socket_send enet_socket_receive enet_socket_set_option)
         target_link_options(engine_net INTERFACE "LINKER:--wrap=${function}" "LINKER:-u,__wrap_${function}")
     endforeach()
 endif()
