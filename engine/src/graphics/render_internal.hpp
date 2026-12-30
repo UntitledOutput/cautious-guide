@@ -2,11 +2,14 @@
 
 #include "graphics/render.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <future>
 #include <shaderc/shader_program.hpp>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 struct graphics::RenderMgr::ShaderBuild
 {
@@ -17,6 +20,27 @@ struct graphics::RenderMgr::ShaderBuild
     bool found = false;
     bool begun = false;
     std::string key;
+};
+
+struct graphics::RenderMgr::DataCheck
+{
+    struct MeshCopy
+    {
+        std::vector<Vertex> vertices;
+        std::vector<u32> indices;
+        u32 joints = 0; // how many the mesh needs
+        bool bad = false;
+        bool warned = false;
+    };
+
+    std::unordered_map<MeshHandle, MeshCopy> meshes;
+    MeshHandle nextMesh = 0;
+    u32 frame = 0;
+    int messages = 0; // about poses and uploads
+    std::chrono::steady_clock::time_point lastSummary = std::chrono::steady_clock::now();
+
+    // since the last summary
+    u32 meshesRead = 0, uploadsRead = 0, problems = 0;
 };
 
 namespace graphics::detail

@@ -147,6 +147,8 @@ private:
 RenderMgr::RenderMgr(const RenderConfiguration& config, Window& win) : window(win), cfg(config)
 {
     drawCalls.reserve(1024);
+    if (cfg.checkData)
+        dataCheck = std::make_unique<DataCheck>();
 
     rhi::DeviceDesc dd;
     dd.backend = cfg.backend;
@@ -659,6 +661,8 @@ void RenderMgr::flush()
         jointStaging.clear();
         return;
     }
+    if (dataCheck)
+        check_data(fd);
     if (!pendingScreenshot.empty())
     {
         screenshot(pendingScreenshot);

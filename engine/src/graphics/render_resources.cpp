@@ -505,9 +505,13 @@ MeshHandle RenderMgr::create_mesh(const MeshDescriptor& descriptor)
         const MeshHandle h = freeMeshes.back();
         freeMeshes.pop_back();
         meshes[h] = mesh;
+        if (dataCheck)
+            remember_mesh(h, descriptor);
         return h;
     }
     meshes.push_back(mesh);
+    if (dataCheck)
+        remember_mesh(MeshHandle(meshes.size() - 1), descriptor);
     return MeshHandle(meshes.size() - 1);
 }
 
@@ -841,6 +845,8 @@ void RenderMgr::destroy_mesh(MeshHandle h)
     m.alive = false;
     m.idx = 0;
     m.vtxCount = 0;
+    if (dataCheck)
+        forget_mesh(h);
     freeMeshes.push_back(h);
 }
 

@@ -46,6 +46,7 @@ namespace graphics
         bool vsync = true;
         std::filesystem::path shaderCache;
         bool parallelShaders = true;
+        bool checkData = false; // reads geometry and bones back from the GPU and logs what differs
     };
 
     struct RadialBlur
@@ -666,6 +667,14 @@ namespace graphics
         void upload_materials();
         void cull_draw_calls();
 
+        struct DataCheck;
+        void remember_mesh(MeshHandle mesh, const MeshDescriptor& descriptor);
+        void forget_mesh(MeshHandle mesh);
+        void check_data(const FrameData& fd);
+        void check_poses();
+        void check_uploads(const FrameData& fd);
+        void check_meshes();
+
         bool cullEnabled = true;
         bool cullFrozen = false;
         bool cullOffscreen = false;
@@ -675,6 +684,7 @@ namespace graphics
         Frustum frozenFrustum{};
 
         RenderConfiguration cfg;
+        std::unique_ptr<DataCheck> dataCheck;
 
         rhi::BufferId materialBuffer;
         u32 materialStride = 256;
