@@ -133,9 +133,10 @@ namespace graphics
 
         // draws with a smaller copy of the shader while all of these params have these values
         // the first one that fits is used and both need the same param block
-        void add_smaller_shader(ShaderHandle full, ShaderHandle smaller, std::vector<std::pair<std::string, int>> when)
+        void add_smaller_shader(ShaderHandle full, ShaderHandle smaller, std::vector<std::pair<std::string, int>> when,
+                                bool onlyShadows = false)
         {
-            smallerShaders.push_back({full, smaller, std::move(when)});
+            smallerShaders.push_back({full, smaller, std::move(when), onlyShadows});
         }
 
         int material_int(MaterialHandle h, std::string_view name) const;
@@ -604,6 +605,7 @@ namespace graphics
         {
             ShaderHandle full, smaller;
             std::vector<std::pair<std::string, int>> when;
+            bool onlyShadows = false;
             std::vector<std::pair<u32, int>> checks; // offsets into the param block
             std::vector<u32> textures;               // where each of its textures is in the full shader
             bool usable = false;

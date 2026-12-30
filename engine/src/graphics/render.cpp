@@ -314,7 +314,7 @@ const RenderMgr::SmallerShader* RenderMgr::smaller_shader(const Material& m) con
 {
     for (const SmallerShader& s : smallerShaders)
     {
-        if (!s.usable || s.full != m.shader)
+        if (!s.usable || s.full != m.shader || (s.onlyShadows && !shadowPassActive))
             continue;
         const bool fits = std::ranges::all_of(s.checks,
                                               [&](const std::pair<u32, int>& check)
