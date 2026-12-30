@@ -33,6 +33,14 @@ namespace net {
         u32 receivedBytesPerSecond = 0;
     };
 
+    // everything since the start and without the 28 bytes of ip and udp headers per packet
+    struct Traffic {
+        u64 sentBytes = 0;
+        u64 sentPackets = 0;
+        u64 receivedBytes = 0;
+        u64 receivedPackets = 0;
+    };
+
     class NetworkTransport {
     public:
         NetworkTransport();
@@ -53,6 +61,7 @@ namespace net {
 
         NetworkTransportState state() {return _state;}
         PeerStats stats();
+        Traffic traffic();
 
     private:
         void service(std::vector<Event>& out, u32 timeoutMs);
@@ -67,6 +76,8 @@ namespace net {
         std::unordered_map<PeerId, _ENetPeer*> peers;
         PeerId nextPeerId = 1;
         PeerStats measured;
+        Traffic counted;
+        Traffic countedBefore; // at the last stats
         std::chrono::steady_clock::time_point measuredAt{};
 
         std::recursive_mutex mutex;

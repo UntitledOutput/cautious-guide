@@ -131,3 +131,34 @@ TEST_CASE("a client and server stalled on the same thread stay connected")
     CHECK(count(atServer, net::EventType::Disconnected) == 0);
     CHECK(count(atClient, net::EventType::Received) > before);
 }
+
+TEST_CASE("the traffic counter keeps growing and isn't disturbed by the stats")
+{
+    net::NetworkTransport server;
+    server.start(shared_port, 2, "127.0.0.1");
+    net::NetworkTransport client;
+    client.connect("127.0.0.1:47941");
+    std::vector<net::Event> atServer, atClient;
+    const std::array<u8, 100> data{};
+    int sent = 0;
+    for (const auto end = Clock::now() + std::chrono::seconds(3); sent < 20 && Clock::now() < end;)
+    {
+        server.poll(atServer, 1);
+        client.poll(atClient, 1);
+        if (!atClient.empty())
+        {
+            client.send(atClient.front().peer, 0, data, true);
+            client.flush();
+            client.stats();
+            ++sent;
+        }
+    }
+    REQUIRE(sent == 20);
+    server.poll(atServer, 20);
+
+    const net::Traffic up = client.traffic();
+    CHECK(up.sentBytes > 2000);
+    CHECK(up.sentPackets >= 20);
+    CHECK(server.traffic().receivedBytes > 2000);
+    CHECK(client.traffic().sentBytes >= up.sentBytes);
+}

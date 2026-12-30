@@ -5,6 +5,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <enet/enet.h>
 
 #include "core/strings.hpp"
@@ -211,6 +212,20 @@ void net::NetworkTransport::broadcast(u8 channel, std::span<const u8> data, Peer
     }
 }
 
+net::Traffic net::NetworkTransport::traffic()
+{
+    const std::lock_guard lock(mutex);
+    if (!client)
+        return counted;
+
+    // these are only 32 bits so empty them before they run over
+    counted.sentBytes += std::exchange(client->totalSentData, 0);
+    counted.sentPackets += std::exchange(client->totalSentPackets, 0);
+    counted.receivedBytes += std::exchange(client->totalReceivedData, 0);
+    counted.receivedPackets += std::exchange(client->totalReceivedPackets, 0);
+    return counted;
+}
+
 net::PeerStats net::NetworkTransport::stats()
 {
     const std::lock_guard lock(mutex);
@@ -222,9 +237,10 @@ net::PeerStats net::NetworkTransport::stats()
         return measured;
     const bool first = measuredAt == std::chrono::steady_clock::time_point{};
     measuredAt = now;
-    measured.sentBytesPerSecond = first ? 0 : u32(float(client->totalSentData) / seconds);
-    measured.receivedBytesPerSecond = first ? 0 : u32(float(client->totalReceivedData) / seconds);
-    client->totalSentData = client->totalReceivedData = 0;
+    const Traffic total = traffic();
+    const Traffic before = std::exchange(countedBefore, total);
+    measured.sentBytesPerSecond = first ? 0 : u32(float(total.sentBytes - before.sentBytes) / seconds);
+    measured.receivedBytesPerSecond = first ? 0 : u32(float(total.receivedBytes - before.receivedBytes) / seconds);
     if (!peers.empty())
     {
         const ENetPeer& remote = *peers.begin()->second;
