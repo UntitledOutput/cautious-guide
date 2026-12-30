@@ -26,6 +26,7 @@ layout(std140) uniform Params
     float threshold;
     uint tileCount;
     uint tileOffset;
+    uint reachOffset;
     uint tallyCount;
     float minY;
     float maxY;
@@ -46,7 +47,9 @@ layout(std430) buffer Gains
     uint gains[];
 };
 
-const int tile_texels = 64;
+#include "include/whole_division.glsl"
+
+const int tile_texels = 32;
 const float most_coats = 16.0;
 
 ivec2 dispatch_texel(ivec2 size)
@@ -56,7 +59,7 @@ ivec2 dispatch_texel(ivec2 size)
     uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
     uint tile = tiles[tileOffset + gl_WorkGroupID.x / groups];
     int across = (size.x + tile_texels - 1) / tile_texels;
-    ivec2 origin = ivec2(int(tile) % across, int(tile) / across) * tile_texels;
+    ivec2 origin = ivec2(whole_remainder(int(tile), across), whole_divide(int(tile), across)) * tile_texels;
     return origin + ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
 }
 
@@ -101,7 +104,7 @@ bool takes_mark(vec3 normal, float kind, vec3 markNormal)
 
 vec4 sample_stamp(int layer, vec2 st)
 {
-    ivec2 cell = ivec2(layer % stampColumns, layer / stampColumns) * stampCellSize;
+    ivec2 cell = ivec2(whole_remainder(layer, stampColumns), whole_divide(layer, stampColumns)) * stampCellSize;
     vec2 p = st * float(stampCellSize) - 0.5;
     ivec2 i0 = ivec2(floor(p));
     vec2 f = fract(p);
@@ -134,9 +137,19 @@ void main()
     bool measured = false;
     uint area = 0u;
 
-    for (uint i = splatOffset; i < splatOffset + splatCount; ++i)
+    // without tiles every splat could reach
+    uint first = splatOffset;
+    uint last = splatOffset + splatCount;
+    if (tileCount != 0u)
     {
-        Splat s = splats[i];
+        uint slot = reachOffset + gl_WorkGroupID.x / (uint(tile_texels) / gl_WorkGroupSize.x);
+        first = tiles[slot];
+        last = tiles[slot + 1u];
+    }
+
+    for (uint i = first; i < last; ++i)
+    {
+        Splat s = splats[tileCount != 0u ? tiles[i] : i];
         vec3 axis = normalize(s.normalFalloff.xyz);
         if (!takes_mark(normal, facing.w, axis))
             continue;

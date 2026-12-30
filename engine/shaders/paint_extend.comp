@@ -13,7 +13,9 @@ layout(std430) readonly buffer Tiles
     uint tiles[];
 };
 
-const int tile_texels = 64;
+#include "include/whole_division.glsl"
+
+const int tile_texels = 32;
 
 ivec2 dispatch_texel(ivec2 size)
 {
@@ -22,7 +24,7 @@ ivec2 dispatch_texel(ivec2 size)
     uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
     uint tile = tiles[tileOffset + gl_WorkGroupID.x / groups];
     int across = (size.x + tile_texels - 1) / tile_texels;
-    ivec2 origin = ivec2(int(tile) % across, int(tile) / across) * tile_texels;
+    ivec2 origin = ivec2(whole_remainder(int(tile), across), whole_divide(int(tile), across)) * tile_texels;
     return origin + ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
 }
 

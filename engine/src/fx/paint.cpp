@@ -1,6 +1,7 @@
 #include "fx/paint.hpp"
 
 #include "core/profiler.hpp"
+#include "graphics/model_data.hpp"
 #include "scene/transform.hpp"
 
 #include <algorithm>
@@ -35,36 +36,55 @@ namespace fx
         constexpr float gain_area_scale = 1024.0f;
         constexpr float circle_area_scale = 1048576.0f;
         constexpr float circle_filled = 0.85f;
-        constexpr int tile_texels = 64;
+        constexpr int tile_texels = 32;
         constexpr float tile_margin = 4.0f;
         constexpr float block_margin = 1.0f;
         constexpr u32 most_blocks = 65535;
         constexpr size_t tree_branches = 8;
 
-        std::shared_ptr<const std::vector<PaintTile>> build_tiles(const graphics::CollisionGeometry& geo, int size)
+        void cover_tiles(std::vector<PaintTile>& tiles, int size, std::span<const math::vec3> positions,
+                         std::span<const math::vec2> uvs, std::span<const u32> indices)
         {
             const int across = (size + tile_texels - 1) / tile_texels;
-            auto tiles = std::make_shared<std::vector<PaintTile>>(size_t(across) * size_t(across));
-            for (size_t t = 0; t + 2 < geo.indices.size(); t += 3)
+            for (size_t t = 0; t + 2 < indices.size(); t += 3)
             {
-                const u32 ia = geo.indices[t], ib = geo.indices[t + 1], ic = geo.indices[t + 2];
-                const math::vec2 a = geo.uv1[ia], b = geo.uv1[ib], c = geo.uv1[ic];
+                const u32 ia = indices[t], ib = indices[t + 1], ic = indices[t + 2];
+                const math::vec2 a = uvs[ia], b = uvs[ib], c = uvs[ic];
                 const auto first = [&](float v)
                 { return std::clamp(int(std::floor((v * float(size) - tile_margin) / tile_texels)), 0, across - 1); };
                 const auto last = [&](float v)
                 { return std::clamp(int(std::floor((v * float(size) + tile_margin) / tile_texels)), 0, across - 1); };
                 if (std::max({a.x, b.x, c.x}) < 0.0f || std::max({a.y, b.y, c.y}) < 0.0f)
                     continue;
-                const math::vec3 pa = geo.positions[ia], pb = geo.positions[ib], pc = geo.positions[ic];
+                const math::vec3 pa = positions[ia], pb = positions[ib], pc = positions[ic];
                 const math::vec3 lo = vec_min(pa, vec_min(pb, pc)), hi = vec_max(pa, vec_max(pb, pc));
                 for (int y = first(std::min({a.y, b.y, c.y})); y <= last(std::max({a.y, b.y, c.y})); ++y)
                     for (int x = first(std::min({a.x, b.x, c.x})); x <= last(std::max({a.x, b.x, c.x})); ++x)
                     {
-                        PaintTile& tile = (*tiles)[size_t(y) * size_t(across) + size_t(x)];
+                        PaintTile& tile = tiles[size_t(y) * size_t(across) + size_t(x)];
                         const bool empty = tile.min.x > tile.max.x;
                         tile.min = empty ? lo : vec_min(tile.min, lo);
                         tile.max = empty ? hi : vec_max(tile.max, hi);
                     }
+            }
+        }
+
+        std::shared_ptr<const std::vector<PaintTile>> build_tiles(const graphics::CollisionGeometry& geo, int size,
+                                                                  std::span<const PaintPatch> patches)
+        {
+            const size_t across = size_t((size + tile_texels - 1) / tile_texels);
+            auto tiles = std::make_shared<std::vector<PaintTile>>(across * across);
+            cover_tiles(*tiles, size, geo.positions, geo.uv1, geo.indices);
+
+            // the rims stick out past the model
+            for (const PaintPatch& patch : patches)
+            {
+                if (!patch.mesh)
+                    continue;
+
+                const auto& uvs = graphics::paint_uvs(*patch.mesh);
+                if (uvs.size() == patch.mesh->positions.size())
+                    cover_tiles(*tiles, size, patch.mesh->positions, uvs, patch.mesh->indices);
             }
             return tiles;
         }
@@ -328,7 +348,7 @@ namespace fx
         const bool skinned = std::any_of(model.parts.begin(), model.parts.end(), [](const auto& part) { return part.skin >= 0; });
         if (p.geometry && !skinned && p.geometry->uv1.size() == p.geometry->positions.size())
         {
-            p.tiles = build_tiles(*p.geometry, size);
+            p.tiles = build_tiles(*p.geometry, size, patches);
             if (shaders.area != graphics::invalid_handle)
                 p.blocks = std::make_shared<const PaintBlockTree>(paint_blocks(*p.geometry, size));
         }
@@ -744,6 +764,7 @@ namespace fx
             const PaintableObject* paintable;
             u32 offset, count;
             u32 tileOffset = 0, tileCount = 0;
+            u32 reachOffset = 0;
             math::mat4 model = math::mat4::identity();
         };
 
@@ -805,16 +826,35 @@ namespace fx
                 {
                     batch.tileOffset = u32(tileStaging.size());
                     const std::span<const Splat> splats{splatStaging.data() + offset, batch.count};
+
+                    // each tile only goes through the splats that reach it
+                    std::vector<u32> reaching;
+                    std::vector<u32> firsts;
                     for (u32 t = 0; t < u32(p.tiles->size()); ++t)
                     {
                         const PaintTile& tile = (*p.tiles)[t];
-                        if (tile.min.x <= tile.max.x &&
-                            std::any_of(splats.begin(), splats.end(), [&](const Splat& s) { return touches(tile, s); }))
-                            tileStaging.push_back(t);
+                        if (tile.min.x > tile.max.x)
+                            continue;
+
+                        const size_t first = reaching.size();
+                        for (u32 i = 0; i < batch.count; ++i)
+                            if (touches(tile, splats[i]))
+                                reaching.push_back(offset + i);
+                        if (reaching.size() == first)
+                            continue;
+                        tileStaging.push_back(t);
+                        firsts.push_back(u32(first));
                     }
-                    batch.tileCount = u32(tileStaging.size()) - batch.tileOffset;
+                    batch.tileCount = u32(firsts.size());
                     if (batch.tileCount == 0)
                         return;
+
+                    firsts.push_back(u32(reaching.size()));
+                    batch.reachOffset = u32(tileStaging.size());
+                    const u32 listStart = batch.reachOffset + u32(firsts.size());
+                    for (const u32 first : firsts)
+                        tileStaging.push_back(listStart + first);
+                    tileStaging.insert(tileStaging.end(), reaching.begin(), reaching.end());
                 }
                 batches.push_back(batch);
             });
@@ -869,6 +909,7 @@ namespace fx
             renderer.set_dispatch_image(splat, "normalTex", normal, graphics::Access::Read);
             renderer.set_dispatch_param(splat, "splatOffset", b.offset);
             renderer.set_dispatch_param(splat, "splatCount", b.count);
+            renderer.set_dispatch_param(splat, "reachOffset", b.reachOffset);
             renderer.set_dispatch_image(splat, "stampTex", stampAtlas, graphics::Access::Read);
             renderer.set_dispatch_param(splat, "stampCellSize", stampCellSize);
             renderer.set_dispatch_param(splat, "stampColumns", stampColumns);
