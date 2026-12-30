@@ -168,8 +168,6 @@ namespace
 #ifdef __SWITCH__
 extern "C"
 {
-    extern char __start__;
-
     alignas(16) u8 __nx_exception_stack[0x4000];
     u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 
@@ -183,20 +181,29 @@ extern "C"
             return;
 
         // offsets into the program so addr2line can name them
-        const u64 base = reinterpret_cast<u64>(&__start__);
-        std::fprintf(out, "exception 0x%x at 0x%llx\n", dump->error_desc, static_cast<unsigned long long>(dump->far.x));
-        std::fprintf(out, " 0  +0x%llx\n", static_cast<unsigned long long>(dump->pc.x - base));
-        std::fprintf(out, " 1  +0x%llx\n", static_cast<unsigned long long>(dump->lr.x - base));
+        MemoryInfo program{};
+        u32 page = 0;
+        svcQueryMemory(&program, &page, reinterpret_cast<u64>(&__libnx_exception_handler));
+        const u64 base = program.addr;
+        const auto write = [out](const char* format, auto... values)
+        {
+            std::fprintf(out, format, values...);
+            std::printf(format, values...);
+        };
+        write("exception 0x%x at 0x%llx\n", dump->error_desc, static_cast<unsigned long long>(dump->far.x));
+        write(" 0  +0x%llx\n", static_cast<unsigned long long>(dump->pc.x - base));
+        write(" 1  +0x%llx\n", static_cast<unsigned long long>(dump->lr.x - base));
 
         const u64* frame = reinterpret_cast<const u64*>(dump->fp.x);
         for (int i = 2; i < max_frames && frame && reinterpret_cast<u64>(frame) % 16 == 0; ++i)
         {
-            std::fprintf(out, "%2d  +0x%llx\n", i, static_cast<unsigned long long>(frame[1] - base));
+            write("%2d  +0x%llx\n", i, static_cast<unsigned long long>(frame[1] - base));
             const u64* next = reinterpret_cast<const u64*>(frame[0]);
             if (next <= frame)
                 break;
             frame = next;
         }
+        std::fflush(stdout);
         std::fclose(out);
     }
 }
