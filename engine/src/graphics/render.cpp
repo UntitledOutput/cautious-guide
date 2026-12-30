@@ -367,8 +367,7 @@ void RenderMgr::cull_draw_calls()
                   {
                       if (!dc.cull || dc.jointCount > 0 || dc.instanceCount != 1 || dc.instanceBuffer != invalid_handle)
                           return false;
-                      if (mainPass && dc.target != invalid_handle ||
-            dc.late)
+                      if (mainPass && dc.target != invalid_handle)
                           return false;
                       if (materials[dc.material].state.background)
                           return false;
