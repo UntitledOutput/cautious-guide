@@ -134,7 +134,7 @@ namespace fx
         bool tallied = true;
         std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
-        std::shared_ptr<const std::vector<PaintBlock>> tiles;
+        std::shared_ptr<const PaintBlockTree> tiles;
         std::shared_ptr<const PaintBlockTree> blocks;
         int size = 0;
         u32 revision = 0;

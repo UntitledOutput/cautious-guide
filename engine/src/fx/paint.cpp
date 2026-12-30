@@ -63,12 +63,6 @@ namespace fx
             into.max = empty ? by.max : vec_max(into.max, by.max);
         }
 
-        bool within(const PaintTile& tile, math::vec3 p, float reach)
-        {
-            const math::vec3 d = p - vec_max(tile.min, vec_min(tile.max, p));
-            return math::dot(d, d) <= reach * reach;
-        }
-
         float splat_reach(const Splat& s)
         {
             const float half = s.positionSize.w;
@@ -76,11 +70,6 @@ namespace fx
                 return std::max(half * s.normalFalloff.w, half + 0.0001f);
             const float side = std::max(half, math::length(math::vec3{s.stamp.x, s.stamp.y, s.stamp.z})) * 1.4143f;
             return std::hypot(side, s.colorStrength.w);
-        }
-
-        bool touches(const PaintTile& tile, const Splat& s)
-        {
-            return within(tile, {s.positionSize.x, s.positionSize.y, s.positionSize.z}, splat_reach(s));
         }
 
         struct Corner
@@ -175,8 +164,8 @@ namespace fx
             }
         }
 
-        std::shared_ptr<const std::vector<PaintBlock>> build_tiles(const graphics::CollisionGeometry& geo, int size,
-                                                                   std::span<const PaintPatch> patches)
+        std::shared_ptr<const PaintBlockTree> build_tiles(const graphics::CollisionGeometry& geo, int size,
+                                                          std::span<const PaintPatch> patches)
         {
             const size_t across = size_t((size + tile_texels - 1) / tile_texels);
             std::vector<std::vector<PaintTile>> parts(across * across);
@@ -193,11 +182,11 @@ namespace fx
                     add_parts(parts, size, tile_texels, tile_margin, patch.mesh->positions, uvs, patch.mesh->indices);
             }
 
-            auto tiles = std::make_shared<std::vector<PaintBlock>>();
+            std::vector<PaintBlock> tiles;
             for (u32 i = 0; i < u32(parts.size()); ++i)
                 for (const PaintTile& part : parts[i])
-                    tiles->push_back({i, part});
-            return tiles;
+                    tiles.push_back({i, part});
+            return std::make_shared<const PaintBlockTree>(tiles);
         }
 
         template <typename T>
@@ -837,25 +826,30 @@ namespace fx
                     const std::span<const Splat> splats{splatStaging.data() + offset, batch.count};
 
                     // each tile only goes through the splats that reach it
+                    std::vector<std::pair<u32, u32>> reached;
+                    std::vector<u32> found;
+                    for (u32 i = 0; i < batch.count; ++i)
+                    {
+                        const Splat& s = splats[i];
+                        const float reach = splat_reach(s);
+                        found.clear();
+                        p.tiles->find({s.positionSize.x, s.positionSize.y, s.positionSize.z}, {reach, reach, reach},
+                                      found);
+                        for (const u32 tile : found)
+                            reached.emplace_back(tile, offset + i);
+                    }
+                    std::sort(reached.begin(), reached.end());
+
                     std::vector<u32> reaching;
                     std::vector<u32> firsts;
-                    for (auto part = p.tiles->begin(); part != p.tiles->end();)
+                    for (size_t i = 0; i < reached.size(); ++i)
                     {
-                        const u32 place = part->place;
-                        const auto end =
-                            std::find_if(part, p.tiles->end(), [&](const PaintBlock& b) { return b.place != place; });
-                        const std::span<const PaintBlock> tile{part, end};
-                        part = end;
-
-                        const size_t first = reaching.size();
-                        for (u32 i = 0; i < batch.count; ++i)
-                            if (std::any_of(tile.begin(), tile.end(),
-                                            [&](const PaintBlock& b) { return touches(b.bounds, splats[i]); }))
-                                reaching.push_back(offset + i);
-                        if (reaching.size() == first)
-                            continue;
-                        tileStaging.push_back(place);
-                        firsts.push_back(u32(first));
+                        if (i == 0 || reached[i].first != reached[i - 1].first)
+                        {
+                            tileStaging.push_back(reached[i].first);
+                            firsts.push_back(u32(i));
+                        }
+                        reaching.push_back(reached[i].second);
                     }
                     batch.tileCount = u32(firsts.size());
                     if (batch.tileCount == 0)
