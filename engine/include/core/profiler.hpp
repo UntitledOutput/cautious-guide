@@ -43,6 +43,7 @@ namespace prof
 
         void restart(size_t frames);
         std::string dump(const std::string& directory);
+        std::string brief(size_t frames) const; // one line about the newest frames
 
         bool enabled = true;
 

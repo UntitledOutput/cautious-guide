@@ -1,5 +1,6 @@
 #include "core/engine.hpp"
 
+#include "core/memory_use.hpp"
 #include "core/profiler.hpp"
 #include "debug/debug_ui.hpp"
 #include "debug/ui_style.hpp"
@@ -9,6 +10,7 @@
 #include "graphics/model.hpp"
 #include "graphics/model_renderer.hpp"
 #include "graphics/render.hpp"
+#include "io/logger.hpp"
 #include "scene/transform_system.hpp"
 
 #include <SDL.h>
@@ -20,8 +22,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#include "io/logger.hpp"
 
 static EngineConfiguration resolve_backend(EngineConfiguration cfg)
 {
@@ -107,6 +107,7 @@ int Engine::start(GameCtrl& game)
     profiler.note("build", "debug");
 #endif
 
+    prof::MemoryUse memory;
     while (_running)
     {
         profiler.begin_frame();
@@ -185,6 +186,15 @@ int Engine::start(GameCtrl& game)
                 _running = false;
             }
         }
+
+        // asking for it every frame would slow things down
+        if (_frame_count % 30 == 0)
+            memory = prof::memory_use();
+        constexpr double megabyte = 1024.0 * 1024.0;
+        profiler.count("memory_mb", double(memory.used) / megabyte);
+        profiler.count("memory_graphics_mb", double(_renderMgr->memory_used()) / megabyte);
+        if (memory.limit > 0)
+            profiler.count("memory_limit_mb", double(memory.limit) / megabyte);
 
         stage.emplace("present");
         _renderMgr->present();

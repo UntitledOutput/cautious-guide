@@ -221,6 +221,7 @@ namespace graphics::mtl
         u32 create_timestamp() override;
         void destroy_timestamp(u32 query) override;
         bool timestamp_value(u32 query, std::uint64_t& nanoseconds) override;
+        std::uint64_t memory_used() const override;
 
         MTL::CounterSampleBuffer* timestamp_buffer() const { return timestampBuffer; }
 

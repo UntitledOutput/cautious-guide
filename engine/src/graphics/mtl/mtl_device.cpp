@@ -1042,6 +1042,8 @@ fragment float4 blit_fragment(BlitOut in [[stage_in]], texture2d<float> src [[te
             freeTimestamps.push_back(query);
     }
 
+    std::uint64_t MtlDevice::memory_used() const { return device->currentAllocatedSize(); }
+
     bool MtlDevice::timestamp_value(u32 query, std::uint64_t& nanoseconds)
     {
         nanoseconds = 0;

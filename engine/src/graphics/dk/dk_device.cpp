@@ -11,6 +11,40 @@ namespace graphics::dk
 {
     namespace
     {
+        // the console can start on the next instruction before a load has read both halves of its address
+        void finish_loads(std::span<byte> code)
+        {
+            constexpr size_t start = 0x80, group = 32; // three instructions share the word in front of them
+            const auto word = [&](size_t at) -> u64
+            {
+                u64 value = 0;
+                std::memcpy(&value, code.data() + at, sizeof(value));
+                return value;
+            };
+            const size_t count = code.size() > start ? (code.size() - start) / group * 3 : 0;
+            for (size_t i = 0; i + 1 < count; ++i)
+            {
+                const u64 load = word(start + i / 3 * group + 8 + i % 3 * 8);
+                if (load >> 51 != 0xeed0 >> 3 || !(load >> 45 & 1))
+                    continue;
+
+                const size_t at = start + i / 3 * group, nextAt = start + (i + 1) / 3 * group;
+                const size_t shift = i % 3 * 21, nextShift = (i + 1) % 3 * 21;
+                u64 timing = word(at);
+
+                // a wait only works two steps after it was asked for
+                if ((timing >> shift & 15) < 2)
+                    timing = (timing & ~(u64(15) << shift)) | u64(2) << shift;
+                std::memcpy(code.data() + at, &timing, sizeof(timing));
+
+                u64 next = word(nextAt);
+                for (const u64 barrier : {timing >> (shift + 5) & 7, timing >> (shift + 8) & 7})
+                    if (barrier < 6)
+                        next |= u64(1) << (nextShift + 11 + barrier);
+                std::memcpy(code.data() + nextAt, &next, sizeof(next));
+            }
+        }
+
         constexpr u32 image_descriptor_count = 16384;
         constexpr u32 sampler_descriptor_count = 1024;
         constexpr u32 timestamp_count = 4096;
@@ -725,7 +759,7 @@ namespace graphics::dk
                                                [this](ShaderCode* c)
                                                {
                                                    for (const Allocation& memory : c->memory)
-                                                       if (memory)
+                                                       if (codeHeap && memory) // the heap goes first on exit
                                                            codeHeap->free(memory);
                                                    delete c;
                                                });
@@ -741,6 +775,7 @@ namespace graphics::dk
             Allocation& memory = code->memory[code->count];
             memory = codeHeap->allocate(header.codeSize, DK_SHADER_CODE_ALIGNMENT);
             std::memcpy(memory.cpu, file.data() + header.controlSize, header.codeSize);
+            finish_loads(std::span<byte>(memory.cpu, header.codeSize));
 
             // deko3d reads whole words out of the control part
             std::vector<u64> control((header.controlSize + 7) / 8);
@@ -922,6 +957,11 @@ namespace graphics::dk
     {
         if (query > 0 && query < timestamp_count)
             retire([this, query] { freeTimestamps.push_back(query); });
+    }
+
+    std::uint64_t Deko3dDevice::memory_used() const
+    {
+        return imageHeap->reserved() + dataHeap->reserved() + codeHeap->reserved() + commandHeap->reserved();
     }
 
     bool Deko3dDevice::timestamp_value(u32 query, std::uint64_t& nanoseconds)

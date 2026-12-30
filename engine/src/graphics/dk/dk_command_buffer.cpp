@@ -413,6 +413,8 @@ namespace graphics::dk
             dkCmdBufBindColorState(cmd, &p->color);
             DkColorWriteState writes;
             dkColorWriteStateDefaults(&writes);
+            if (p->code->count == 1)
+                writes.masks = 0; // depth only
             dkCmdBufBindColorWriteState(cmd, &writes);
             dkCmdBufBindBlendStates(cmd, 0, p->blend.data(), u32(p->blend.size()));
 

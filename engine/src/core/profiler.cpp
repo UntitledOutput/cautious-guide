@@ -260,6 +260,38 @@ namespace prof
         spikes.clear();
     }
 
+    std::string Profiler::brief(size_t frames) const
+    {
+        const Stats frame = summarize(newest(frameTimes, frames), {});
+        std::string out = std::format("{:.1f} fps  avg {:.1f} ms  p95 {:.1f}  max {:.1f}",
+                                      frame.avg > 0 ? 1000.0f / frame.avg : 0.0f, frame.avg, frame.p95, frame.max);
+
+        // only the big steps fit on one line
+        const auto add = [&](const char* title, const std::unordered_map<std::string, Series>& data, int depth)
+        {
+            out += std::string("  | ") + title;
+            for (const auto& [path, series] : std::map<std::string, Series>(data.begin(), data.end()))
+                if (const float avg = summarize(newest(series.values, frames), {}).avg;
+                    depth_of(path) <= depth && avg >= 0.1f)
+                    out += std::format(" {} {:.1f}", leaf_of(path), avg);
+        };
+        add("CPU", cpu, 0);
+        add("GPU", gpu, 1);
+
+        const auto latest = [&](const char* name)
+        {
+            const auto it = counters.find(name);
+            return it == counters.end() || it->second.values.empty() ? 0.0f : it->second.values.back();
+        };
+        out += std::format("  | memory {:.0f}", latest("memory_mb"));
+        if (const float limit = latest("memory_limit_mb"); limit > 0.0f)
+            out += std::format(" of {:.0f}", limit);
+        out += " MB";
+        if (const float graphics = latest("memory_graphics_mb"); graphics > 0.0f)
+            out += std::format(" ({:.0f} graphics)", graphics);
+        return out;
+    }
+
     std::string Profiler::dump(const std::string& directory)
     {
         std::filesystem::create_directories(directory);
