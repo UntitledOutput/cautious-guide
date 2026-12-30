@@ -51,10 +51,10 @@ bool RenderMgr::PipelineKey::operator==(const PipelineKey& o) const
 {
     return shader == o.shader && layout == o.layout && format == o.format && state.blend == o.state.blend &&
            state.depthWrite == o.state.depthWrite && state.cullBack == o.state.cullBack &&
-           state.cullFront == o.state.cullFront &&
-           state.wireframe == o.state.wireframe && state.decal == o.state.decal && depthTest == o.depthTest &&
-           src == o.src && dst == o.dst && op == o.op && colors == o.colors && colorCount == o.colorCount &&
-           depth == o.depth && biasConstant == o.biasConstant && biasSlope == o.biasSlope;
+           state.cullFront == o.state.cullFront && state.wireframe == o.state.wireframe &&
+           state.decal == o.state.decal && depthTest == o.depthTest && depthDone == o.depthDone && src == o.src &&
+           dst == o.dst && op == o.op && colors == o.colors && colorCount == o.colorCount && depth == o.depth &&
+           biasConstant == o.biasConstant && biasSlope == o.biasSlope;
 }
 
 size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
@@ -65,7 +65,7 @@ size_t RenderMgr::PipelineKeyHash::operator()(const PipelineKey& k) const
     mix(size_t(k.format));
     mix(size_t(k.state.blend) | size_t(k.state.depthWrite) << 1 | size_t(k.state.cullBack) << 2 |
         size_t(k.state.wireframe) << 3 | size_t(k.state.decal) << 4 | size_t(k.depthTest) << 5 |
-        size_t(k.state.cullFront) << 6);
+        size_t(k.state.cullFront) << 6 | size_t(k.depthDone) << 7);
     mix(size_t(k.src) | size_t(k.dst) << 8 | size_t(k.op) << 16);
     for (u8 i = 0; i < k.colorCount; ++i)
         mix(size_t(k.colors[i]));
@@ -134,7 +134,7 @@ rhi::GraphicsPipelineDesc RenderMgr::pipeline_desc(const PipelineKey& key) const
     d.raster.depthBiasSlope = key.state.decal ? -1.0f : key.biasSlope;
     d.depth.test = key.depthTest && key.depth != PixelFormat::None;
     d.depth.write = key.state.depthWrite && key.depth != PixelFormat::None;
-    d.depth.compare = rhi::CompareOp::Less;
+    d.depth.compare = key.depthDone ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less;
     d.blend.enabled = key.state.blend;
     d.blend.src = key.src;
     d.blend.dst = key.dst;
@@ -186,6 +186,7 @@ void RenderMgr::prepare_pipelines(std::span<const DrawCall> draws, RenderTargetH
     const PassFormats saved = passFormats;
     std::vector<PipelineKey> keys;
     std::vector<rhi::GraphicsPipelineDesc> descs;
+    match_smaller_shaders();
     u32 target = UINT32_MAX, material = UINT32_MAX;
     VertexFormat format = VertexFormat::None;
     for (const DrawCall& dc : draws)
@@ -208,7 +209,9 @@ void RenderMgr::prepare_pipelines(std::span<const DrawCall> draws, RenderTargetH
         const Material& m = materials[dc.material];
         if (m.shader >= shaders.size() || !shaders[m.shader].id)
             continue;
-        const PipelineKey key = key_for(m.shader, LayoutKind::Mesh, fmt, m.state, !m.state.noDepthTest);
+        const SmallerShader* smaller = smaller_shader(m);
+        const PipelineKey key =
+            key_for(smaller ? smaller->smaller : m.shader, LayoutKind::Mesh, fmt, m.state, !m.state.noDepthTest);
         if (pipelines.contains(key))
             continue;
         pipelines.emplace(key, rhi::PipelineId{});

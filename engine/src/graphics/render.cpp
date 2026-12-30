@@ -280,6 +280,55 @@ int RenderMgr::material_int(MaterialHandle h, std::string_view name) const
     return v;
 }
 
+void RenderMgr::match_smaller_shaders()
+{
+    // a reload can move everything around
+    for (SmallerShader& s : smallerShaders)
+    {
+        const ShaderLayout& full = shaders[s.full].layout;
+        const ShaderLayout& smaller = shaders[s.smaller].layout;
+        s.checks.clear();
+        s.textures.assign(smaller.samplers.size(), 0);
+        s.usable = shaders[s.smaller].id && full.blockSize == smaller.blockSize;
+        for (const auto& [name, value] : s.when)
+        {
+            const auto it = full.params.find(name);
+            if (it == full.params.end())
+                s.usable = false;
+            else
+                s.checks.emplace_back(it->second.offset, value);
+        }
+
+        for (const auto& [name, unit] : smaller.samplers)
+        {
+            const auto it = full.samplers.find(name);
+            if (it == full.samplers.end())
+                s.usable = false;
+            else
+                s.textures[unit] = it->second;
+        }
+    }
+}
+
+const RenderMgr::SmallerShader* RenderMgr::smaller_shader(const Material& m) const
+{
+    for (const SmallerShader& s : smallerShaders)
+    {
+        if (!s.usable || s.full != m.shader)
+            continue;
+        const bool fits = std::ranges::all_of(s.checks,
+                                              [&](const std::pair<u32, int>& check)
+                                              {
+                                                  int value = 0;
+                                                  std::memcpy(&value, m.params.data() + check.first, sizeof(value));
+                                                  return value == check.second;
+                                              });
+        if (fits)
+            return &s;
+    }
+    return nullptr;
+}
+
 Frustum RenderMgr::cull_frustum() const
 {
     return cullFrozen && !cullOffscreen ? frozenFrustum : extract_frustum(camera_.viewProjection);
@@ -526,6 +575,52 @@ void RenderMgr::flush()
     bool mainBound = false;
     rhi::BufferId curInstances;
 
+    match_smaller_shaders();
+    const auto depth_comes_first = [this](const DrawCall& dc)
+    {
+        if (depthFirstShader == invalid_handle || shadowMaterial == invalid_handle || dc.target != invalid_handle)
+            return false;
+        const Material& m = materials[dc.material];
+        const RenderState& s = m.state;
+        if (m.shader != depthFirstShader || s.background || s.decal || s.blend || s.sceneColor || s.wireframe)
+            return false;
+
+        // these can leave holes
+        return s.depthWrite && !s.noDepthTest && dc.jointCount == 0 && material_int(dc.material, "alpha_test") == 0 &&
+               material_int(dc.material, "see_through") == 0;
+    };
+    const auto draw_depth_first = [&]
+    {
+        prof::GpuScope depthGpu("depth_first");
+        const ShaderHandle depthShader = materials[shadowMaterial].shader;
+        const ShaderLayout& layout = shaders[depthShader].layout;
+        bool bound = false;
+        rhi::PipelineId last;
+        for (u32 i = 0; i < count; ++i)
+        {
+            const DrawCall& dc = drawCalls[i];
+            if (!depth_comes_first(dc))
+                continue;
+            const GpuMesh& mesh = meshes[dc.mesh];
+            const rhi::PipelineId pso =
+                pipeline(key_for(depthShader, LayoutKind::Mesh, mesh.fmt, materials[dc.material].state, true));
+            if (!pso)
+                continue;
+            if (pso != last)
+                cmd.set_pipeline(last = pso);
+            if (!bound)
+                bind_frame(layout, fd);
+            bound = true;
+
+            cmd.bind_uniform_buffer(layout.objectSlot, fd.objects.buffer,
+                                    fd.objects.offset + std::uint64_t(i) * fd.objectStride, sizeof(ObjectData));
+            const FormatPool& pool = pools.at(mesh.fmt);
+            cmd.set_vertex_buffer(pool.vbo, 0);
+            cmd.set_index_buffer(pool.ibo, rhi::IndexType::U32);
+            cmd.draw_indexed(mesh.idx, dc.instanceCount, mesh.first_idx, int(mesh.base_vtx));
+        }
+    };
+
     for (u32 i = 0; i < count; ++i)
     {
         const DrawCall& dc = drawCalls[i];
@@ -542,6 +637,8 @@ void RenderMgr::flush()
             drawGpuScope.emplace("scene_draws");
             dispatched = true;
             begin_pass(mainTarget, rhi::LoadOp::Clear);
+            if (depthFirstShader != invalid_handle)
+                draw_depth_first();
             mainBound = true;
             curTarget = invalid_handle;
             fresh = true;
@@ -576,9 +673,17 @@ void RenderMgr::flush()
         }
 
         const Material& material = materials[dc.material];
-        const GpuShader& shader = shaders[material.shader];
-        const rhi::PipelineId pso =
-            pipeline(key_for(material.shader, LayoutKind::Mesh, mesh.fmt, material.state, !material.state.noDepthTest));
+        const SmallerShader* smaller = smaller_shader(material);
+        const ShaderHandle shaderHandle = smaller ? smaller->smaller : material.shader;
+        const GpuShader& shader = shaders[shaderHandle];
+        PipelineKey key =
+            key_for(shaderHandle, LayoutKind::Mesh, mesh.fmt, material.state, !material.state.noDepthTest);
+        if (depth_comes_first(dc))
+        {
+            key.depthDone = true;
+            key.state.depthWrite = false;
+        }
+        const rhi::PipelineId pso = pipeline(key);
         if (!pso)
             continue;
         if (pso != curPipeline)
@@ -586,11 +691,11 @@ void RenderMgr::flush()
             cmd.set_pipeline(pso);
             curPipeline = pso;
         }
-        if (material.shader != curShader)
+        if (shaderHandle != curShader)
         {
             bind_frame(shader.layout, fd);
             bind_named_samplers(shader.layout);
-            curShader = material.shader;
+            curShader = shaderHandle;
             curMaterial = UINT32_MAX;
             curInstances = {};
         }
@@ -599,8 +704,10 @@ void RenderMgr::flush()
             if (!material.params.empty() && shader.layout.paramSlot != no_slot)
                 cmd.bind_uniform_buffer(shader.layout.paramSlot, materialBuffer, material.gpuOffset,
                                         material.params.size());
-            for (u32 unit = 0; unit < material.textures.size(); ++unit)
-                bind_texture_index(shader.layout, unit, material.textures[unit], {});
+            const u32 units = u32(smaller ? smaller->textures.size() : material.textures.size());
+            for (u32 unit = 0; unit < units; ++unit)
+                bind_texture_index(shader.layout, unit, material.textures[smaller ? smaller->textures[unit] : unit],
+                                   {});
             curMaterial = dc.material;
         }
 
