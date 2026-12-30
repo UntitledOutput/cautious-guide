@@ -94,4 +94,8 @@ namespace shaderc
     bool write_program(const Program& p, const std::string& directory, std::string* error,
                        Outputs outputs = Outputs::All);
     bool read_program(const std::string& directory, const std::string& name, Program& out, std::string* error);
+
+    // one file next to the folder that read_program uses instead when its there
+    std::string program_pack(const std::string& directory);
+    bool pack_programs(const std::string& directory, std::string* error);
 }

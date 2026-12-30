@@ -1,13 +1,16 @@
 #include "shaderc/shader_program.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -33,8 +36,88 @@ namespace shaderc
             return true;
         }
 
+        constexpr std::uint32_t pack_magic = 0x4B504853; // SHPK
+
+        // opening thousands of small files on an sd card takes far longer than reading them
+        class ProgramPack
+        {
+        public:
+            explicit ProgramPack(const std::filesystem::path& path)
+                : in(path, std::ios::binary)
+            {
+                std::uint32_t magic = 0, count = 0;
+                if (!in || !get(magic) || !get(count) || magic != pack_magic)
+                    return;
+
+                std::error_code ec;
+                const std::uint64_t whole = std::filesystem::file_size(path, ec);
+                std::unordered_map<std::string, Range> found;
+                for (std::uint32_t i = 0; i < count; ++i)
+                {
+                    std::uint32_t length = 0;
+                    Range range;
+                    if (!get(length) || length > 4096)
+                        return;
+
+                    std::string name(length, '\0');
+                    in.read(name.data(), std::streamsize(length));
+                    if (!get(range.offset) || !get(range.size) || range.offset > whole ||
+                        range.size > whole - range.offset)
+                        return;
+                    found.emplace(std::move(name), range);
+                }
+                files = std::move(found);
+            }
+
+            bool read(const std::string& name, std::string& out)
+            {
+                const auto it = files.find(name);
+                if (it == files.end())
+                    return false;
+
+                out.resize(size_t(it->second.size));
+                std::lock_guard lock(mutex);
+                in.clear();
+                in.seekg(std::streamoff(it->second.offset));
+                in.read(out.data(), std::streamsize(out.size()));
+                return bool(in);
+            }
+
+        private:
+            struct Range
+            {
+                std::uint64_t offset = 0;
+                std::uint64_t size = 0;
+            };
+
+            template <class T>
+            bool get(T& value)
+            {
+                return bool(in.read(reinterpret_cast<char*>(&value), sizeof(value)));
+            }
+
+            std::ifstream in;
+            std::unordered_map<std::string, Range> files;
+            std::mutex mutex;
+        };
+
+        ProgramPack& pack_of(const std::filesystem::path& directory)
+        {
+            static std::mutex mutex;
+            static std::unordered_map<std::string, std::unique_ptr<ProgramPack>> packs;
+            const std::string path = program_pack(directory.string());
+            std::lock_guard lock(mutex);
+            auto& pack = packs[path];
+            if (!pack)
+                pack = std::make_unique<ProgramPack>(path);
+            return *pack;
+        }
+
         bool read_text(const std::filesystem::path& path, std::string& out, std::string* error)
         {
+            if (pack_of(path.parent_path()).read(path.filename().string(), out))
+                return true;
+
             std::ifstream in(path, std::ios::binary);
             if (!in)
             {
@@ -168,6 +251,49 @@ namespace shaderc
         }
         j["resources"] = resources;
         return write_text(dir / (p.name + ".json"), j.dump(2), error);
+    }
+
+    std::string program_pack(const std::string& directory) { return directory + ".pack"; }
+
+    bool pack_programs(const std::string& directory, std::string* error)
+    {
+        std::vector<std::filesystem::path> paths;
+        std::error_code ec;
+        for (const auto& file : std::filesystem::directory_iterator(directory, ec))
+            if (file.is_regular_file())
+                paths.push_back(file.path());
+
+        if (ec || paths.empty())
+        {
+            if (error)
+                *error = "no programs in " + directory;
+            return false;
+        }
+
+        // keeps the files of one program next to each other
+        std::sort(paths.begin(), paths.end());
+
+        std::string index, data;
+        const auto put = [&index](auto value) { index.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+        std::uint64_t offset = 2 * sizeof(std::uint32_t);
+        for (const auto& path : paths)
+            offset += sizeof(std::uint32_t) + path.filename().string().size() + 2 * sizeof(std::uint64_t);
+
+        put(pack_magic);
+        put(std::uint32_t(paths.size()));
+        for (const auto& path : paths)
+        {
+            std::ifstream in(path, std::ios::binary);
+            std::ostringstream text;
+            text << in.rdbuf();
+            const std::string bytes = text.str(), name = path.filename().string();
+            put(std::uint32_t(name.size()));
+            index += name;
+            put(std::uint64_t(offset + data.size()));
+            put(std::uint64_t(bytes.size()));
+            data += bytes;
+        }
+        return write_text(program_pack(directory), index + data, error);
     }
 
     bool read_program(const std::string& directory, const std::string& name, Program& out, std::string* error)
