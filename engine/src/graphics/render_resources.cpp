@@ -577,7 +577,7 @@ RenderTargetHandle RenderMgr::create_render_target(const RenderTargetDescriptor&
         d.format = f;
         d.width = u32(std::max(descriptor.width, 1));
         d.height = u32(std::max(descriptor.height, 1));
-        d.usage = usage;
+        d.usage = descriptor.shaderImages ? usage | rhi::TextureUsage::Storage : usage;
         target.colors.push_back(make_texture(d, attachment_sampler()));
     }
 

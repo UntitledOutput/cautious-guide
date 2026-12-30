@@ -26,7 +26,9 @@
 static EngineConfiguration resolve_backend(EngineConfiguration cfg)
 {
     cfg.renderer.backend = graphics::rhi::Device::resolve(cfg.renderer.backend);
-    cfg.window.api = cfg.renderer.backend == graphics::rhi::Backend::Metal ? WindowApi::Metal : WindowApi::OpenGL;
+    cfg.window.api = cfg.renderer.backend == graphics::rhi::Backend::Metal    ? WindowApi::Metal
+                     : cfg.renderer.backend == graphics::rhi::Backend::Deko3d ? WindowApi::Deko3d
+                                                                              : WindowApi::OpenGL;
     cfg.renderer.vsync = cfg.window.vsync;
     return cfg;
 }
@@ -94,7 +96,7 @@ int Engine::start(GameCtrl& game)
     constexpr bool capture_gif = false;
 
     prof::Profiler& profiler = prof::Profiler::get();
-    const char* backendName = _renderMgr->backend() == graphics::rhi::Backend::Metal ? "Metal" : "OpenGL";
+    const char* backendName = graphics::rhi::backend_name(_renderMgr->backend());
     profiler.note("renderer", _renderMgr->device_name());
     profiler.note("backend", backendName);
     LOG(Info) << string_format("GPU: %s (%s)", _renderMgr->device_name().c_str(), backendName);

@@ -95,11 +95,12 @@ namespace graphics
     {
         rhi::ShaderDesc d;
         const bool metal = backend == rhi::Backend::Metal;
-        d.kind = metal ? rhi::ShaderCodeKind::Msl : rhi::ShaderCodeKind::Glsl;
+        const bool deko = backend == rhi::Backend::Deko3d;
+        d.kind = metal ? rhi::ShaderCodeKind::Msl : deko ? rhi::ShaderCodeKind::Dksh : rhi::ShaderCodeKind::Glsl;
         d.label = p.name.c_str();
         d.preciseMath = shaderc::requires_precise_math(p.name);
         for (const shaderc::StageOutput& s : p.stages)
-            d.stages.push_back({stage(s.stage), metal ? s.msl : s.glsl, metal ? s.mslEntry : std::string("main")});
+            d.stages.push_back({stage(s.stage), metal ? s.msl : deko ? s.dksh : s.glsl, metal ? s.mslEntry : std::string("main")});
         return d;
     }
 

@@ -319,7 +319,10 @@ namespace fx
         p.size = size;
 
         p.bakeTarget = renderer.create_render_target(
-            {size, size, {graphics::PixelFormat::RGBA32F, graphics::PixelFormat::RGBA16F}});
+            {.width = size,
+             .height = size,
+             .colorFormats = {graphics::PixelFormat::RGBA32F, graphics::PixelFormat::RGBA16F},
+             .shaderImages = true});
 
         p.geometry = model.collision;
         const bool skinned = std::any_of(model.parts.begin(), model.parts.end(), [](const auto& part) { return part.skin >= 0; });

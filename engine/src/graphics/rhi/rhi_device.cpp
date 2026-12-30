@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace graphics::gl
 {
@@ -13,6 +14,11 @@ namespace graphics::mtl
     std::unique_ptr<rhi::Device> create_device(const rhi::DeviceDesc& desc);
 }
 
+namespace graphics::dk
+{
+    std::unique_ptr<rhi::Device> create_device(const rhi::DeviceDesc& desc);
+}
+
 namespace graphics::rhi
 {
     bool Device::available(Backend backend)
@@ -20,7 +26,7 @@ namespace graphics::rhi
         switch (backend)
         {
             case Backend::Auto:
-                return available(Backend::OpenGL) || available(Backend::Metal);
+                return available(Backend::OpenGL) || available(Backend::Metal) || available(Backend::Deko3d);
             case Backend::OpenGL:
 #if defined(ENGINE_RHI_GL)
                 return true;
@@ -29,6 +35,12 @@ namespace graphics::rhi
 #endif
             case Backend::Metal:
 #if defined(ENGINE_RHI_METAL)
+                return true;
+#else
+                return false;
+#endif
+            case Backend::Deko3d:
+#if defined(ENGINE_RHI_DEKO3D)
                 return true;
 #else
                 return false;
@@ -42,9 +54,8 @@ namespace graphics::rhi
         if (requested != Backend::Auto)
         {
             if (!available(requested))
-                throw std::runtime_error(requested == Backend::OpenGL
-                                             ? "the OpenGL renderer isn't available in this build"
-                                             : "the Metal renderer isn't available in this build");
+                throw std::runtime_error(std::string("the ") + backend_name(requested) +
+                                         " renderer isn't available in this build");
             return requested;
         }
 #if defined(__APPLE__)
@@ -55,6 +66,8 @@ namespace graphics::rhi
             return Backend::OpenGL;
         if (available(Backend::Metal))
             return Backend::Metal;
+        if (available(Backend::Deko3d))
+            return Backend::Deko3d;
         throw std::runtime_error("no renderer backend was built");
     }
 
@@ -71,6 +84,10 @@ namespace graphics::rhi
 #if defined(ENGINE_RHI_METAL)
             case Backend::Metal:
                 return mtl::create_device(resolved);
+#endif
+#if defined(ENGINE_RHI_DEKO3D)
+            case Backend::Deko3d:
+                return dk::create_device(resolved);
 #endif
             default:
                 break;

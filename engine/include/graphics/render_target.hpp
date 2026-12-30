@@ -20,6 +20,7 @@ namespace graphics
         std::vector<PixelFormat> colorFormats;
         PixelFormat depthFormat = PixelFormat::None;
         math::vec4 clearColor{};
+        bool shaderImages = false; // compute shaders read it as an image
     };
 
     class GpuRenderTarget
