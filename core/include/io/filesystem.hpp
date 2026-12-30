@@ -2,9 +2,11 @@
 
 #include "io/file_operator.hpp"
 
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <unordered_set>
 #include <vector>
 
@@ -17,6 +19,13 @@ namespace filesys
         std::vector<std::string> overlayPaths;
         std::vector<std::unique_ptr<FileOperator>> fileOperators;
     };
+
+    // a plain rename fails on the Switch when the target already exists
+    void replace_file(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec);
+    void replace_file(const std::filesystem::path& from, const std::filesystem::path& to);
+
+    // for files that dont change while the game runs because the Switch remembers what each folder has
+    bool file_exists(const std::string& path);
 
     class FilesystemOperator
     {

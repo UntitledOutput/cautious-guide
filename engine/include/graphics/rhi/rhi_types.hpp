@@ -34,8 +34,22 @@ namespace graphics::rhi
     {
         Auto,
         OpenGL,
-        Metal
+        Metal,
+        Deko3d
     };
+
+    constexpr const char* backend_name(Backend backend)
+    {
+        switch (backend)
+        {
+            case Backend::Metal:
+                return "Metal";
+            case Backend::Deko3d:
+                return "deko3d";
+            default:
+                return "OpenGL";
+        }
+    }
 
     template <class E>
     constexpr E flags_or(E a, E b)
@@ -154,7 +168,8 @@ namespace graphics::rhi
         GlslSource,
         Glsl,
         Msl,
-        SpirV
+        SpirV,
+        Dksh
     };
 
     struct ShaderStageCode

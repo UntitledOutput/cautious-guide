@@ -131,6 +131,8 @@ namespace graphics::rhi
         virtual void destroy_timestamp(u32 query) = 0;
         virtual bool timestamp_value(u32 query, std::uint64_t& nanoseconds) = 0;
 
+        virtual std::uint64_t memory_used() const { return 0; } // bytes and 0 when it cant tell
+
         virtual CommandBuffer& commands() = 0;
         virtual TextureId swapchain_texture() = 0;
         virtual void resize(u32 width, u32 height) = 0;

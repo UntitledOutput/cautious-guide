@@ -3,7 +3,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(std140) uniform Params
 {
-    int extendRadius;
     uint tileCount;
     uint tileOffset;
 };
@@ -13,7 +12,9 @@ layout(std430) readonly buffer Tiles
     uint tiles[];
 };
 
-const int tile_texels = 64;
+#include "include/whole_division.glsl"
+
+const int tile_texels = 32;
 
 ivec2 dispatch_texel(ivec2 size)
 {
@@ -22,18 +23,13 @@ ivec2 dispatch_texel(ivec2 size)
     uint groups = uint(tile_texels) / gl_WorkGroupSize.x;
     uint tile = tiles[tileOffset + gl_WorkGroupID.x / groups];
     int across = (size.x + tile_texels - 1) / tile_texels;
-    ivec2 origin = ivec2(int(tile) % across, int(tile) / across) * tile_texels;
+    ivec2 origin = ivec2(whole_remainder(int(tile), across), whole_divide(int(tile), across)) * tile_texels;
     return origin + ivec2(gl_GlobalInvocationID.x % uint(tile_texels), gl_GlobalInvocationID.y);
 }
 
 layout(r32ui) readonly uniform uimage2D paintTex;
-layout(rgba32f) readonly uniform image2D positionTex;
+layout(r32ui) readonly uniform uimage2D nearestTex;
 layout(rg8) writeonly uniform image2D displayTex;
-
-vec4 load_paint(ivec2 p)
-{
-    return vec4(unpackUnorm2x16(imageLoad(paintTex, p).r), 0.0, 0.0);
-}
 
 void main()
 {
@@ -42,30 +38,10 @@ void main()
     if (any(greaterThanEqual(px, size)))
         return;
 
-    if (imageLoad(positionTex, px).w >= 0.5)
-    {
-        imageStore(displayTex, px, load_paint(px));
+    uint nearest = imageLoad(nearestTex, px).r;
+    if (nearest == 0u)
         return;
-    }
 
-    float best = 1e9;
-    vec4 value = vec4(0.0);
-    for (int y = -extendRadius; y <= extendRadius; ++y)
-    {
-        for (int x = -extendRadius; x <= extendRadius; ++x)
-        {
-            ivec2 q = clamp(px + ivec2(x, y), ivec2(0), size - 1);
-            if (imageLoad(positionTex, q).w < 0.5)
-                continue;
-
-            float dist = float(x * x + y * y);
-            if (dist < best)
-            {
-                best = dist;
-                value = load_paint(q);
-            }
-        }
-    }
-
-    imageStore(displayTex, px, value);
+    ivec2 from = px + ivec2(int(nearest & 255u), int(nearest >> 8)) - 128;
+    imageStore(displayTex, px, vec4(unpackUnorm2x16(imageLoad(paintTex, from).r), 0.0, 0.0));
 }

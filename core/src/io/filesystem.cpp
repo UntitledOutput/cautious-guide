@@ -9,11 +9,63 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "io/logger.hpp"
 
 using namespace filesys;
+
+void filesys::replace_file(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec)
+{
+#ifdef __SWITCH__
+    std::filesystem::remove(to, ec);
+#endif
+    std::filesystem::rename(from, to, ec);
+}
+
+void filesys::replace_file(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+    std::error_code ec;
+    replace_file(from, to, ec);
+    if (ec)
+        throw std::filesystem::filesystem_error("couldn't replace a file", from, to, ec);
+}
+
+bool filesys::file_exists(const std::string& path)
+{
+    std::error_code ec;
+#ifdef __SWITCH__
+    // asking the sd card about one file can take several milliseconds
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::unordered_set<std::string>> folders;
+
+    // sd cards dont care about upper and lower case
+    const auto lower = [](std::string text)
+    {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z')
+                c = char(c - 'A' + 'a');
+        return text;
+    };
+
+    const size_t slash = path.rfind('/');
+    if (slash == std::string::npos || slash + 1 == path.size())
+        return std::filesystem::exists(path, ec);
+
+    const std::string folder = path.substr(0, slash);
+    std::lock_guard lock(mutex);
+    const auto [it, added] = folders.try_emplace(lower(folder));
+    if (added)
+        for (std::filesystem::directory_iterator file(folder, ec), end; !ec && file != end; file.increment(ec))
+            it->second.insert(lower(file->path().filename().string()));
+    return it->second.contains(lower(path.substr(slash + 1)));
+#else
+    return std::filesystem::exists(path, ec);
+#endif
+}
 
 FilesystemOperator::FilesystemOperator(FilesystemConfiguration&& cfg)
     : _cfg(std::move(cfg))
@@ -138,7 +190,7 @@ std::string FilesystemOperator::convert_path(std::string p)
     {
         const std::string rel = p.substr(3);
         for (const auto& root : _cfg.modPaths)
-            if (std::filesystem::exists(root + rel) && !rejected(root + rel))
+            if (file_exists(root + rel) && !rejected(root + rel))
                 return root + rel;
         return original_path(std::move(p));
     }
@@ -152,7 +204,7 @@ std::string FilesystemOperator::original_path(std::string p) const
         return p;
     const std::string rel = p.substr(3);
     for (const auto& root : _cfg.overlayPaths)
-        if (std::filesystem::exists(root + rel))
+        if (file_exists(root + rel))
             return root + rel;
     return _cfg.localPath + rel;
 }

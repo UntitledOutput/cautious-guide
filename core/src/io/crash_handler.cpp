@@ -22,6 +22,8 @@
 
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
+#elif defined(__SWITCH__)
+#include <switch.h>
 #else
 #include <execinfo.h>
 #include <fcntl.h>
@@ -122,7 +124,7 @@ namespace
         std::signal(number, SIG_DFL);
         std::raise(number);
     }
-#else
+#elif !defined(__SWITCH__)
     alignas(16) char signalStack[64 * 1024];
 
     void write_text(int fd, const char* text) { (void)!::write(fd, text, std::strlen(text)); }
@@ -163,6 +165,50 @@ namespace
 #endif
 }
 
+#ifdef __SWITCH__
+extern "C"
+{
+    alignas(16) u8 __nx_exception_stack[0x4000];
+    u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
+
+    void __libnx_exception_handler(ThreadExceptionDump* dump)
+    {
+        if (crashed.exchange(true))
+            return;
+
+        FILE* out = std::fopen(crashPath, "w");
+        if (!out)
+            return;
+
+        // offsets into the program so addr2line can name them
+        MemoryInfo program{};
+        u32 page = 0;
+        svcQueryMemory(&program, &page, reinterpret_cast<u64>(&__libnx_exception_handler));
+        const u64 base = program.addr;
+        const auto write = [out](const char* format, auto... values)
+        {
+            std::fprintf(out, format, values...);
+            std::printf(format, values...);
+        };
+        write("exception 0x%x at 0x%llx\n", dump->error_desc, static_cast<unsigned long long>(dump->far.x));
+        write(" 0  +0x%llx\n", static_cast<unsigned long long>(dump->pc.x - base));
+        write(" 1  +0x%llx\n", static_cast<unsigned long long>(dump->lr.x - base));
+
+        const u64* frame = reinterpret_cast<const u64*>(dump->fp.x);
+        for (int i = 2; i < max_frames && frame && reinterpret_cast<u64>(frame) % 16 == 0; ++i)
+        {
+            write("%2d  +0x%llx\n", i, static_cast<unsigned long long>(frame[1] - base));
+            const u64* next = reinterpret_cast<const u64*>(frame[0]);
+            if (next <= frame)
+                break;
+            frame = next;
+        }
+        std::fflush(stdout);
+        std::fclose(out);
+    }
+}
+#endif
+
 void io::install_crash_handler()
 {
     remember_path();
@@ -170,7 +216,7 @@ void io::install_crash_handler()
 #ifdef _WIN32
     SetUnhandledExceptionFilter(on_exception);
     std::signal(SIGABRT, on_signal);
-#else
+#elif !defined(__SWITCH__)
     void* warm[1];
     ::backtrace(warm, 1);
     stack_t stack{};

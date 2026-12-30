@@ -12,6 +12,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__SWITCH__)
+#include <cstdio>
+#include <cstdlib>
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -38,6 +41,29 @@ std::shared_ptr<const MappedFile> MappedFile::open(const std::string& path)
         return nullptr;
     file->view = static_cast<const byte*>(MapViewOfFile(file->mapping, FILE_MAP_READ, 0, 0, 0));
     file->length = size_t(size.QuadPart);
+#elif defined(__SWITCH__)
+    // homebrew can't map files so the whole thing is read instead
+    FILE* in = std::fopen(path.c_str(), "rb");
+    if (!in)
+        return nullptr;
+
+    // libnx already reads in big blocks
+    std::setvbuf(in, nullptr, _IONBF, 0);
+    std::fseek(in, 0, SEEK_END);
+    const long size = std::ftell(in);
+    std::fseek(in, 0, SEEK_SET);
+
+    void* data = size > 0 ? std::malloc(size_t(size)) : nullptr;
+    const bool complete = data && std::fread(data, 1, size_t(size), in) == size_t(size);
+    std::fclose(in);
+    if (!complete)
+    {
+        std::free(data);
+        return nullptr;
+    }
+
+    file->view = static_cast<const byte*>(data);
+    file->length = size_t(size);
 #else
     const int fd = ::open(path.c_str(), O_RDONLY);
     if (fd < 0)
@@ -63,6 +89,8 @@ MappedFile::~MappedFile()
         UnmapViewOfFile(view);
     if (mapping)
         CloseHandle(mapping);
+#elif defined(__SWITCH__)
+    std::free(const_cast<byte*>(view));
 #else
     if (view)
         munmap(const_cast<byte*>(view), length);

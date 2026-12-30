@@ -25,6 +25,7 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class Window;
@@ -127,6 +128,17 @@ namespace graphics
         }
 
         void set_shadow_material(MaterialHandle h) { shadowMaterial = h; }
+
+        // draws the depth of this shader first so hidden pixels never run it
+        void set_depth_first(ShaderHandle h) { depthFirstShader = h; }
+
+        // draws with a smaller copy of the shader while all of these params have these values
+        // the first one that fits is used and both need the same param block
+        void add_smaller_shader(ShaderHandle full, ShaderHandle smaller, std::vector<std::pair<std::string, int>> when,
+                                bool onlyShadows = false)
+        {
+            smallerShaders.push_back({full, smaller, std::move(when), onlyShadows});
+        }
 
         int material_int(MaterialHandle h, std::string_view name) const;
 
@@ -288,6 +300,8 @@ namespace graphics
         void present();
 
         const std::string& device_name() const { return device->caps().name; }
+
+        u64 memory_used() const { return device->memory_used(); }
 
         rhi::Backend backend() const { return device->backend(); }
 
@@ -469,6 +483,7 @@ namespace graphics
             VertexFormat format = VertexFormat::None;
             RenderState state{};
             bool depthTest = true;
+            bool depthDone = false; // the depth is already there
             BlendFactor src = BlendFactor::SrcAlpha, dst = BlendFactor::InvSrcAlpha;
             BlendOp op = BlendOp::Add;
             std::array<PixelFormat, rhi::max_color_attachments> colors{};
@@ -585,6 +600,21 @@ namespace graphics
         SceneUniformPatch sceneUniformPatch;
         bool shadowPassActive = false;
         MaterialHandle shadowMaterial = invalid_handle;
+        ShaderHandle depthFirstShader = invalid_handle;
+
+        struct SmallerShader
+        {
+            ShaderHandle full, smaller;
+            std::vector<std::pair<std::string, int>> when;
+            bool onlyShadows = false;
+            std::vector<std::pair<u32, int>> checks; // offsets into the param block
+            std::vector<u32> textures;               // where each of its textures is in the full shader
+            bool usable = false;
+        };
+
+        std::vector<SmallerShader> smallerShaders;
+        void match_smaller_shaders();
+        const SmallerShader* smaller_shader(const Material& m) const;
 
         TextureHandle sceneColorTexture = 0;
         TextureHandle sceneDepthTexture = 0;

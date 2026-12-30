@@ -15,6 +15,13 @@ namespace {
     constexpr auto stalled_after = std::chrono::milliseconds(250);
 }
 
+// plain addresses skip the name lookup because that needs internet on some systems
+static void set_host(ENetAddress& address, const std::string& host)
+{
+    if (enet_address_set_host_ip(&address, host.c_str()) != 0)
+        enet_address_set_host(&address, host.c_str());
+}
+
 net::NetworkTransport::NetworkTransport() {
     enet_initialize();
 }
@@ -38,7 +45,7 @@ void net::NetworkTransport::start(u16 port, size_t maxPeers, const std::string& 
     ENetAddress _address;
     _address.host = ENET_HOST_ANY;
     if (!host.empty())
-        enet_address_set_host(&_address, host.c_str());
+        set_host(_address, host);
     _address.port = port;
 
     client = enet_host_create (&_address, maxPeers, 3, 0, 0 );
@@ -67,7 +74,7 @@ void net::NetworkTransport::connect(const std::string& address) {
     std::vector<std::string> address_split = util::split(address,':');
 
     ENetAddress _address;
-    enet_address_set_host(&_address, address_split[0].c_str());
+    set_host(_address, address_split[0]);
     _address.port = std::stoi(address_split[1]);
 
     peer = enet_host_connect(client, &_address, 3, 0);

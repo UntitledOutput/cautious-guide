@@ -125,14 +125,16 @@ namespace fx
         graphics::RenderTargetHandle bakeTarget = graphics::invalid_handle;
         graphics::TextureHandle paintTexture = graphics::invalid_handle;
         graphics::TextureHandle displayTexture = graphics::invalid_handle;
+        graphics::TextureHandle nearestTexture = graphics::invalid_handle; // where the gaps copy their ink from
         std::vector<Splat> pending;
         std::vector<Splat> pendingLocal;
         std::vector<Splat> presses;
         bool clearing = false;
+        bool nearestReady = false;
         bool tallied = true;
         std::vector<graphics::MeshHandle> patches;
         std::shared_ptr<const graphics::CollisionGeometry> geometry;
-        std::shared_ptr<const std::vector<PaintTile>> tiles;
+        std::shared_ptr<const PaintBlockTree> tiles;
         std::shared_ptr<const PaintBlockTree> blocks;
         int size = 0;
         u32 revision = 0;
@@ -152,6 +154,7 @@ namespace fx
     {
         graphics::ShaderHandle bake;
         graphics::ComputeShaderHandle splat;
+        graphics::ComputeShaderHandle nearest;
         graphics::ComputeShaderHandle extend;
         graphics::ComputeShaderHandle query;
         graphics::ComputeShaderHandle count = graphics::invalid_handle;

@@ -164,7 +164,8 @@ namespace physics
                   if (math::dot(n, n) < 0.5f)
                       return;
 
-                  if (math::dot(center - a, n) < 0.0f)
+                  const float above = math::dot(center - a, n);
+                  if (above < 0.0f || above >= radius)
                       return;
 
                   const math::vec3 q = closest_on_triangle(center, a, b, c);
@@ -183,6 +184,9 @@ namespace physics
 
     std::optional<MeshHit> TriangleMesh::collide_capsule(math::vec3 p0, math::vec3 p1, float radius) const
     {
+        if (p0.x == p1.x && p0.y == p1.y && p0.z == p1.z)
+            return collide_sphere(p0, radius);
+
         std::optional<MeshHit> best;
         const math::vec3 r{radius, radius, radius};
         const Segment seg{p0, p1};
@@ -203,7 +207,7 @@ namespace physics
                       return;
 
                   const float s0 = math::dot(p0 - a, n), s1 = math::dot(p1 - a, n);
-                  if (s0 < 0.0f && s1 < 0.0f)
+                  if ((s0 < 0.0f && s1 < 0.0f) || (s0 >= radius && s1 >= radius))
                       return;
 
                   if ((s0 < 0.0f) != (s1 < 0.0f))

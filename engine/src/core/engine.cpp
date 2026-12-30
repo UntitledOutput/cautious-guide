@@ -1,5 +1,6 @@
 #include "core/engine.hpp"
 
+#include "core/memory_use.hpp"
 #include "core/profiler.hpp"
 #include "debug/debug_ui.hpp"
 #include "debug/ui_style.hpp"
@@ -9,6 +10,7 @@
 #include "graphics/model.hpp"
 #include "graphics/model_renderer.hpp"
 #include "graphics/render.hpp"
+#include "io/logger.hpp"
 #include "scene/transform_system.hpp"
 
 #include <SDL.h>
@@ -21,12 +23,12 @@
 #include <string>
 #include <vector>
 
-#include "io/logger.hpp"
-
 static EngineConfiguration resolve_backend(EngineConfiguration cfg)
 {
     cfg.renderer.backend = graphics::rhi::Device::resolve(cfg.renderer.backend);
-    cfg.window.api = cfg.renderer.backend == graphics::rhi::Backend::Metal ? WindowApi::Metal : WindowApi::OpenGL;
+    cfg.window.api = cfg.renderer.backend == graphics::rhi::Backend::Metal    ? WindowApi::Metal
+                     : cfg.renderer.backend == graphics::rhi::Backend::Deko3d ? WindowApi::Deko3d
+                                                                              : WindowApi::OpenGL;
     cfg.renderer.vsync = cfg.window.vsync;
     return cfg;
 }
@@ -94,7 +96,7 @@ int Engine::start(GameCtrl& game)
     constexpr bool capture_gif = false;
 
     prof::Profiler& profiler = prof::Profiler::get();
-    const char* backendName = _renderMgr->backend() == graphics::rhi::Backend::Metal ? "Metal" : "OpenGL";
+    const char* backendName = graphics::rhi::backend_name(_renderMgr->backend());
     profiler.note("renderer", _renderMgr->device_name());
     profiler.note("backend", backendName);
     LOG(Info) << string_format("GPU: %s (%s)", _renderMgr->device_name().c_str(), backendName);
@@ -105,6 +107,7 @@ int Engine::start(GameCtrl& game)
     profiler.note("build", "debug");
 #endif
 
+    prof::MemoryUse memory;
     while (_running)
     {
         profiler.begin_frame();
@@ -183,6 +186,15 @@ int Engine::start(GameCtrl& game)
                 _running = false;
             }
         }
+
+        // asking for it every frame would slow things down
+        if (_frame_count % 30 == 0)
+            memory = prof::memory_use();
+        constexpr double megabyte = 1024.0 * 1024.0;
+        profiler.count("memory_mb", double(memory.used) / megabyte);
+        profiler.count("memory_graphics_mb", double(_renderMgr->memory_used()) / megabyte);
+        if (memory.limit > 0)
+            profiler.count("memory_limit_mb", double(memory.limit) / megabyte);
 
         stage.emplace("present");
         _renderMgr->present();

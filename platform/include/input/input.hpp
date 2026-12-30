@@ -5,15 +5,18 @@
 #include "math/vector.hpp"
 
 #include <array>
+#include <memory>
 
 union SDL_Event;
 
 namespace input
 {
+    class SwitchPad;
+
     class Input
     {
     public:
-        explicit Input(PadThread* pads = nullptr) : pads(pads) {}
+        explicit Input(PadThread* pads = nullptr);
         ~Input();
         Input(const Input&) = delete;
         Input& operator=(const Input&) = delete;
@@ -62,6 +65,9 @@ namespace input
         PadState padState;
         SDL_GameController* pad = nullptr;
         PadMotion padMotion;
+#ifdef __SWITCH__
+        std::unique_ptr<SwitchPad> switchPad;
+#endif
 
         bool mouse_captured = false;
         bool focused = true;

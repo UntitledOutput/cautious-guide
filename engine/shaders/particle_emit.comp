@@ -12,6 +12,8 @@ layout(std140) uniform Params {
     uint head; uint capacity; uint seed; float size; float lifetime;
 };
 
+#include "include/whole_division.glsl"
+
 uint hash(uint x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
 float rand(inout uint s) { s = hash(s); return float(s) / 4294967295.0; }
 
@@ -33,5 +35,6 @@ void main()
     vec3 vel = r.velocitySpread.xyz + dir * r.velocitySpread.w * rand(s);
     float life = lifetime * mix(0.75, 1.0, rand(s));
 
-    particles[(head + i) % capacity] = Particle(vec4(r.positionStart.xyz, life), vec4(vel, size), r.color, vec4(0.0));
+    particles[whole_remainder(int(head + i), int(capacity))] =
+        Particle(vec4(r.positionStart.xyz, life), vec4(vel, size), r.color, vec4(0.0));
 }

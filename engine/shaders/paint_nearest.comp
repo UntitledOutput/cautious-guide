@@ -1,0 +1,43 @@
+#version 450 core
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std140) uniform Params
+{
+    int extendRadius;
+};
+
+layout(rgba32f) readonly uniform image2D positionTex;
+layout(r32ui) writeonly uniform uimage2D nearestTex;
+
+// where each texel copies its ink from and 0 when nothing is near enough
+void main()
+{
+    ivec2 size = imageSize(nearestTex);
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, size)))
+        return;
+
+    ivec2 from = ivec2(0);
+    bool found = imageLoad(positionTex, px).w >= 0.5;
+    if (!found)
+    {
+        float best = 1e9;
+        for (int y = -extendRadius; y <= extendRadius; ++y)
+        {
+            for (int x = -extendRadius; x <= extendRadius; ++x)
+            {
+                ivec2 q = clamp(px + ivec2(x, y), ivec2(0), size - 1);
+                float dist = float(x * x + y * y);
+                if (dist >= best || imageLoad(positionTex, q).w < 0.5)
+                    continue;
+
+                best = dist;
+                from = q - px;
+                found = true;
+            }
+        }
+    }
+
+    uint place = found ? uint(from.x + 128) | (uint(from.y + 128) << 8) : 0u;
+    imageStore(nearestTex, px, uvec4(place, 0u, 0u, 0u));
+}
