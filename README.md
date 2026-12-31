@@ -31,6 +31,7 @@ Hooks a game provides at startup:
 | `AudioSystem::set_music_decoder` | Decodes streamed music files into an `audio::MusicStream` |
 | `RenderMgr::set_scene_uniforms` / `set_scene_uniform_patch` | The `Scene` uniform block your shaders read, and per-pass adjustments to it |
 | `debug::set_debug_views` | Names and handler for the debug menu's view modes |
+| `debug::add_component_ui` / `set_layer_names` | Sections for your own component types in the entity window, and names for the collision layers |
 | `filesystem().register_file_operator` | Loaders for your own file formats |
 | `shaderc::set_precise_math_prefixes` | Shader programs that must be compiled without fast math |
 | `net::HttpClient::set_user_agent` | User agent sent with HTTP requests |

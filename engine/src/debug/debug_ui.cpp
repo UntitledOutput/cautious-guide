@@ -1,5 +1,6 @@
 #include "debug/debug_ui.hpp"
 #include "debug/editor_ui.hpp"
+#include "debug/entity_ui.hpp"
 #include "debug/ui_style.hpp"
 
 #include "core/engine.hpp"
@@ -31,6 +32,7 @@ namespace
     bool isDebugMenuOpen = false;
     bool showPhysicsDebug = false;
     bool showEntities = false;
+    bool showSelectedShape = true;
     ecs::Entity selectedEntity = ecs::null_entity;
     std::string entityFilter;
     graphics::MaterialHandle debugMaterial = UINT32_MAX;
@@ -101,53 +103,37 @@ namespace
 
     math::mat4 trs(math::vec3 p, math::vec3 s) { return math::translate(p) * math::scale(s); }
 
+    void draw_collider_shape(Engine& engine, const scene::Transform& t, const physics::Collider& c)
+    {
+        const math::vec3 p = t.position + c.offset;
+        switch (c.shape)
+        {
+            case physics::ShapeType::Sphere:
+            {
+                const float r = c.sphere.radius;
+                debug::draw(engine, PrimitiveType::Sphere, trs(p, {r, r, r}));
+                break;
+            }
+            case physics::ShapeType::Capsule:
+            {
+                const float r = c.capsule.radius, hh = c.capsule.halfHeight;
+                debug::draw(engine, PrimitiveType::Sphere, trs(p + math::vec3{0, hh, 0}, {r, r, r}));
+                debug::draw(engine, PrimitiveType::Sphere, trs(p - math::vec3{0, hh, 0}, {r, r, r}));
+                debug::draw(engine, PrimitiveType::Cylinder, trs(p, {r * 2, hh, r * 2}));
+                break;
+            }
+            case physics::ShapeType::AABB:
+                debug::draw(engine, PrimitiveType::Cube, trs(p, c.box.halfExtents));
+                break;
+            default:
+                break;
+        }
+    }
+
     void draw_colliders(Engine& engine)
     {
         engine.world().view<scene::Transform, physics::Collider>().each(
-            [&](ecs::Entity, scene::Transform& t, physics::Collider& c)
-            {
-                const math::vec3 p = t.position + c.offset;
-                switch (c.shape)
-                {
-                    case physics::ShapeType::Sphere:
-                    {
-                        const float r = c.sphere.radius;
-                        debug::draw(engine, PrimitiveType::Sphere, trs(p, {r, r, r}));
-                        break;
-                    }
-                    case physics::ShapeType::Capsule:
-                    {
-                        const float r = c.capsule.radius, hh = c.capsule.halfHeight;
-                        debug::draw(engine, PrimitiveType::Sphere, trs(p + math::vec3{0, hh, 0}, {r, r, r}));
-                        debug::draw(engine, PrimitiveType::Sphere, trs(p - math::vec3{0, hh, 0}, {r, r, r}));
-                        debug::draw(engine, PrimitiveType::Cylinder, trs(p, {r * 2, hh, r * 2}));
-                        break;
-                    }
-                    case physics::ShapeType::AABB:
-                        debug::draw(engine, PrimitiveType::Cube, trs(p, c.box.halfExtents));
-                        break;
-                    default:
-                        break;
-                }
-            });
-    }
-
-    std::string entity_name(Engine& engine, ecs::Entity e)
-    {
-        ecs::World& w = engine.world();
-        if (const auto* name = w.try_get<ecs::Name>(e); name && !name->value.empty())
-            return name->value;
-
-        const auto* renderer = w.try_get<ModelRenderer>(e);
-        if (!renderer || !engine.models().alive(renderer->model))
-            return "Entity";
-
-        // models from a file are named after their path
-        const std::string& key = engine.models().get(renderer->model).name;
-        std::string name = key.substr(key.rfind('/') + 1);
-        if (const size_t ext = name.find(".szs"); ext != std::string::npos)
-            name.erase(ext, 4);
-        return name.empty() ? "Model" : name;
+            [&](ecs::Entity, scene::Transform& t, physics::Collider& c) { draw_collider_shape(engine, t, c); });
     }
 
     bool entity_matches(const std::string& name, ecs::Entity e)
@@ -171,7 +157,7 @@ namespace
             flags |= ImGuiTreeNodeFlags_Selected;
 
         ImGui::PushID(int(e.index));
-        const bool open = ImGui::TreeNodeEx("##node", flags, "%s", entity_name(engine, e).c_str());
+        const bool open = ImGui::TreeNodeEx("##node", flags, "%s", debug::entity_name(engine, e).c_str());
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             selectedEntity = e;
         ImGui::SameLine();
@@ -196,7 +182,7 @@ namespace
                 // a search shows a flat list
                 if (!entityFilter.empty())
                 {
-                    if (entity_matches(entity_name(engine, e), e))
+                    if (entity_matches(debug::entity_name(engine, e), e))
                         draw_entity_node(engine, e, false);
                     return;
                 }
@@ -205,29 +191,6 @@ namespace
                 if (!h || h->parent == ecs::null_entity)
                     draw_entity_node(engine, e, true);
             });
-    }
-
-    void draw_collider_info(const physics::Collider& c)
-    {
-        ImGui::SeparatorText("Collider");
-        switch (c.shape)
-        {
-            case physics::ShapeType::Sphere:
-                ImGui::Text("Sphere, radius %.2f", c.sphere.radius);
-                break;
-            case physics::ShapeType::Capsule:
-                ImGui::Text("Capsule, radius %.2f, half height %.2f", c.capsule.radius, c.capsule.halfHeight);
-                break;
-            case physics::ShapeType::AABB:
-                ImGui::Text("Box, half size %.2f %.2f %.2f", c.box.halfExtents.x, c.box.halfExtents.y,
-                            c.box.halfExtents.z);
-                break;
-            default:
-                ImGui::Text("Mesh %u", c.mesh.id);
-                break;
-        }
-        ImGui::Text("Offset %.2f %.2f %.2f", c.offset.x, c.offset.y, c.offset.z);
-        ImGui::Text("Layer 0x%x, hits 0x%x%s", c.layer, c.mask, c.isTrigger ? ", trigger" : "");
     }
 
     void draw_entity_inspector(Engine& engine)
@@ -240,42 +203,27 @@ namespace
             return;
         }
 
-        ImGui::TextUnformatted(entity_name(engine, e).c_str());
+        ImGui::TextUnformatted(debug::entity_name(engine, e).c_str());
         ImGui::TextDisabled("%u, generation %u", e.index, e.generation);
 
         const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
         if (h && h->parent != ecs::null_entity)
         {
-            if (ImGui::Button(("Parent: " + entity_name(engine, h->parent)).c_str()))
+            if (ImGui::Button(("Parent: " + debug::entity_name(engine, h->parent)).c_str()))
                 selectedEntity = h->parent;
             if (h->parentNode != UINT32_MAX)
                 ImGui::TextDisabled("attached to bone %u", h->parentNode);
         }
 
-        if (auto* t = w.try_get<scene::Transform>(e))
+        if (const auto* c = w.try_get<physics::Collider>(e); c && c->shape != physics::ShapeType::Mesh)
         {
-            ImGui::SeparatorText("Transform");
-            ImGui::DragFloat3("Position", &t->position.x, 0.05f);
-            if (ImGui::DragFloat4("Rotation", &t->rotation.x, 0.005f, -1.0f, 1.0f))
-                t->rotation = math::normalize(t->rotation);
-            ImGui::DragFloat3("Scale", &t->scale.x, 0.01f);
+            ImGui::Checkbox("Show shape", &showSelectedShape);
+            const auto* at = w.try_get<scene::Transform>(e);
+            if (showSelectedShape && !showPhysicsDebug && at)
+                draw_collider_shape(engine, *at, *c);
         }
 
-        if (auto* renderer = w.try_get<ModelRenderer>(e))
-        {
-            ImGui::SeparatorText("Model");
-            if (engine.models().alive(renderer->model))
-            {
-                const auto& asset = engine.models().get(renderer->model);
-                ImGui::TextWrapped("%s", asset.name.c_str());
-                ImGui::TextDisabled("%zu parts, %zu bones", asset.parts.size(), asset.nodes.size());
-            }
-            ImGui::Checkbox("Visible", &renderer->visible);
-            ImGui::Checkbox("Casts shadow", &renderer->castShadow);
-        }
-
-        if (const auto* collider = w.try_get<physics::Collider>(e))
-            draw_collider_info(*collider);
+        debug::draw_components(engine, e);
     }
 
     void draw_entity_window(Engine& engine)
@@ -299,7 +247,7 @@ namespace
             ImGui::SameLine();
             if (ImGui::BeginChild("##inspector", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
             {
-                ImGui::PushItemWidth(-debug::ui_px(80.0f));
+                ImGui::PushItemWidth(-debug::ui_px(100.0f));
                 draw_entity_inspector(engine);
                 ImGui::PopItemWidth();
             }
@@ -310,6 +258,26 @@ namespace
 }
 
 void debug::show_entities(bool show) { showEntities = show; }
+
+void debug::select_entity(ecs::Entity e) { selectedEntity = e; }
+
+std::string debug::entity_name(Engine& engine, ecs::Entity e)
+{
+    ecs::World& w = engine.world();
+    if (const auto* name = w.try_get<ecs::Name>(e); name && !name->value.empty())
+        return name->value;
+
+    const auto* renderer = w.try_get<ModelRenderer>(e);
+    if (!renderer || !engine.models().alive(renderer->model))
+        return "Entity";
+
+    // models from a file are named after their path
+    const std::string& key = engine.models().get(renderer->model).name;
+    std::string name = key.substr(key.rfind('/') + 1);
+    if (const size_t ext = name.find(".szs"); ext != std::string::npos)
+        name.erase(ext, 4);
+    return name.empty() ? "Model" : name;
+}
 
 void debug::add_menu_button(std::string label, std::function<void()> action)
 {
