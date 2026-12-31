@@ -580,7 +580,7 @@ namespace fx
     ecs::Entity EffectMgr::make_emitter(ecs::World& w, const EffectDef& def, u32 index)
     {
         const EmitterDef& e = def.emitters[index];
-        const ecs::Entity id = w.create();
+        const ecs::Entity id = w.create("Effect: " + def.name);
         ParticleEmitter& pe = w.add<ParticleEmitter>(id, particles.create_emitter(std::max(e.capacity, 1u)));
         configure(pe, e);
         owners[entity_key(id)] = {def.name, index};

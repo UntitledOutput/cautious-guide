@@ -217,6 +217,7 @@ ModelHandle ModelCache::generate(std::string key, ModelData&& data)
 
 ModelHandle ModelCache::store(std::string key, ModelAsset asset)
 {
+    asset.name = key;
     assets.push_back(std::move(asset));
     const ModelHandle h = ModelHandle(assets.size() - 1);
     std::lock_guard lock(preparedMutex);

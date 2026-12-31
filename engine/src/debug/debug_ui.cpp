@@ -1,8 +1,10 @@
 #include "debug/debug_ui.hpp"
+#include "debug/editor_ui.hpp"
 #include "debug/ui_style.hpp"
 
 #include "core/engine.hpp"
 #include "graphics/model.hpp"
+#include "graphics/model_renderer.hpp"
 #include "graphics/primitive.hpp"
 #include "physics/world.hpp"
 #include "scene/hierarchy.hpp"
@@ -11,6 +13,9 @@
 #include <imgui.h>
 #include <SDL_scancode.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -25,6 +30,9 @@ namespace
 {
     bool isDebugMenuOpen = false;
     bool showPhysicsDebug = false;
+    bool showEntities = false;
+    ecs::Entity selectedEntity = ecs::null_entity;
+    std::string entityFilter;
     graphics::MaterialHandle debugMaterial = UINT32_MAX;
     int debugView = 0;
     int viewBeforeCapture = 0;
@@ -124,69 +132,184 @@ namespace
             });
     }
 
-    void draw_entity_node(ecs::World& w, ecs::Entity e)
+    std::string entity_name(Engine& engine, ecs::Entity e)
     {
-        const ecs::Name* name = w.try_get<ecs::Name>(e);
-        const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
-        const bool hasChildren = h && h->firstChild != ecs::null_entity;
+        ecs::World& w = engine.world();
+        if (const auto* name = w.try_get<ecs::Name>(e); name && !name->value.empty())
+            return name->value;
 
-        ImGuiTreeNodeFlags flags =
-            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
-        if (!hasChildren && !w.contains<scene::Transform>(e))
+        const auto* renderer = w.try_get<ModelRenderer>(e);
+        if (!renderer || !engine.models().alive(renderer->model))
+            return "Entity";
+
+        // models from a file are named after their path
+        const std::string& key = engine.models().get(renderer->model).name;
+        std::string name = key.substr(key.rfind('/') + 1);
+        if (const size_t ext = name.find(".szs"); ext != std::string::npos)
+            name.erase(ext, 4);
+        return name.empty() ? "Model" : name;
+    }
+
+    bool entity_matches(const std::string& name, ecs::Entity e)
+    {
+        const std::string text = name + " " + std::to_string(e.index);
+        const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+        return std::search(text.begin(), text.end(), entityFilter.begin(), entityFilter.end(), same) != text.end();
+    }
+
+    void draw_entity_node(Engine& engine, ecs::Entity e, bool withChildren)
+    {
+        ecs::World& w = engine.world();
+        const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
+        const bool hasChildren = withChildren && h && h->firstChild != ecs::null_entity;
+
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                                   ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (!hasChildren)
             flags |= ImGuiTreeNodeFlags_Leaf;
+        if (e == selectedEntity)
+            flags |= ImGuiTreeNodeFlags_Selected;
 
         ImGui::PushID(int(e.index));
-        const bool open =
-            ImGui::TreeNodeEx("##node", flags, "%s  [%u:%u]%s", name ? name->value.c_str() : "Entity", e.index,
-                              e.generation, (h && h->parentNode != UINT32_MAX) ? "  (bone)" : "");
+        const bool open = ImGui::TreeNodeEx("##node", flags, "%s", entity_name(engine, e).c_str());
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+            selectedEntity = e;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%u", e.index);
+
         if (open)
         {
-            if (h && h->parentNode != UINT32_MAX)
-                ImGui::TextDisabled("attached to parent node %u", h->parentNode);
-
-            if (auto* t = w.try_get<scene::Transform>(e))
-            {
-                ImGui::DragFloat3("position", &t->position.x, 0.05f);
-                ImGui::DragFloat3("scale", &t->scale.x, 0.01f);
-            }
-
-            if (h)
+            if (hasChildren)
                 for (ecs::Entity c = h->firstChild; c != ecs::null_entity; c = w.get<scene::Hierarchy>(c).nextSibling)
-                    draw_entity_node(w, c);
-
+                    draw_entity_node(engine, c, true);
             ImGui::TreePop();
         }
         ImGui::PopID();
     }
 
-    void draw_entity_hierarchy(ecs::World& w)
+    void draw_entity_list(Engine& engine)
     {
-        auto is_root = [&](ecs::Entity e)
-        {
-            const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
-            return !h || h->parent == ecs::null_entity;
-        };
-
-        w.view<scene::Transform>().each(
-            [&](ecs::Entity e, scene::Transform&)
-            {
-                if (is_root(e))
-                    draw_entity_node(w, e);
-            });
-        w.view<scene::Hierarchy>().each(
-            [&](ecs::Entity e, scene::Hierarchy&)
-            {
-                if (!w.contains<scene::Transform>(e) && is_root(e))
-                    draw_entity_node(w, e);
-            });
+        ecs::World& w = engine.world();
         w.each_alive(
             [&](ecs::Entity e)
             {
-                if (!w.contains<scene::Transform>(e) && !w.contains<scene::Hierarchy>(e))
-                    draw_entity_node(w, e);
+                // a search shows a flat list
+                if (!entityFilter.empty())
+                {
+                    if (entity_matches(entity_name(engine, e), e))
+                        draw_entity_node(engine, e, false);
+                    return;
+                }
+
+                const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
+                if (!h || h->parent == ecs::null_entity)
+                    draw_entity_node(engine, e, true);
             });
     }
+
+    void draw_collider_info(const physics::Collider& c)
+    {
+        ImGui::SeparatorText("Collider");
+        switch (c.shape)
+        {
+            case physics::ShapeType::Sphere:
+                ImGui::Text("Sphere, radius %.2f", c.sphere.radius);
+                break;
+            case physics::ShapeType::Capsule:
+                ImGui::Text("Capsule, radius %.2f, half height %.2f", c.capsule.radius, c.capsule.halfHeight);
+                break;
+            case physics::ShapeType::AABB:
+                ImGui::Text("Box, half size %.2f %.2f %.2f", c.box.halfExtents.x, c.box.halfExtents.y,
+                            c.box.halfExtents.z);
+                break;
+            default:
+                ImGui::Text("Mesh %u", c.mesh.id);
+                break;
+        }
+        ImGui::Text("Offset %.2f %.2f %.2f", c.offset.x, c.offset.y, c.offset.z);
+        ImGui::Text("Layer 0x%x, hits 0x%x%s", c.layer, c.mask, c.isTrigger ? ", trigger" : "");
+    }
+
+    void draw_entity_inspector(Engine& engine)
+    {
+        ecs::World& w = engine.world();
+        const ecs::Entity e = selectedEntity;
+        if (!w.alive(e))
+        {
+            ImGui::TextDisabled("Pick an entity");
+            return;
+        }
+
+        ImGui::TextUnformatted(entity_name(engine, e).c_str());
+        ImGui::TextDisabled("%u, generation %u", e.index, e.generation);
+
+        const scene::Hierarchy* h = w.try_get<scene::Hierarchy>(e);
+        if (h && h->parent != ecs::null_entity)
+        {
+            if (ImGui::Button(("Parent: " + entity_name(engine, h->parent)).c_str()))
+                selectedEntity = h->parent;
+            if (h->parentNode != UINT32_MAX)
+                ImGui::TextDisabled("attached to bone %u", h->parentNode);
+        }
+
+        if (auto* t = w.try_get<scene::Transform>(e))
+        {
+            ImGui::SeparatorText("Transform");
+            ImGui::DragFloat3("Position", &t->position.x, 0.05f);
+            if (ImGui::DragFloat4("Rotation", &t->rotation.x, 0.005f, -1.0f, 1.0f))
+                t->rotation = math::normalize(t->rotation);
+            ImGui::DragFloat3("Scale", &t->scale.x, 0.01f);
+        }
+
+        if (auto* renderer = w.try_get<ModelRenderer>(e))
+        {
+            ImGui::SeparatorText("Model");
+            if (engine.models().alive(renderer->model))
+            {
+                const auto& asset = engine.models().get(renderer->model);
+                ImGui::TextWrapped("%s", asset.name.c_str());
+                ImGui::TextDisabled("%zu parts, %zu bones", asset.parts.size(), asset.nodes.size());
+            }
+            ImGui::Checkbox("Visible", &renderer->visible);
+            ImGui::Checkbox("Casts shadow", &renderer->castShadow);
+        }
+
+        if (const auto* collider = w.try_get<physics::Collider>(e))
+            draw_collider_info(*collider);
+    }
+
+    void draw_entity_window(Engine& engine)
+    {
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + 10.0f, viewport->Pos.y + 10.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(debug::ui_px(640.0f), debug::ui_px(480.0f)), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Entities", &showEntities))
+        {
+            const float half = ImGui::GetContentRegionAvail().x * 0.5f;
+            if (ImGui::BeginChild("##list", ImVec2(half, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX))
+            {
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                debug::input_string("##filter", entityFilter, "search");
+                ImGui::TextDisabled("%zu entities", engine.world().alive_count());
+                if (ImGui::BeginChild("##tree"))
+                    draw_entity_list(engine);
+                ImGui::EndChild();
+            }
+            ImGui::EndChild();
+            ImGui::SameLine();
+            if (ImGui::BeginChild("##inspector", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
+            {
+                ImGui::PushItemWidth(-debug::ui_px(80.0f));
+                draw_entity_inspector(engine);
+                ImGui::PopItemWidth();
+            }
+            ImGui::EndChild();
+        }
+        ImGui::End();
+    }
 }
+
+void debug::show_entities(bool show) { showEntities = show; }
 
 void debug::add_menu_button(std::string label, std::function<void()> action)
 {
@@ -234,6 +357,9 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
     if (showPhysicsDebug)
         draw_colliders(engine);
 
+    if (showEntities)
+        draw_entity_window(engine);
+
     step_capture_all(engine);
     apply_view(engine);
 
@@ -259,6 +385,7 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
         engine.renderer().set_culling_frozen(freeze);
     ImGui::Text("Culled: %u", engine.renderer().culled_count());
     ImGui::Checkbox("Show Physics Debug", &showPhysicsDebug);
+    ImGui::Checkbox("Show Entities", &showEntities);
     if (engine.network().state() == net::Connected)
     {
         const net::PeerStats stats = engine.network().stats();
@@ -324,9 +451,6 @@ void debug::updateDebugMenu(Engine& engine, float, bool enabled)
 
     ImGui::Separator();
     draw_ui_style_picker();
-
-    if (ImGui::CollapsingHeader("Entities"))
-        draw_entity_hierarchy(engine.world());
 
     if (ImGui::CollapsingHeader("Audio")) {
         for (int i = 0; i < (int)audio::SoundGroup::Count; ++i) {

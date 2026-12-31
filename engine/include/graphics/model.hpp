@@ -33,6 +33,7 @@ namespace graphics
             int visNode = -1;
         };
 
+        std::string name;
         std::vector<Part> parts;
         std::vector<MaterialHandle> materials;
         std::vector<NodeData> nodes;
